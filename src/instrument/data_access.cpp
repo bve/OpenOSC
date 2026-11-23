@@ -111,7 +111,6 @@ bool DataAccess::activate(MeasurementMode view) {
     framer_.reset();
     captureFailed_ = false;
     measurement_ = view;
-    if (view != MeasurementMode::Oscilloscope) meterReadings_.invalidate(); // Back in the Scope, Roll is entered anew.
     if (meterEnabled()) {
         if (!startMeter()) return false;
         active_ = true;

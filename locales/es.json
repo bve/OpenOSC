@@ -1036,6 +1036,10 @@
         "measure_minimum": "Mínimo",
         "measure_maximum": "Máximo",
         "measure_ac_rms": "RMS CA",
+        "measure_rms_not_in_ac": {
+            "full": "RMS (no en funciones CA)",
+            "short": "RMS (no CA)"
+        },
         "measure_duty": {
             "full": "Ciclo de trabajo",
             "short": "Ciclo trab."
@@ -1079,6 +1083,7 @@
             "short": "Vent. corta f/T"
         },
         "channel_readout": "CH{channel} lectura {index}",
+        "dmm_readout": "DMM lectura {index}",
         "channel_title": "CANAL",
         "acquisition_title": "ADQUISICIÓN",
         "channel": "Canal",
@@ -1814,6 +1819,7 @@
         "role_channel1": "CH1",
         "role_channel2": "CH2",
         "role_math": "Matemáticas",
+        "role_dmm": "Multímetro",
         "role_selection": "Selección",
         "role_readouts": "Lecturas",
         "role_tag_text": {

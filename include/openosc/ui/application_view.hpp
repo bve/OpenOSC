@@ -54,6 +54,7 @@ public:
         scope_.context(channel, focus, panReverse, math);
     }
     void scopeMeter(const ui::ScopeScreen::Meter &meter) { scope_.meter(meter); }
+    void scopeMeterReadouts(const plot::MeterReadouts &readouts) { scope_.meterReadouts(readouts); }
     // The generator note on the plot; captureHalved: DataAccess::generatorLoadsBus().
     void scopeGenerator(const generator::Snapshot &output, bool captureHalved) { scope_.generator(output, captureHalved); }
     void focusParameter(unsigned index) { host_.parameters().select(index); }

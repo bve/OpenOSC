@@ -29,6 +29,7 @@ struct ScopePreferences {
     uint8_t triggerType = 0, triggerCondition = uint8_t(scope::TriggerCondition::Greater);
     uint16_t triggerVideoLine = 1; // The Video trigger's line (GitHub #82), in the padding before `measurements`.
     scope::ReadoutSelection measurements;
+    scope::MeterReadoutSelection meterMeasurements; // The DMM trace's readouts; a file without them: the defaults.
     uint32_t runMode = 0; // Index into RunModes.
     // Bytes, rollAuto to interleave: the Scope part keeps its size as choices join them (sizeof checked
     // in preferences.hpp).

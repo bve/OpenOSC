@@ -828,6 +828,7 @@
         "measure_minimum": "Минимум",
         "measure_maximum": "Максимум",
         "measure_ac_rms": "СКЗ перем.",
+        "measure_rms_not_in_ac": "СКЗ (кроме перем.)",
         "measure_duty": {
             "full": "Коэф. заполнения",
             "short": "Заполнение"
@@ -847,6 +848,7 @@
         },
         "short_window": "Короткое окно f/T",
         "channel_readout": "CH{channel} показание {index}",
+        "dmm_readout": "DMM показание {index}",
         "channel_title": "КАНАЛ",
         "acquisition_title": "СБОР ДАННЫХ",
         "channel": "Канал",
@@ -1299,6 +1301,7 @@
         "role_channel1": "CH1",
         "role_channel2": "CH2",
         "role_math": "Математика",
+        "role_dmm": "Мультиметр",
         "role_selection": "Выделение",
         "role_readouts": "Показания",
         "role_tag_text": "Текст меток",

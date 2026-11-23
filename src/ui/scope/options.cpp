@@ -30,7 +30,7 @@ bool Options::valid() const {
             c.brightness < Brightness::LowestTrace || c.brightness > Brightness::Full)
             return false;
     const auto &c = cursors;
-    return c.xA <= 1000 && c.xB <= 1000 && c.yA <= 1000 && c.yB <= 1000 && c.channel < 2 &&
+    return c.xA <= 1000 && c.xB <= 1000 && c.yA <= 1000 && c.yB <= 1000 && c.channel <= CursorOptions::Meter &&
            mathView.positionPermille >= -1000 && mathView.positionPermille <= 2000 &&
            mathView.gainPercent >= MathView::MinimumGain && mathView.gainPercent <= MathView::MaximumGain &&
            mathView.scaleStep <= MathScale::Count;

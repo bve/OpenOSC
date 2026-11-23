@@ -8,8 +8,8 @@ constexpr ScopeRoleInfo roles[ScopeAppearance::Roles] = {
     {T::RoleBackground, "background"}, {T::RolePanels, "panel"},      {T::RoleText, "text"},
     {T::RoleSecondaryText, "secondary"}, {T::ControlsGrid, "grid"},  {T::RoleChannel1, "channel1"},
     {T::RoleChannel2, "channel2"},     {T::RoleMath, "math"},         {T::MatchReference, "reference"},
-    {T::AnalyzeCursors, "cursor"},     {T::CardTrigger, "trigger"},   {T::RoleSelection, "selection"},
-    {T::RoleReadouts, "readout"},      {T::RoleTagText, "tag_text"}};
+    {T::RoleDmm, "dmm"},               {T::AnalyzeCursors, "cursor"}, {T::CardTrigger, "trigger"},
+    {T::RoleSelection, "selection"},   {T::RoleReadouts, "readout"},  {T::RoleTagText, "tag_text"}};
 constexpr T schemeNames[] = {T::SchemeCurrent, T::ContrastHigh, T::SchemeDaylight, T::PaletteAmber};
 constexpr const char *schemeKeys[] = {"current", "high_contrast", "daylight", "amber"};
 static_assert(sizeof schemeKeys / sizeof *schemeKeys == unsigned(ScopeScheme::Count));
