@@ -264,6 +264,10 @@
             ]
         },
         "total_points": "{points} total points",
+        "timebase_trend": {
+            "full": "Trend",
+            "note": "Acquisition > Time / div: the step after 1 h/div, a record from RUN kept whole on screen"
+        },
         "restore_last": "Restore last",
         "interleave_auto_factory": "Auto: factory rules",
         "interleave_auto_ch1": "Auto: CH1, 10/25 ns",

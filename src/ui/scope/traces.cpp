@@ -42,6 +42,8 @@ void Painter::traces() {
     if (o.glow)
         for (const unsigned c : order)
             if (c < 2 && !densityShown(c)) glow(c);
+    // A trend's band supersedes the peak hold and the grades: each column of it is already a min/max.
+    const bool trend = trendShown();
     for (const unsigned c : order) {
         if (c == MathView::TraceIndex) {
             if (o.showsMath()) trace(s.traces[c], palette_.math, 220, 1, o.style);
@@ -49,6 +51,7 @@ void Painter::traces() {
         }
         const auto &channel = o.channels[c];
         const uint32_t color = traceColor(c);
+        if (trend) { trendTrace(c, color, channel.opacity, channel.width); continue; }
         if (o.peakHold)
             trace(s.peaks[c], color, 65U * channel.opacity / 255, 1, Style::Envelope);
         // A graded channel is its density, the newest record included; with none yet (cleared by a
@@ -56,7 +59,8 @@ void Painter::traces() {
         if (densityShown(c)) density(c);
         else trace(s.traces[c], color, channel.opacity, channel.width, o.style);
     }
-    meterTrace();
+    if (trend) trendMeter();
+    else meterTrace();
     if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled)
         text(tr(TextId::PlotMathUnavailable), 8, 3 + counterHeight_, palette_.math, 120);
     if (model_.hasReference())

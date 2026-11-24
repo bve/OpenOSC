@@ -204,6 +204,7 @@
         "left_key_step": "步进",
         "run_profile_option": "CPU {cpu} MHz  ADC {adc}",
         "total_points": "共 {points} 点",
+        "timebase_trend": "趋势",
         "restore_last": "恢复上次",
         "interleave_auto_factory": "自动：出厂规则",
         "interleave_auto_ch1": "自动：CH1，10/25 ns",

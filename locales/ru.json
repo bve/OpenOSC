@@ -300,6 +300,7 @@
         "left_key_step": "Шаг",
         "run_profile_option": "ЦП {cpu} MHz  АЦП {adc}",
         "total_points": "{points} точек всего",
+        "timebase_trend": "Тренд",
         "restore_last": "Последнее",
         "interleave_auto_factory": {
             "full": "Авто: заводские правила",

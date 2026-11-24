@@ -418,6 +418,7 @@
         "left_key_step": "Paso",
         "run_profile_option": "CPU {cpu} MHz  ADC {adc}",
         "total_points": "{points} puntos en total",
+        "timebase_trend": "Tendencia",
         "restore_last": "Restaurar último",
         "interleave_auto_factory": {
             "full": "Auto: reglas de fábrica",
