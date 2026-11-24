@@ -505,6 +505,10 @@
             "full": "DMM alone: trigger Auto",
             "note": "The DMM trace is the only one shown: the trigger runs in Auto"
         },
+        "msg_trend_trigger_auto": {
+            "full": "Trend: trigger Auto",
+            "note": "Time / div at Trend captures in Roll with the trigger in Auto"
+        },
         "msg_thermocouple_set_manual_junction_in_dmm_menu": {
             "full": "Thermocouple: set Manual junction in the DMM's MENU",
             "note": "From the Scope: MENU is the key that opens the DMM's menu in the DMM mode"

@@ -172,7 +172,8 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Continuous Roll mode for slow timebases (200 ms/div and slower, always past 20 s/div)
 - Trend, one more step after 1 h/div (**Acquisition → Time / div**, SCPI `:ACQuire:TRENd ON|OFF`): a
   record from its start with the whole of it on screen. It keeps the min, max and mean of CH1, CH2 and the
-  multimeter for every point, and when its memory fills the time scale halves. **Save waveform CSV.gz** writes them
+  multimeter for every point. The record fills the plot, and when its memory fills, neighbouring points
+  merge, so the time per division grows steadily. **Save waveform CSV.gz** writes them
 - Enable addition or subtraction under **Analyze → Display → View → MATH**. With both inputs enabled,
   tap **F1** or **F2** to cycle through CH1, CH2 and MATH. On F1, Up/Down steps through the same V/div
   presets as the input channels, with extra steps for digital zoom. The scale uses the probe ratio of the

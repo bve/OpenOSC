@@ -128,7 +128,7 @@ bool ApplicationController::applyScope(const ScopeRequest &requested, uint32_t n
     const bool applied = mode == ScopeApply::Resume ? data_.resumeScope(request)
         : mode == ScopeApply::StageIfHeld && data_.scopeHeld() ? data_.stageScope(request) : data_.configureScope(request);
     if (!applied) return false;
-    if ((rolled || alone) && uiReady_) view_.notify(Tooltip::Advisory, tr(rolled ? TextId::MsgPast20sDivRollTriggerAuto : TextId::MsgDmmAloneTriggerAuto), now);
+    if ((rolled || alone) && uiReady_) view_.notify(Tooltip::Advisory, tr(rolled ? request.trend ? TextId::MsgTrendTriggerAuto : TextId::MsgPast20sDivRollTriggerAuto : TextId::MsgDmmAloneTriggerAuto), now);
     const auto &active = data_.scopeRequest();
     if (uiReady_ && (active.trigger.channel != previousTrigger.channel || active.trigger.mode != previousTrigger.mode))
         view_.waveform().triggerLimit(0);

@@ -639,6 +639,7 @@
         "msg_dmm_readings_beyond_largest_scale": "Lecturas de DMM fuera de su escala máxima",
         "msg_past_20s_div_roll_trigger_auto": "Más de 20 s/div: Roll, disparo Auto",
         "msg_dmm_alone_trigger_auto": "Solo DMM: disparo Auto",
+        "msg_trend_trigger_auto": "Tendencia: disparo Auto",
         "msg_thermocouple_set_manual_junction_in_dmm_menu": "Termopar: ajuste la unión manual en el MENU del multímetro",
         "msg_center_trigger_needs_y_t": "Centrar el disparo requiere Y-T",
         "msg_trigger_centered": "Disparo centrado",

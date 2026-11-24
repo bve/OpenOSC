@@ -509,6 +509,7 @@
         "msg_dmm_readings_beyond_largest_scale": "Показания DMM больше наибольшего масштаба",
         "msg_past_20s_div_roll_trigger_auto": "Медленнее 20 s/дел: прокрутка, запуск Auto",
         "msg_dmm_alone_trigger_auto": "Только DMM: запуск Auto",
+        "msg_trend_trigger_auto": "Тренд: запуск Auto",
         "msg_thermocouple_set_manual_junction_in_dmm_menu": "Термопара: задайте холодный спай в MENU мультиметра",
         "msg_center_trigger_needs_y_t": "Центрирование запуска — только в Y-T",
         "msg_trigger_centered": "Запуск по центру",
