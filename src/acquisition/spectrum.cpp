@@ -2,6 +2,7 @@
 #include "openosc/acquisition/spectrum_peak.hpp"
 #include <algorithm>
 #include <cmath>
+#include <new>
 #include <type_traits>
 #include "arm_math.h"
 
@@ -26,7 +27,7 @@ private:
     double factor_, current_, previous_=0;
 };
 template <typename Word>
-__attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &frame,Channel channel,
+__attribute__((noinline)) bool decimate(SpectrumStorage::Work &w,const FrameView &frame,Channel channel,
                                        unsigned count,unsigned step,float &sum) {
     // Unsigned integrator and comb wraps cancel in the final signed result.
     Word integrators[CicOrder]={},delays[CicOrder]={};
@@ -77,8 +78,8 @@ __attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &fram
     };
     for (unsigned i=0;i<count;++i) {
         if (!pushBlock()) return false;
-        s.real[i]=float(double(pull())/gain);
-        sum+=s.real[i];
+        w.real[i]=float(double(pull())/gain);
+        sum+=w.real[i];
     }
     return true;
 }
@@ -104,10 +105,10 @@ void Spectrum::window(SpectrumStorage &s,unsigned count,SpectrumWindow type) {
 }
 // CMSIS-DSP real FFT (v1.14.4, the algorithm family the factory firmware links): the packed
 // output keeps DC in [0], Nyquist in [1], then re/im pairs of bins 1..count/2-1.
-bool Spectrum::transform(SpectrumStorage &s,unsigned count) {
+bool Spectrum::transform(SpectrumStorage::Work &w,unsigned count) {
     arm_rfft_fast_instance_f32 instance;
     if (arm_rfft_fast_init_f32(&instance,uint16_t(count))!=ARM_MATH_SUCCESS) return false;
-    arm_rfft_fast_f32(&instance,s.real,s.imaginary,0);
+    arm_rfft_fast_f32(&instance,w.real,w.imaginary,0);
     return true;
 }
 bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const SpectrumOptions &options) {
@@ -132,28 +133,29 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
         }
     }
     float sum=0;
+    auto &w=*new (s.work) SpectrumStorage::Work;
     if (step==1) {
         auto reader=frame.cursor(Channel(options.channel),first);
         unsigned i=0;
-        if (reader.run(count,[&](int16_t sample) { s.real[i++]=sample; sum+=sample; })!=count) return false;
+        if (reader.run(count,[&](int16_t sample) { w.real[i++]=sample; sum+=sample; })!=count) return false;
     } else {
         const auto channel=Channel(options.channel);
         // Four cascaded boxcars have nonnegative weights summing to step^4. With codes in
         // [-128, 127], step <= 64 fits the final signed 32-bit result. Deeper records need 64 bits.
         constexpr unsigned MaxStep32=64;
-        if (!(step<=MaxStep32 ? decimate<uint32_t>(s,frame,channel,count,step,sum)
-                             : decimate<uint64_t>(s,frame,channel,count,step,sum))) return false;
+        if (!(step<=MaxStep32 ? decimate<uint32_t>(w,frame,channel,count,step,sum)
+                             : decimate<uint64_t>(w,frame,channel,count,step,sum))) return false;
     }
     const auto &channel=metadata.channels[options.channel];
     const float offset=options.removeDc ? sum/count : channel.calibrated ? channel.zeroCode : 0;
-    for (unsigned i=0;i<count;++i) s.real[i]=(s.real[i]-offset)*s.weights[i];
-    if (!transform(s,count)) return false;
+    for (unsigned i=0;i<count;++i) w.real[i]=(w.real[i]-offset)*s.weights[i];
+    if (!transform(w,count)) return false;
     auto &r=s.result;
     // Near the reduced Nyquist the filter cannot separate aliases, so that band is not shown.
     r.first=first; r.count=count; r.decimation=step;
     r.bins=(step>1 ? count*3/8 : count/2)+1; r.binHz=metadata.samplesPerSecond.value()/(count*step);
     // Magnitudes of bins 1..: count/2-1 complex pairs at most, inside the packed output.
-    const float *packed=s.imaginary;
+    const float *packed=w.imaginary;
     float lobe[2];
     SpectrumPeak::lobe(packed,s.windowBins,s.weightSum,lobe);
     s.amplitude[0]=std::abs(packed[0]);
@@ -175,7 +177,7 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
     }
     for (unsigned k=0;k<r.bins;++k) r.maximum=std::max(r.maximum,s.amplitude[k]);
     const unsigned lobeEnd=SpectrumPeak::First[unsigned(options.window)];
-    r.peakBin=SpectrumPeak::find(s.amplitude,r.bins,unsigned(options.window),count,step,lobe,s.real); // real: the spent input.
+    r.peakBin=SpectrumPeak::find(s.amplitude,r.bins,unsigned(options.window),count,step,lobe,w.real); // real: the spent input.
     r.peakCodes=r.peakBin ? s.amplitude[r.peakBin] : 0;
     r.hasPeak=r.peakBin!=0;
     double bin=r.peakBin;
