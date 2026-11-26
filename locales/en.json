@@ -509,6 +509,10 @@
             "full": "Trend: trigger Auto",
             "note": "Time / div at Trend captures in Roll with the trigger in Auto"
         },
+        "msg_trend_limit_reached": {
+            "full": "Trend limit reached",
+            "note": "A full trend at its largest point size stops as STOP stops it"
+        },
         "msg_thermocouple_set_manual_junction_in_dmm_menu": {
             "full": "Thermocouple: set Manual junction in the DMM's MENU",
             "note": "From the Scope: MENU is the key that opens the DMM's menu in the DMM mode"

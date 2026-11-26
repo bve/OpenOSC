@@ -390,6 +390,7 @@
         "msg_past_20s_div_roll_trigger_auto": "超过 20 s/格：滚动，触发 Auto",
         "msg_dmm_alone_trigger_auto": "仅 DMM：触发 Auto",
         "msg_trend_trigger_auto": "趋势：触发 Auto",
+        "msg_trend_limit_reached": "已达趋势记录上限",
         "msg_thermocouple_set_manual_junction_in_dmm_menu": "热电偶：请在万用表的 MENU 中设置手动冷端",
         "msg_center_trigger_needs_y_t": "触发居中需 Y-T",
         "msg_trigger_centered": "触发已居中",
