@@ -88,6 +88,13 @@ constexpr SettingsEntry selectablePerformance[] = {
     {TextId::SettingsRestartDevice, Action::Restart},
     {TextId::Back, Action::Back},
 };
+// The screen REL held with a key at power-on starts in (PowerOnKeys).
+constexpr SettingsEntry powerOnKeys[] = {
+    {TextId::SettingsKeyAutoRange, Action::PowerOnAuto},
+    {TextId::SettingsKeyHoldSave, Action::PowerOnHold},
+    {TextId::SettingsKeyMode, Action::PowerOnMode},
+    {TextId::Back, Action::Back},
+};
 constexpr SettingsEntry power[] = {
     {TextId::SettingsBacklightTimeout, Action::BacklightTimeout},
     {TextId::SettingsIdleBacklight, Action::BacklightIdleLevel},
@@ -95,6 +102,7 @@ constexpr SettingsEntry power[] = {
     {TextId::SettingsWakeOnMeasurement, Action::MeasurementWake}, // GitHub #169: DMM changes, Scope triggers.
     {TextId::SettingsPowerOffHold, Action::HoldTime},
     {TextId::SettingsGeneratorAtStartup, Action::GeneratorStartup},
+    {TextId::SettingsPowerOnKeys, Action::None, Page::PowerOnKeys},
     {TextId::SettingsBatteryGain, Action::BatteryGain},     // The battery display trim (GitHub #107).
     {TextId::SettingsBatteryOffset, Action::BatteryOffset},
     {TextId::Back, Action::Back},
@@ -166,6 +174,7 @@ constexpr SettingsPageDefinition pages[] = {
     page(TextId::PageInterleaveOffset, Page::Calibration,interleave),
     page(TextId::PageScopeShortcuts, Page::Display, scopeKeys),
     page(TextId::PageTooltips, Page::Display, tooltips),
+    page(TextId::PagePowerOnKeys, Page::Power, powerOnKeys),
 };
 static_assert(sizeof pages / sizeof *pages == unsigned(Page::Count));
 }

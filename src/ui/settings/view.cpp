@@ -31,7 +31,8 @@ int SettingsView::menu(const SettingsMenu &menu, const SettingsProperties &rows,
         : shown == SettingsPage::Calibration ? TextId::HeaderCalibration
         : shown == SettingsPage::Gain ? TextId::HeaderGain
         : shown == SettingsPage::Interleave ? TextId::HeaderInterleave
-        : shown == SettingsPage::ScopeKeys ? TextId::HeaderScopeKeys : TextId::Count;
+        : shown == SettingsPage::ScopeKeys ? TextId::HeaderScopeKeys
+        : shown == SettingsPage::PowerOnKeys ? TextId::HeaderPowerOnKeys : TextId::Count;
     const char *header = shown == SettingsPage::Files ? persistence : id != TextId::Count ? tr(id) : nullptr;
     if (header) { // One line: the header's shorter version, then IBM Plex 11 condensed, then an ellipsis.
         auto *label = text(header, 10, 46, 282);

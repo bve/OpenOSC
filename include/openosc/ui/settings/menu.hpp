@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace openosc::ui {
-enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, Count };
+enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, PowerOnKeys, Count };
 enum class SettingsAction : uint8_t {
     None, Close, Back, Brightness, ReloadPreferences, ReloadTheme, BuiltinTheme, About, Storage, Recovery, UsbRemote,
     RunProfile, Restart, BacklightTimeout, BacklightIdleLevel, PowerOffTimeout, RestoreSettings, Images, ClearImages,
@@ -21,7 +21,9 @@ enum class SettingsAction : uint8_t {
     Captures, ClearCaptures, // Settings > Files & USB > Waveforms and Clear waveforms (GitHub #186).
     Companion,
     MeterReadingSize,
-    Language // Settings > Language: the user interface's language (i18n), in each language's own name.
+    Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
+    // Settings > Device > Power > Power-on keys: a row per key, in PowerOnKeys::Key order.
+    PowerOnAuto, PowerOnHold, PowerOnMode
 };
 struct SettingsEntry {
     TextId name;

@@ -194,6 +194,21 @@
         "settings_wake_on_measurement": "Wake on measurement",
         "settings_power_off_hold": "Power-off hold",
         "settings_generator_at_startup": "Generator at startup",
+        "settings_power_on_keys": "Power-on keys",
+        "settings_key_auto_range": {
+            "full": "AUTO / RANGE",
+            "note": "Key name"
+        },
+        "settings_key_hold_save": {
+            "full": "HOLD / SAVE",
+            "note": "Key name"
+        },
+        "settings_key_mode": {
+            "full": "MODE",
+            "note": "Key name"
+        },
+        "power_on_oscilloscope": "Scope",
+        "power_on_generator": "Generator",
         "settings_battery_gain": "Battery gain",
         "settings_battery_offset": "Battery offset",
         "settings_hardware_zero_pwm": "Hardware zero (PWM)",
@@ -231,6 +246,7 @@
         "page_interleave_offset": "INTERLEAVE OFFSET",
         "page_scope_shortcuts": "SCOPE SHORTCUTS",
         "page_tooltips": "TOOLTIPS",
+        "page_power_on_keys": "POWER-ON KEYS",
         "page_about": "ABOUT",
         "page_storage": "STORAGE",
         "settings_language": "Language",
@@ -323,6 +339,7 @@
         "header_gain": "Volts at the probe tip, ratio once",
         "header_interleave": "HIGH ADC offset, new CH1 records",
         "header_scope_keys": "AUTO and F2/F4 holds on the Scope screen",
+        "header_power_on_keys": "Hold with REL while switching on",
         "storage_nor": "External NOR: {size} MiB",
         "storage_fat_mounted": "FAT: Mounted",
         "storage_fat_unavailable": "FAT: Unavailable",

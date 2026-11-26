@@ -210,6 +210,12 @@
             "full": "Генератор при включении",
             "short": "Генератор при старте"
         },
+        "settings_power_on_keys": "Клавиши при включении",
+        "settings_key_auto_range": "AUTO / RANGE",
+        "settings_key_hold_save": "HOLD / SAVE",
+        "settings_key_mode": "MODE",
+        "power_on_oscilloscope": "Осциллограф",
+        "power_on_generator": "Генератор",
         "settings_battery_gain": {
             "full": "Коэффициент батареи",
             "short": "Коэф. батареи"
@@ -274,6 +280,10 @@
             "short": "КЛАВИШИ"
         },
         "page_tooltips": "ПОДСКАЗКИ",
+        "page_power_on_keys": {
+            "full": "КЛАВИШИ ПРИ ВКЛЮЧЕНИИ",
+            "short": "КЛАВИШИ ПРИ ВКЛ."
+        },
         "page_about": "О ПРИБОРЕ",
         "page_storage": "НАКОПИТЕЛЬ",
         "settings_language": "Язык / Language",
@@ -364,6 +374,10 @@
         "header_scope_keys": {
             "full": "AUTO и удержания F2/F4 на экране осциллографа",
             "short": "AUTO и удержания F2/F4"
+        },
+        "header_power_on_keys": {
+            "full": "Удерживать вместе с REL при включении",
+            "short": "Держать с REL при включении"
         },
         "storage_nor": "Внешняя NOR: {size} MiB",
         "storage_fat_mounted": "FAT: подключена",

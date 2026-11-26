@@ -4,6 +4,7 @@
 namespace openosc {
 // key: settings.json and session logs; name: the user interface's (localized); unit: the base unit.
 struct MeterFunctionInfo { const char* key; i18n::TextId name; const char* unit; };
+// The order is stored (power.on_keys, PowerOnKeys): append new functions at the end.
 inline constexpr MeterFunctionInfo MeterFunctions[] = {
     {"voltage_dc", i18n::TextId::FunctionVoltageDc, "V"}, {"voltage_ac", i18n::TextId::FunctionVoltageAc, "V"},
     {"resistance", i18n::TextId::FunctionResistance, "Ohm"}, {"continuity", i18n::TextId::FunctionContinuity, "Ohm"},

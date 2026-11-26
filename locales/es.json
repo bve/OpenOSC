@@ -291,6 +291,12 @@
             "full": "Generador al arrancar",
             "short": "Generador inicio"
         },
+        "settings_power_on_keys": "Teclas al encender",
+        "settings_key_auto_range": "AUTO / RANGE",
+        "settings_key_hold_save": "HOLD / SAVE",
+        "settings_key_mode": "MODE",
+        "power_on_oscilloscope": "Osciloscopio",
+        "power_on_generator": "Generador",
         "settings_battery_gain": {
             "full": "Ganancia de batería",
             "short": "Ganancia bat."
@@ -391,6 +397,10 @@
         "page_tooltips": {
             "full": "AYUDAS EMERGENTES",
             "short": "AYUDAS"
+        },
+        "page_power_on_keys": {
+            "full": "TECLAS AL ENCENDER",
+            "short": "TECLAS"
         },
         "page_about": "ACERCA DE",
         "page_storage": "ALMACENAMIENTO",
@@ -495,6 +505,7 @@
             "full": "AUTO y F2/F4 mantenidas en Osciloscopio",
             "short": "AUTO y F2/F4 mantenidas"
         },
+        "header_power_on_keys": "Mantener con REL al encender",
         "storage_nor": "NOR externa: {size} MiB",
         "storage_fat_mounted": "FAT: montado",
         "storage_fat_unavailable": "FAT: no disponible",
