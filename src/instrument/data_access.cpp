@@ -222,7 +222,7 @@ void DataAccess::skipScopeDisplayFrame() {
     if (!scopeHeld_ && !internalCapture()) store_.consume(store_.sequence());
 }
 bool DataAccess::acquireScope(scope::FrameLease &lease, bool consume) {
-    if (zeroBusy() || zeroBlocked_) return false;
+    if (zeroBusy() || zeroBlocked_ || trendOwed()) return false; // The frame on show is from before the STOP.
     if (!store_.acquireLatest(lease, consume))
         return false;
     if (lease.view().metadata().rolling) { lease.annotateTrigger(false,0); return true; }
