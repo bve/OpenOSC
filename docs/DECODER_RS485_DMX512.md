@@ -54,6 +54,18 @@ CH1 − CH2 leaves the band: above *threshold + hysteresis / 2* it reads MARK, b
 Each channel is converted through its own calibration, V/div and probe factor before the
 subtraction, so the two channels may use different V/div or probes.
 
+## RS-422
+
+RS-422 uses the same differential signalling, so **RS-485** decodes it with the same settings.
+An RS-422 link has one driver per pair and usually two pairs, one for each direction. An
+example is RS-422 deck control (Sony 9-pin) at 38400 baud, 8 data bits, odd parity and 1 stop
+bit. The two scope channels hold one pair, so a record shows one direction:
+
+1. Connect CH1 and CH2 to the two lines of the pair you want to read and the ground clips as
+   in [Safe connection](#safe-connection).
+2. Set **Polarity** from the idle line, as for RS-485.
+3. To read the other direction, move both probes to the other pair.
+
 ## Record requirements
 
 Check the decoder's status line if the capture does not show the expected packets.
