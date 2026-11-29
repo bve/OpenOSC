@@ -147,6 +147,11 @@ public:
     virtual uint32_t screenCapture() { return 0; }
     virtual size_t screenRead(uint32_t, uint32_t, uint8_t *, size_t) { return 0; }
     virtual void screenEnd(uint32_t) {} // The stream finished or was dropped: that lease is free.
+    // DISPlay:TEXT: a message for the person at the device, over every screen until a key (taken by
+    // it), DISPlay:TEXT:CLEar or the next one; "" takes it away. False: no display. message(): the
+    // text on show, "" for none.
+    virtual bool message(const char *) { return false; }
+    virtual const char *message() const { return ""; }
     // The factory calibration record as this boot decoded it (SYST:CAL:FACT?, docs/SCPI.md), from the
     // record alone: no plan, user gain, display gain, channel state or calibration in progress.
     // identity: the CRC calibration files are bound to; gainWord: as decoded (0: not written, also every

@@ -420,6 +420,14 @@ size_t InstrumentBackend::screenRead(uint32_t ticket, uint32_t offset, uint8_t *
     if (!application_.screenLease_.read(ticket, Board::milliseconds())) return 0; // Gone: the engine pads (-230).
     return BmpImage(screenshot::previewMemory()).read(offset, out, size);
 }
+bool InstrumentBackend::message(const char *text) {
+    if (!application_.uiReady_) return false;
+    application_.view_.message(text);
+    // A dimmed or dark screen wakes as a key wakes it (servicePower: the idle timer restarts).
+    if (*text) application_.idle_.activity(Board::milliseconds());
+    return true;
+}
+const char *InstrumentBackend::message() const { return application_.uiReady_ ? application_.view_.message() : ""; }
 bool InstrumentBackend::factoryCalibration(FactoryCalibration &f) const {
     const auto &record = application_.data_.scopeCalibration().factory();
     f = FactoryCalibration{};
