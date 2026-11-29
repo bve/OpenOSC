@@ -161,6 +161,44 @@ int main(int argc, char **argv) {
         if (!seen) { std::puts("gate self-test FAILED: an overflowing notice was not reported"); return 1; }
         view.service(lv_tick_get() + 10000);
     }
+    { // Auto HD/Peak (GitHub #215): a clean Single after a noisy RUN is decided alone, graded or not, and
+      // a graded one still adds to the density before the history freezes.
+        static uint16_t glitch[Samples], clean[Samples];
+        for (unsigned i = 35; i < Samples; i += 73) glitch[i] = 70;
+        const uint16_t *noisyBanks[] = {glitch, nullptr, nullptr, nullptr}, *cleanBanks[] = {clean, nullptr, nullptr, nullptr};
+        auto single = metadata;
+        single.channels[1].enabled = false;
+        for (const auto grade : {plot::Grade::Off, plot::Grade::Mono}) {
+            view.build(theme);
+            view.measurement(ApplicationState{});
+            auto options = view.waveform().options();
+            options.reduction = plot::Reduction::Adaptive;
+            options.channels[0].grade = grade;
+            const auto &model = view.waveform().model();
+            single.sequence = 1;
+            const bool configured = view.waveform().configure(options);
+            view.capture(scope::FrameView(single, noisyBanks, Samples), false, 0, DataStatus::Ok);
+            const bool peakInRun = configured && model.hasFrame() && !model.effectiveMean(0);
+            const unsigned density = model.storage().persistence.peak(0);
+            single.sequence = 2;
+            const scope::FrameView held(single, cleanBanks, Samples);
+            view.capture(held, true, 0, DataStatus::Ok);
+            const bool decided = model.metadata().sequence == 2 && model.effectiveMean(0);
+            const unsigned heldDensity = model.storage().persistence.peak(0);
+            const bool counted = grade == plot::Grade::Off || (density && heldDensity > density);
+            const auto projections = model.statistics().projections;
+            view.waveform().configure(options); // Force a projection of the same held record.
+            view.capture(held, true, 0, DataStatus::Ok);
+            const bool repainted = model.statistics().projections > projections &&
+                                   model.effectiveMean(0) && model.storage().persistence.peak(0) == heldDensity;
+            if (!peakInRun || !decided || !counted || !repainted) {
+                std::printf("Auto HD/Peak Single (grade %s) FAILED: aPk in RUN %d, aHD in HOLD %d, density accumulated %d, repaint %d\n",
+                            grade == plot::Grade::Off ? "Off" : "Mono", peakInRun, decided, counted, repainted);
+                return 1;
+            }
+        }
+        std::puts("Auto HD/Peak: a clean Single after a noisy RUN shows aHD, graded and not, after a repaint too");
+    }
     auto *report = std::fopen((directory + "/report.tsv").c_str(), "w");
     if (!report) return 2;
     std::fprintf(report, "language\tscreen\tcomponent\toutcome\tcritical\tbox_w\ttext_w\ttext\n");

@@ -183,6 +183,8 @@ void ScopeScreen::update(const scope::FrameView &frame, bool held, unsigned sele
     frameSeen_ = true; frameSequence_ = m.sequence; frameTimestampUs_ = m.timestampUs;
     // Single delivers a new acquisition already marked held. Count it before freezing the history.
     const bool freezeAfterFrame = held && newFrame_ && widget.options().graded();
+    // It is projected unheld to count it, yet it is a held record: Auto HD/Peak decides it alone.
+    if (freezeAfterFrame) widget.resetAdaptive();
     widget.held(held && !freezeAfterFrame);
     widget.setFrame(frame);
     if (freezeAfterFrame) widget.held(true);

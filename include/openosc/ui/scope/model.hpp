@@ -90,6 +90,9 @@ public:
     bool agePersistence(uint32_t now) { return storage_.persistence.advance(now, options_.persistenceMs); }
     // HOLD (GitHub #85): no record steps or ages a density plane, and the time held ages nothing after.
     void hold(bool held, uint32_t now);
+    // Reduction::Adaptive decides the next projection from its record alone (a record taken while held,
+    // Single). Only the Auto HD/Peak choice: the history and the density planes stay.
+    void resetAdaptive() { for (auto &choice : adaptive_) choice.reset(); }
     // Whether the record has a trigger position to mark: its trigger, or (untriggered: Auto's newest
     // points, an edge Noise reject refused, a forced record) its configured pretrigger point (#65).
     bool triggerPlaced() const { return metadata_.triggered || metadata_.pretriggerKnown; }

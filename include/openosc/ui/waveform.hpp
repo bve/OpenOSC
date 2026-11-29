@@ -29,6 +29,8 @@ public:
     bool needsFrame() const { return model_.needsFrame(); }
     void clear();
     void held(bool value);
+    // Start the next projection with a fresh Auto HD/Peak choice.
+    void resetAdaptive() { model_.resetAdaptive(); }
     void trigger(scope::Channel channel, double codes);
     bool cursorLines(const plot::CursorOptions &cursors);
     void cursorFocus(plot::CursorLine line);
