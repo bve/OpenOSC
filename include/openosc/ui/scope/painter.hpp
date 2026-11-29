@@ -62,10 +62,14 @@ private:
     void recordGapLabels(const RecordGaps &gaps);
     void traces();
     void meterTrace();
+    // The DMM trace's plot rows per division: the shown grid's (8, or 5 on the square grid).
+    double meterDivision() const {
+        return double(model_.viewport().height - 1) / PlotFrame::verticalDivisions(model_.options().usesSquareGrid());
+    }
     // The DMM trace's zero in plot rows (MeterTraceOptions::position), unrounded.
     double meterZero() const {
-        const double h = model_.viewport().height - 1;
-        return h / 2 - double(model_.options().meter.position) / MeterTraceOptions::PositionSteps * h / 8;
+        return double(model_.viewport().height - 1) / 2 -
+               double(model_.options().meter.position) / MeterTraceOptions::PositionSteps * meterDivision();
     }
     void glow(unsigned channel);
     void density(unsigned channel); // A graded channel's density plane, from its own palette (GitHub #85).

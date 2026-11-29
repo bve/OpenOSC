@@ -266,8 +266,8 @@ void ApplicationController::moveTrace(uint32_t keys, uint32_t now, bool fine) {
     bool meterMoved = false;
     if (meter) {
         auto &position = options.meter.position;
-        constexpr int Limit = plot::MeterTraceOptions::PositionLimit;
-        const auto next = int8_t(std::clamp(position + axis(keys, Keypad::Down, Keypad::Up) * (fine ? 1 : 4), -Limit, Limit));
+        const int limit = plot::PlotFrame::verticalDivisions(options.usesSquareGrid()) * plot::MeterTraceOptions::PositionSteps / 2;
+        const auto next = int8_t(std::clamp(position + axis(keys, Keypad::Down, Keypad::Up) * (fine ? 1 : 4), -limit, limit));
         meterMoved = next != position;
         position = next;
     }

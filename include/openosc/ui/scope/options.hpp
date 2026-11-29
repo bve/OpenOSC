@@ -95,7 +95,9 @@ struct MathView {
 // zero lies, each quantity's units/div (MeterScale steps, in MeterScale's order) and the channel kept
 // only as its time axis.
 struct MeterTraceOptions {
-    // Its zero within the plot, as a channel's: four divisions either way of the middle line.
+    // Its zero from the middle line, as a channel's: stored up to four divisions either way (the
+    // eight-division grid's half); Up/Down keep it within the shown grid's half (2.5 divisions on the
+    // square grid).
     static constexpr int8_t PositionSteps = 20, PositionLimit = 4 * PositionSteps; // Per division.
     static constexpr uint8_t NoAxis = 2;
     bool shown = false;

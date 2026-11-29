@@ -44,9 +44,10 @@ bool ApplicationController::fitMeterScale(uint32_t now) {
     const unsigned index = plot::MeterScale::index(readings.quantity());
     int8_t step = 0;
     const double zero = double(options.meter.position) / plot::MeterTraceOptions::PositionSteps;
-    if (!plot::MeterScale::fit(index, window.minimum, window.maximum, zero, step) && uiReady_) {
+    const int divisions = plot::PlotFrame::verticalDivisions(options.usesSquareGrid());
+    if (!plot::MeterScale::fit(index, window.minimum, window.maximum, zero, divisions, step) && uiReady_) {
         // Their span fits the plot on its largest scale: the zero's position is what leaves no room.
-        const bool span = window.maximum - window.minimum <= 8 * plot::MeterScale::perDivision(plot::MeterScale::Spans[index].highest);
+        const bool span = window.maximum - window.minimum <= divisions * plot::MeterScale::perDivision(plot::MeterScale::Spans[index].highest);
         view_.notify(Tooltip::Advisory, tr(span ? TextId::MsgDmmZeroLeavesNoRoom : TextId::MsgDmmReadingsBeyondLargestScale), now);
     }
     if (step != options.meter.scales[index]) {

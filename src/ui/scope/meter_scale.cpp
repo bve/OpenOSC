@@ -16,13 +16,13 @@ bool MeterScale::step(unsigned index, double value, int8_t &output) {
         }
     return false;
 }
-bool MeterScale::fit(unsigned index, double minimum, double maximum, double zero, int8_t &output) {
+bool MeterScale::fit(unsigned index, double minimum, double maximum, double zero, int divisions, int8_t &output) {
     if (index >= Quantities) return false;
     output = Spans[index].highest;
     if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum > maximum) return false;
     for (int step = Spans[index].lowest; step <= Spans[index].highest; ++step) {
-        const double divisions = perDivision(step);
-        if (maximum / divisions + zero <= 4 && minimum / divisions + zero >= -4) {
+        const double unit = perDivision(step), half = divisions / 2.0;
+        if (maximum / unit + zero <= half && minimum / unit + zero >= -half) {
             output = int8_t(step);
             return true;
         }

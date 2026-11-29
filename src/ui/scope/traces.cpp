@@ -80,7 +80,7 @@ void Painter::meterTrace() {
         view.width < 2 || view.height < 2)
         return;
     const double perDivision = MeterScale::perDivision(o.meter.scales[MeterScale::index(readings->quantity())]);
-    const double division = double(view.height - 1) / 8, zero = meterZero();
+    const double division = meterDivision(), zero = meterZero();
     const double start = double(view.startQ16) / 65536, columns = double(view.width - 1) * 65536 / double(view.spanQ16);
     const auto pixel = [](double v) { return int(std::lround(std::clamp(v, -4096.0, 4096.0))); };
     Path path(layer_, area_, palette_.meter, 255, 1, model_.statistics());

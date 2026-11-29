@@ -54,7 +54,7 @@ void Painter::cursors() {
         const auto quantity = meter_ ? meter_->quantity() : Quantity::Unknown;
         const unsigned index = MeterScale::scaled(quantity) ? MeterScale::index(quantity) : 0;
         if (!MeterScale::scaled(quantity) ||
-            !Format::quantity(double(a - b) / (double(h) / 8) * MeterScale::perDivision(model_.options().meter.scales[index]),
+            !Format::quantity(double(a - b) / meterDivision() * MeterScale::perDivision(model_.options().meter.scales[index]),
                               MeterScale::Spans[index].unit, values[0], sizeof values[0]))
             std::snprintf(values[0], sizeof values[0], "--");
         std::snprintf(textBuffer, sizeof textBuffer, "dDMM %s", values[0]);
