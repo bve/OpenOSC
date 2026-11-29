@@ -48,6 +48,13 @@ public:
     // The same, with its trigger level set on purpose (TRIG:EDGE:LEV): an instrument that keeps the
     // trigger's voltage across scales takes it as the new anchor, also as the same whole code.
     virtual bool setTrigger(const ScopeRequest &request) { return configureScope(request); }
+    // CHANnel<n>:DISPlay: the channel shown, and on or off as the panel switches it (the last one shown
+    // goes off only with the DMM trace on, then hidden: plot::ChannelDisplay); 0 or the SCPI error.
+    virtual bool channelShown(unsigned channel) const { return scopeRequest().frontend.enabled[channel]; }
+    virtual int16_t showChannel(unsigned channel, bool on) {
+        auto request = scopeRequest();
+        return !request.setChannel(channel, on) ? -221 : configureScope(request) ? 0 : -222;
+    }
     virtual bool run(bool single) = 0;
     virtual bool autoScale() { return false; }
     // A forced trigger (TFORce): a record without a trigger event (DataAccess::forceScope). False:

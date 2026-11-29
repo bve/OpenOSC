@@ -55,6 +55,11 @@ bool Engine::scopeCommand(const Command &c) {
     if (channelCommand(c) || waveformCommand(c)) return true;
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
     auto request = backend_.scopeRequest();
+    // Auto is the only trigger mode past Timebases::SampledMaximum (Roll only) and with the DMM trace
+    // alone (no channel shown): Normal and Single are refused there.
+    const auto autoOnly = [&] {
+        return request.timebaseNs > scope::Timebases::SampledMaximum || (!backend_.channelShown(0) && !backend_.channelShown(1));
+    };
     if (match("MEASure:FCNT:QUALity") || match("MEASure:COUNter:QUALity")) {
         scope::CounterReading reading;
         static constexpr const char *Names[] = {"CLEAN", "FILTERED", "UNVERIFIED", "UNCERTAIN", "CHANGING"};
@@ -68,6 +73,7 @@ bool Engine::scopeCommand(const Command &c) {
         else number(reading.hertz);
     } else if (match("RUN") || match("SINGle") || match("STOP")) {
         if (c.query || *c.argument) error(-108, c.query);
+        else if (match("SINGle") && autoOnly()) error(-221);
         else { backend_.releaseFrame(); if (match("STOP")) backend_.stop(); else if (!backend_.run(match("SINGle"))) error(-221); }
     } else if (match("TFORce") || match("TRIGger:FORCe")) {
         if (c.query || *c.argument) error(-108, c.query);
@@ -84,7 +90,7 @@ bool Engine::scopeCommand(const Command &c) {
                          request.trigger.mode == scope::TriggerMode::Auto ? "AUTO" : "RUN"); // Rigol's TD|WAIT|RUN|AUTO|STOP.
     } else if (match("TIMebase:SCALe") || match("TIMebase:MAIN:SCALe")) {
         if (c.query) number(request.timebaseNs / 1e9);
-        else { double value; if (argument(c, value, Header::Unit::Time)) { if (value < 1e-8 || value > 20) error(-222); else { request.timebaseNs = scope::Timebases::nearest(value * 1e9); apply(request); } } }
+        else { double value; if (argument(c, value, Header::Unit::Time)) { if (value < 1e-8 || value > scope::Timebases::Maximum / 1e9) error(-222); else { request.timebaseNs = scope::Timebases::nearest(value * 1e9); apply(request); } } }
     } else if (match("TIMebase:MAIN:OFFSet") || match("TIMebase:OFFSet")) {
         const double span=request.timebaseNs/1e8;
         if (c.query) number((.5-request.trigger.position/1000.0)*span);
@@ -210,7 +216,9 @@ bool Engine::scopeCommand(const Command &c) {
         else { if (Header::word(c.argument, "AUTO")) request.trigger.mode = scope::TriggerMode::Auto;
             else if (Header::word(c.argument, "NORMal")) request.trigger.mode = scope::TriggerMode::Normal;
             else if (Header::word(c.argument, "SINGle")) request.trigger.mode = scope::TriggerMode::Single;
-            else { error(-224); return true; } apply(request); }
+            else { error(-224); return true; }
+            if (request.trigger.mode != scope::TriggerMode::Auto && autoOnly()) error(-221);
+            else apply(request); }
     } else if (match("TRIGger:EDGE:SOURce")) {
         if (c.query) reply("CHAN%u", unsigned(request.trigger.channel) + 1);
         else { unsigned ch; if (!Header::matches(c.argument, "CHANnel#", &ch) || ch < 1 || ch > 2) error(-224);

@@ -47,10 +47,8 @@ public:
     int noteRoom() const; // Text width, excluding padding.
     // The frequency counter overlay in the top left corner; empty hides it.
     void counter(const char *text, uint32_t color);
-    // The Scope's DMM trace: the readings its line is drawn from (nullptr: none) and its value tag in
-    // the plot's bottom left, above the scales (empty hides it).
+    // The Scope's DMM trace: the readings its line is drawn from (nullptr: none).
     void meterReadings(const dmm::ReadingTrace *readings);
-    void meterTag(const char *text, uint32_t color);
     const char *note() const { return note_ && !lv_obj_is_hidden(note_) ? lv_label_get_text(note_) : ""; } // On show.
     void service(uint32_t now);
     bool captureReference(unsigned channel);
@@ -72,7 +70,7 @@ private:
     void placeLabels();
     void sizeNote();
     void triggerMark(plot::TriggerMark mark); // Repaints the right margin when it changes.
-    lv_obj_t *object_ = nullptr, *note_ = nullptr, *counter_ = nullptr, *meterTag_ = nullptr;
+    lv_obj_t *object_ = nullptr, *note_ = nullptr, *counter_ = nullptr;
     plot::Model model_;
     plot::Palette palette_;
     uint32_t fadeAt_ = 0, frozenAt_ = 0, pulseAt_ = 0;

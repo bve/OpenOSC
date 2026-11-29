@@ -3,10 +3,9 @@
 
 namespace openosc::plot {
 namespace {
-constexpr unsigned rows[][16] = {
+constexpr unsigned rows[][14] = {
     {Controls::View, Controls::Channel, Controls::Zoom, Controls::Pan, Controls::CenterTrigger, Controls::Visible,
-     Controls::Invert, Controls::Gain, Controls::Position, Controls::GridStyle, Controls::GridBrightness, Controls::SquareGrid, Controls::MathTrace, Controls::MathCoupling,
-     Controls::MeterTrace, Controls::MeterFunction},
+     Controls::Invert, Controls::Gain, Controls::Position, Controls::GridStyle, Controls::GridBrightness, Controls::SquareGrid, Controls::MathTrace, Controls::MathCoupling},
     {Controls::SampleReduction, Controls::TraceInterpolation, Controls::TraceStyle, Controls::Average,
      Controls::PeakHold, Controls::Glow},
     {Controls::Channel, Controls::TimeCursors, Controls::VoltageCursors, Controls::CursorAX,
@@ -16,7 +15,7 @@ constexpr unsigned rows[][16] = {
     {Controls::CounterSource, Controls::CounterAverage, Controls::CounterDecimals, Controls::CounterPpm, Controls::CounterEstimate,
      Controls::CounterTimed}
 };
-constexpr unsigned counts[] = {16, 6, 7, 3, 5, 6};
+constexpr unsigned counts[] = {14, 6, 7, 3, 5, 6};
 constexpr TextId names[] = {TextId::ControlsView, TextId::ControlsRendering, TextId::AnalyzeCursors, TextId::ControlsHistory,
                             TextId::ControlsFft, TextId::ControlsCounter};
 }

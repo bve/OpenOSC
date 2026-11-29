@@ -468,6 +468,10 @@
         "msg_release_hold_to_change_function": "Release HOLD to change function",
         "msg_trend_longest_window": "Longest trend window",
         "msg_trend_shortest_window": "Shortest trend window",
+        "msg_release_hold_in_dmm_to_change_function": {
+            "full": "Release HOLD in the DMM to change function",
+            "note": "From the Scope: HOLD was pressed on the DMM screen"
+        },
         "msg_measurement_command_busy": "Measurement command busy",
         "msg_thermocouple_set_manual_junction_in_menu": "Thermocouple: set Manual junction in MENU",
         "msg_type_junction": {
@@ -485,6 +489,17 @@
         "msg_smallest_dmm_scale": {
             "full": "Smallest DMM scale",
             "note": "The Scope's DMM trace: its units/div at the smallest step"
+        },
+        "msg_no_dmm_readings_on_screen": "No DMM readings on screen",
+        "msg_dmm_zero_leaves_no_room": "DMM zero leaves no room: move it",
+        "msg_dmm_readings_beyond_largest_scale": "DMM readings beyond its largest scale",
+        "msg_past_20s_div_roll_trigger_auto": {
+            "full": "Past 20 s/div: Roll, trigger Auto",
+            "note": "Timebases slower than 20 s/div capture in Roll with the trigger in Auto"
+        },
+        "msg_dmm_alone_trigger_auto": {
+            "full": "DMM alone: trigger Auto",
+            "note": "The DMM trace is the only one shown: the trigger runs in Auto"
         },
         "msg_thermocouple_set_manual_junction_in_dmm_menu": {
             "full": "Thermocouple: set Manual junction in the DMM's MENU",
@@ -857,6 +872,14 @@
                 "channel",
                 "points"
             ]
+        },
+        "channel_off_hidden": {
+            "full": "Off, hidden",
+            "note": "A channel kept on only as the time axis of the DMM trace"
+        },
+        "channel_dmm_function": {
+            "full": "Function",
+            "note": "The DMM trace's channel menu: the DMM function"
         },
         "xy_needs_both": "X-Y needs CH1 and CH2 on",
         "ch1_last_on": "CH1 is the last channel on",
@@ -1587,7 +1610,6 @@
         "controls_cursor_a_level": "Cursor a level",
         "controls_cursor_b_level": "Cursor b level",
         "controls_math_coupling": "MATH coupling",
-        "controls_dmm_function": "DMM function",
         "controls_capture_reference": "Capture CH{channel} reference",
         "controls_clear": "Clear history and reference",
         "controls_samples": "Samples",
