@@ -35,7 +35,7 @@ struct Bucket {
 // Storage: the AXI SRAM that shares the capture arena has no room left.
 int16_t means[3][MaximumWidth];
 } // namespace
-bool Model::projectTime(const scope::FrameView &frame, bool fresh, const ColumnCache *cache) {
+bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache) {
     Source source(frame, options_, statistics_);
     constexpr unsigned math = MathView::TraceIndex;
     constexpr int DcLimit = 4096, AcLimit = 16384;
@@ -159,7 +159,8 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, const ColumnC
     // Frame averaging draws each column's mean, averaged over frames, whatever Samples says.
     for (unsigned c = 0; c < 3; ++c)
         storage_.traces[c].mean = options_.averaging > 1 || options_.reduction == Reduction::Mean;
-    if (adaptive) adapt(excursion);
+    if (adaptive) adapt(excursion, fresh, now);
+    else for (auto &choice : adaptive_) choice.reset(); // Decided afresh when Adaptive applies again.
     if (mathPoints) {
         // Remove the visible mean in the projected columns. The extended mapping above retains
         // headroom for an off-screen DC component until this shift is applied.
@@ -207,19 +208,23 @@ double Model::mathPerDivision() const {
     const double codes = axes_[MathView::TraceIndex].codesPerDivisionQ8 * 100.0 / (256 * options_.mathView.gainPercent);
     return m.calibrated ? codes * m.voltsPerCode * m.probeNumerator / m.probeDenominator : codes;
 }
-void Model::adapt(const int32_t (&excursion)[2]) {
+void Model::adapt(const int32_t (&excursion)[2], bool fresh, uint32_t now) {
     const auto &screen = storage_.screen;
     bool mean[3] = {};
     for (unsigned c = 0; c < 2; ++c) {
         const unsigned n = screen.count[c];
-        if (!storage_.traces[c].enabled || !n) continue;
+        if (!storage_.traces[c].enabled || !n) {
+            adaptive_[c].reset();
+            continue;
+        }
         uint8_t spans[MaximumWidth];
         std::copy(screen.spans[c], screen.spans[c] + n, spans);
         std::nth_element(spans, spans + n / 2, spans + n);
         const int noise = spans[n / 2], band = screen.maximum[c] - screen.minimum[c];
         // Columns holding the whole swing (a fast signal, or noise alone) or one with a narrow
-        // excursion beyond its noise (a pulse an average would hide) keep their extremes.
-        mean[c] = 2 * noise <= band && excursion[c] <= 2 * noise + 4;
+        // excursion beyond its noise (a pulse an average would hide) keep their extremes; the
+        // choice holds across records (AdaptiveChoice).
+        mean[c] = adaptive_[c].update(noise, band, excursion[c], fresh, now);
     }
     mean[2] = mean[0] && mean[1]; // Math: averaged only where both of its channels are.
     for (unsigned c = 0; c < 3; ++c) {
