@@ -1,4 +1,5 @@
 #include "openosc/ui/scope/controls.hpp"
+#include "openosc/measurement/meter_function.hpp"
 #include <algorithm>
 
 namespace openosc::plot {
@@ -139,6 +140,12 @@ void Controls::adjust(unsigned row, int direction, bool fine) {
         break;
     case MathCoupling:
         options.mathView.removeDc = !options.mathView.removeDc;
+        break;
+    case MeterTrace:
+        options.meter.shown = !options.meter.shown;
+        break;
+    case MeterFunction:
+        meterFunction = (meterFunction + MeterFunctionCount + direction) % MeterFunctionCount;
         break;
     default:
         break;

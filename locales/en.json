@@ -478,6 +478,18 @@
                 "to"
             ]
         },
+        "msg_largest_dmm_scale": {
+            "full": "Largest DMM scale",
+            "note": "The Scope's DMM trace: its units/div at the largest step"
+        },
+        "msg_smallest_dmm_scale": {
+            "full": "Smallest DMM scale",
+            "note": "The Scope's DMM trace: its units/div at the smallest step"
+        },
+        "msg_thermocouple_set_manual_junction_in_dmm_menu": {
+            "full": "Thermocouple: set Manual junction in the DMM's MENU",
+            "note": "From the Scope: MENU is the key that opens the DMM's menu in the DMM mode"
+        },
         "msg_center_trigger_needs_y_t": "Center trigger needs Y-T",
         "msg_trigger_centered": "Trigger centered",
         "msg_no_record_to_move": "No record to move",
@@ -1565,6 +1577,7 @@
         "controls_cursor_a_level": "Cursor a level",
         "controls_cursor_b_level": "Cursor b level",
         "controls_math_coupling": "MATH coupling",
+        "controls_dmm_function": "DMM function",
         "controls_capture_reference": "Capture CH{channel} reference",
         "controls_clear": "Clear history and reference",
         "controls_samples": "Samples",

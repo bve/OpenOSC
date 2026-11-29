@@ -137,6 +137,7 @@ void ParameterBar::palette(const Theme &theme, const ElementStyle &style) {
     channels_[0] = theme.channel1; channels_[1] = theme.channel2;
     neutral_ = theme.foreground;
     math_ = theme.math;
+    reference_ = theme.reference;
     selectedText_ = customFont_ = false;
     titleFace_ = Elements::font(12);
     valueFace_ = Elements::font(style.font);
@@ -167,6 +168,7 @@ uint32_t ParameterBar::accent(unsigned index) const {
     case Tint::Channel2: return channels_[1];
     case Tint::Neutral: return neutral_;
     case Tint::Math: return math_;
+    case Tint::Reference: return reference_;
     default: return highlight_;
     }
 }

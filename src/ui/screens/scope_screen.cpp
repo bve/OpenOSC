@@ -42,6 +42,13 @@ void ScopeScreen::context(unsigned channel, plot::Focus focus, bool panReverse, 
     cards();
     if (focus_ == plot::Focus::Zoom) zoomNote();
 }
+void ScopeScreen::meter(const Meter &meter) {
+    if (meter.selected == meter_.selected && meter.perDivision == meter_.perDivision && !std::strcmp(meter.unit, meter_.unit) &&
+        !std::strcmp(meter.function, meter_.function))
+        return;
+    meter_ = meter;
+    cards();
+}
 void ScopeScreen::select(unsigned channel) {
     channel_ = channel < 2 ? channel : 0;
     host_.waveform().frontChannel(mathSelected_ ? plot::MathView::TraceIndex : channel_);
@@ -90,8 +97,11 @@ void ScopeScreen::cards() {
     const auto &view = host_.channelView(); // Each card names and tints its input by its on-screen slot.
     char scale[24], time[24], value[64], title[64], details[160];
     const bool mathReady = framed && model.storage().traces[plot::MathView::TraceIndex].enabled;
-    const auto scaleValue = mathSelected_ ? plot::ChannelScale{mathReady ? model.mathPerDivision() : 0, shown.channels[0].calibrated ? "V" : "cnt"}
+    // The DMM trace selected (F1/F2): its units/div in place of the channel's V/div.
+    const bool meter = meter_.selected;
+    auto scaleValue = mathSelected_ ? plot::ChannelScale{mathReady ? model.mathPerDivision() : 0, shown.channels[0].calibrated ? "V" : "cnt"}
         : plot::DisplayScale::channel(selected, framed ? model.options().channels[channel_] : plot::ChannelOptions{});
+    if (meter) scaleValue = {meter_.perDivision, meter_.unit};
     if (!mathSelected_ || mathReady) plot::Format::quantity(scaleValue.perDivision, scaleValue.unit, scale, sizeof scale, 3);
     else std::snprintf(scale, sizeof scale, "--");
     const bool spectrum = widget.options().mode == plot::Mode::Spectrum;
@@ -100,10 +110,11 @@ void ScopeScreen::cards() {
     plot::Format::quantity(secondsPerDivision, "s", time, sizeof time, 3);
     char probe[24], next[64] = "";
     plot::DisplayScale::probe(selected, probe, sizeof probe);
-    if (mathSelected_) {
-        i18n::format<TextId::ScaleOf>(title, sizeof title, "MATH");
+    if (mathSelected_ || meter) {
+        const char *name = mathSelected_ ? "MATH" : "DMM";
+        i18n::format<TextId::ScaleOf>(title, sizeof title, name);
         if (Elements::textWidth(title, 12) > ScreenLayout::ButtonWidth - 8)
-            i18n::format<TextId::ScaleOf>(title, sizeof title, i18n::Variant::Short, "MATH");
+            i18n::format<TextId::ScaleOf>(title, sizeof title, i18n::Variant::Short, name);
     } else {
         char channel[8];
         std::snprintf(channel, sizeof channel, "CH%u", view.number(channel_));
@@ -112,7 +123,7 @@ void ScopeScreen::cards() {
     // Keep the value row at the plotted scale. A waiting record can still be on screen after its
     // range changes. Show the next setting in the title until a record at that scale arrives.
     if (framed && !mathSelected_) {
-        const bool volts = plot::DisplayScale::voltsPending(shown, widget.options(), next_, channel_);
+        const bool volts = !meter && plot::DisplayScale::voltsPending(shown, widget.options(), next_, channel_);
         const bool seconds = plot::DisplayScale::timePending(shown, widget.options(), next_);
         char pendingVolts[16] = "", pendingTime[16] = "", both[40];
         if (volts) {
@@ -132,6 +143,7 @@ void ScopeScreen::cards() {
     }
     const char *mathCoupling = widget.options().mathView.removeDc ? "AC" : "DC";
     if (mathSelected_) std::snprintf(details, sizeof details, "MATH %s  %s %s", mathCoupling, scale, time);
+    else if (meter) std::snprintf(details, sizeof details, "DMM %s  %s %s%s%s", meter_.function, scale, time, *next ? "  " : "", next);
     else std::snprintf(details, sizeof details, "CH%u %s %s  %s %s%s%s", view.number(channel_), plot::DisplayScale::coupling(selected), probe, scale, time, *next ? "  " : "", next);
     // Keep the font fixed. A wide pair uses two significant digits, then coarser unit prefixes
     // if needed (for example, "500mcnt" becomes "0.5cnt").
@@ -143,9 +155,10 @@ void ScopeScreen::cards() {
         std::snprintf(value, sizeof value, "%s %s", scale, time);
     }
     bar.item(0, title, value, *next, true);
-    // F2 Position: the channel it moves, with its coupling and probe.
+    // F2 Position: the channel it moves, with its coupling and probe; the DMM trace with its unit.
     const char *compactProbe = std::strcmp(probe, "x10000") == 0 ? "X10K" : probe;
     if (mathSelected_) std::snprintf(value, sizeof value, "MATH %s", mathCoupling);
+    else if (meter) std::snprintf(value, sizeof value, "DMM %s", meter_.unit);
     else std::snprintf(value, sizeof value, "CH%u %s %s", view.number(channel_), plot::DisplayScale::coupling(selected), compactProbe);
     bar.item(1, TextId::CardPosition, value);
     static constexpr const char *modes[] = {"AUTO", "NORM", "SNGL"}; // Trigger mode annunciators.
@@ -164,11 +177,11 @@ void ScopeScreen::cards() {
         bar.item(3, TextId::CardAnalyze, widget.options().mode == plot::Mode::XY ? TextRef("XY") : spectrum ? TextRef("FFT")
                  : widget.options().mode == plot::Mode::SpectrumOverlay ? TextRef("Y-T+FFT") : TextRef(TextId::AnalyzeDisplay));
     // Selected, each card takes the colour of what it acts on (issue #21): F1 Scale and F2 Position
-    // the selected channel's, F3 Trigger the source channel's, F4 Analyze/Cursor neutral.
+    // the selected channel's (the DMM trace's), F3 Trigger the source channel's, F4 Analyze/Cursor neutral.
     using Tint = ParameterBar::Tint;
     const auto channelTint = [&](unsigned c) { return c > 1 ? Tint::Neutral : view.slot(c) ? Tint::Channel2 : Tint::Channel1; };
-    bar.tint(0, mathSelected_ ? Tint::Math : channelTint(channel_));
-    bar.tint(1, mathSelected_ ? Tint::Math : channelTint(channel_));
+    bar.tint(0, mathSelected_ ? Tint::Math : meter ? Tint::Reference : channelTint(channel_));
+    bar.tint(1, mathSelected_ ? Tint::Math : meter ? Tint::Reference : channelTint(channel_));
     bar.tint(2, channelTint(unsigned(model.triggerChannel())));
     bar.tint(3, Tint::Neutral);
     if (!host_.overlayActive()) bar.select(focus_ == plot::Focus::Zoom ? 3U : unsigned(focus_));

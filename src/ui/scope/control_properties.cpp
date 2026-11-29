@@ -1,6 +1,7 @@
 #include "openosc/ui/scope/controls.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
+#include "openosc/measurement/meter_function.hpp"
 #include <algorithm>
 #include <cstdio>
 
@@ -17,7 +18,7 @@ template <class T, size_t N> unsigned indexOf(T value, const T (&choices)[N]) {
 Kind Controls::kind(unsigned row) const {
     switch (row) {
     case PeakHold: case Glow: case Visible: case Invert: case TimeCursors: case VoltageCursors:
-    case FftDc: case FftFullRate: case SquareGrid: return Kind::Toggle;
+    case FftDc: case FftFullRate: case SquareGrid: case MeterTrace: return Kind::Toggle;
     case Pan: case Gain: case Position: case CursorAX: case CursorBX: case CursorAY: case CursorBY: case CounterPpm: return Kind::Number;
     case CenterTrigger: case Reference: case Clear: return Kind::Action;
     default: return Kind::Choice;
@@ -48,6 +49,7 @@ TextId Controls::nameId(unsigned row) const {
     case CursorAY: return T::ControlsCursorALevel;
     case CursorBY: return T::ControlsCursorBLevel;
     case MathCoupling: return T::ControlsMathCoupling;
+    case MeterFunction: return T::ControlsDmmFunction;
     case Clear: return T::ControlsClear;
     case SampleReduction: return T::ControlsSamples;
     case TraceInterpolation: return T::ControlsInterpolation;
@@ -72,6 +74,7 @@ void Controls::name(unsigned row, char *text, size_t capacity) const {
     case Gain: i18n::format<TextId::ControlsDigitalGain>(text, capacity, channelNumber); break;
     case Position: i18n::format<TextId::ControlsDigitalOffset>(text, capacity, channelNumber); break;
     case MathTrace: std::snprintf(text, capacity, "MATH"); break;
+    case MeterTrace: std::snprintf(text, capacity, "DMM"); break;
     case Reference: i18n::format<TextId::ControlsCaptureReference>(text, capacity, channelNumber); break;
     case CounterTimed: i18n::format<TextId::ControlsBelow5khz>(text, capacity, i18n::Integer(long(view.number(0)))); break; // CH1's input (TIM2).
     default: i18n::copy(text, capacity, nameId(row)); break;
@@ -87,6 +90,7 @@ unsigned Controls::choices(unsigned row) const {
     case Persistence: return sizeof Persistences / sizeof *Persistences;
     case GridBrightness: return Brightness::choices(Brightness::LowestGrid);
     case Zoom: return sizeof Zooms / sizeof *Zooms;
+    case MeterFunction: return MeterFunctionCount;
     default: return kind(row) == Kind::Toggle ? 2 : 0;
     }
 }
@@ -106,6 +110,8 @@ unsigned Controls::choice(unsigned row) const {
     case Zoom: return o.zoomOut > 1 ? choices(row) : indexOf(o.zoom, Zooms); // Below 1x: none of the list.
     case MathTrace: return unsigned(o.math);
     case MathCoupling: return o.mathView.removeDc;
+    case MeterTrace: return o.meter.shown;
+    case MeterFunction: return meterFunction;
     case SampleReduction: return unsigned(o.reduction);
     case TraceInterpolation: return unsigned(o.interpolation);
     case FftSource: return o.spectrum.channel;
@@ -153,6 +159,7 @@ void Controls::choiceName(unsigned row, unsigned i, char *text, size_t capacity)
         if (i == 1 || i == 2) std::snprintf(text, capacity, "CH%u%cCH%u", view.number(0), i == 1 ? '+' : '-', view.number(1));
         else i18n::copy(text, capacity, i ? T::Count : T::Off);
         break;
+    case MeterFunction: i18n::copy(text, capacity, i < MeterFunctionCount ? MeterFunctions[i].name : T::Count); break;
     case SampleReduction: take(reductions, 3); break;
     case MathCoupling: if (i) i18n::copy(text, capacity, T::ControlsRemoveDc); else std::snprintf(text, capacity, "DC"); break;
     case TraceInterpolation: take(interpolations, 3); break;
