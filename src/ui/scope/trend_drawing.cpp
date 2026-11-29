@@ -60,7 +60,7 @@ void Painter::trendMeter() {
     const auto &view = model_.viewport();
     if (!o.meter.shown || !MeterScale::scaled(trend_->quantity) || view.height < 2) return;
     const double perDivision = MeterScale::perDivision(o.meter.scales[MeterScale::index(trend_->quantity)]);
-    const double division = double(view.height - 1) / 8, zero = meterZero(), bottom = double(view.height - 1);
+    const double division = meterDivision(), zero = meterZero(), bottom = double(view.height - 1);
     const auto pixel = [](double v) { return int(std::lround(std::clamp(v, -4096.0, 4096.0))); };
     const auto place = [&](double value) {
         const double y = zero - value / perDivision * division;
