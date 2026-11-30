@@ -248,11 +248,12 @@ void MeterTrend::update(const dmm::History *history, uint64_t nowUs, Quantity qu
     // The window's envelope.
     bool any = false;
     double low = 0, high = 0;
-    dmm::History::Column column;
+    const auto window = history ? history->window(nowUs) : dmm::History::Window{};
     for (unsigned c = 0; history && c < dmm::History::Columns; ++c) {
-        if (!history->column(c, nowUs, column)) continue;
-        if (!any || column.minimum < low) low = column.minimum;
-        if (!any || column.maximum > high) high = column.maximum;
+        const auto *column = window.column(c);
+        if (!column) continue;
+        if (!any || column->minimum < low) low = column->minimum;
+        if (!any || column->maximum > high) high = column->maximum;
         any = true;
     }
     const bool temperature = quantity == Quantity::Temperature, delta = relative || peerRelative;
@@ -282,7 +283,7 @@ void MeterTrend::update(const dmm::History *history, uint64_t nowUs, Quantity qu
     bool changed = false;
     for (unsigned c = 0; c < dmm::History::Columns; ++c) {
         uint8_t low = NoRow, high = NoRow;
-        if (any && history->column(c, nowUs, column)) { low = row(column.minimum); high = row(column.maximum); }
+        if (const auto *column = window.column(c)) { low = row(column->minimum); high = row(column->maximum); }
         if (rows_[2 * c] != low || rows_[2 * c + 1] != high) { rows_[2 * c] = low; rows_[2 * c + 1] = high; changed = true; }
     }
     if (changed) lv_obj_invalidate(plot_);

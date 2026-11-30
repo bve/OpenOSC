@@ -1,10 +1,7 @@
 #include "openosc/measurement/dmm/session.hpp"
 #include "openosc/measurement/dmm/function.hpp"
 #include "openosc/data/decimal.hpp"
-#include <algorithm>
 #include <cmath>
-#include <iterator>
-#include <limits>
 
 namespace openosc::dmm {
 namespace {
@@ -71,75 +68,6 @@ void Session::typeK(bool enabled, uint64_t nowUs) {
     resetTemperatureReading(nowUs);
 }
 
-void History::merge(Column &into, const Column &from) {
-    if (into.empty()) { into = from; return; }
-    into.minimum = std::min(into.minimum, from.minimum);
-    into.maximum = std::max(into.maximum, from.maximum);
-}
-void History::push(double value, uint64_t timeUs) {
-    if (!std::isfinite(value))
-        return;
-    const uint32_t slot = slotOf(timeUs), latest = slotOf(latestUs_);
-    if (any_ && slot + Columns <= latest) return; // Older than the window.
-    // A newer slot: the slots passed since the newest reading have none of their own yet.
-    if (any_ && slot > latest)
-        for (uint32_t k = 0; k < std::min<uint32_t>(slot - latest, Columns); ++k) columns_[(slot - k) % Columns] = Column{};
-    const float reading = float(value);
-    Column sample;
-    sample.minimum = sample.maximum = reading;
-    merge(columns_[slot % Columns], sample);
-    if (!any_ || timeUs > latestUs_) latestUs_ = timeUs;
-    any_ = true;
-}
-bool History::span(unsigned index) {
-    if (index >= SpanCount) index = SpanCount - 1;
-    if (index == span_) return false;
-    Column previous[Columns]; // 2.9 KiB of stack, only for the key press: not kept in DTCM.
-    std::copy(std::begin(columns_), std::end(columns_), std::begin(previous));
-    const uint64_t before = spanUs();
-    const uint32_t oldLatest = slotOf(latestUs_);
-    span_ = index;
-    for (auto &column : columns_) column = Column{};
-    if (!any_) return true;
-    const uint32_t latest = slotOf(latestUs_);
-    const uint32_t first = latest + 1 >= Columns ? latest + 1 - Columns : 0;
-    uint32_t oldest = UINT32_MAX; // The first new slot with readings.
-    for (unsigned i = 0; i < Columns; ++i) {
-        if (oldLatest + i < Columns - 1) continue; // Before time 0.
-        const uint32_t old = oldLatest + i - (Columns - 1);
-        const auto &column = previous[old % Columns];
-        if (column.empty()) continue;
-        // The old column's time [start, end), within the readings kept, in new slots.
-        const uint64_t start = uint64_t(old) * before / Columns, end = (uint64_t(old) + 1) * before / Columns;
-        // Finer: only one envelope is known for the coarse column's whole time, so it is a flat step at
-        // its middle over that time (thin, not a band; no slope drawn between readings never taken).
-        // Its part older than the new window is dropped. Coarser: the envelopes merge.
-        Column level = column;
-        if (spanUs() < before) level.minimum = level.maximum = column.minimum + (column.maximum - column.minimum) / 2;
-        uint32_t from = slotOf(start), to = slotOf((end > start ? end : start + 1) - 1);
-        if (to > latest) to = latest;
-        if (from < first) from = first;
-        for (uint32_t slot = from; slot <= to; ++slot) { merge(columns_[slot % Columns], level); oldest = std::min(oldest, slot); }
-    }
-    any_ = oldest != UINT32_MAX;
-    if (!any_) latestUs_ = 0;
-    // A HOLD mark with no curve left before it is dropped too (it does not come back on a longer span).
-    for (auto &mark : marks_)
-        if (mark && slotOf(mark - 1) <= oldest) mark = 0;
-    return true;
-}
-bool History::column(unsigned index, uint64_t endUs, Column &output) const {
-    if (!any_ || index >= Columns) return false;
-    const uint32_t latest = slotOf(latestUs_), end = slotOf(endUs > latestUs_ ? endUs : latestUs_);
-    if (end + index < Columns - 1) return false; // Before time 0.
-    const uint32_t slot = end + index - (Columns - 1);
-    // Newer than the newest reading, or older than the slots kept.
-    if (slot > latest || slot + Columns <= latest) return false;
-    const auto &column = columns_[slot % Columns];
-    if (column.empty()) return false;
-    output = column;
-    return true;
-}
 void Session::reselect() {
     resetStatistics(); // The charge stays: only a confirmed packet of another function resets it.
     settle_.clear();

@@ -78,6 +78,15 @@ public:
     uint64_t spanUs() const { return uint64_t(SpanSeconds[span_]) * 1000000; }
     // Column `index` (0 oldest .. Columns-1 newest) of the window ending at endUs (or at the newest
     // reading, when that is later); false without readings in it.
+    class Window {
+    public:
+        const Column *column(unsigned index) const;
+    private:
+        friend class History;
+        const Column *ring_ = nullptr;
+        unsigned first_ = 0, end_ = 0, start_ = 0;
+    };
+    Window window(uint64_t endUs) const;
     bool column(unsigned index, uint64_t endUs, Column &output) const;
     bool empty() const { return !any_; }
     void reset() {
@@ -92,14 +101,17 @@ public:
     // Mark `index` (0..MaxMarks-1) as a column of the window ending at endUs (as column()); false: none there.
     bool markColumn(unsigned index, uint64_t endUs, unsigned &column) const {
         if (index >= MaxMarks || !marks_[index]) return false;
-        const uint32_t end = slotOf(endUs > latestUs_ ? endUs : latestUs_), slot = slotOf(marks_[index] - 1);
+        const uint64_t end = slotOf(endUs > latestUs_ ? endUs : latestUs_), slot = slotOf(marks_[index] - 1);
         if (slot > end || end - slot >= Columns) return false;
-        column = Columns - 1 - (end - slot);
+        column = Columns - 1 - unsigned(end - slot);
         return true;
     }
 
 private:
-    uint32_t slotOf(uint64_t us) const { return uint32_t(us * Columns / spanUs()); }
+    uint64_t slotOf(uint64_t us) const {
+        const uint64_t span = spanUs();
+        return (us / span) * Columns + (us % span) * Columns / span;
+    }
     static void merge(Column &into, const Column &from);
     Column columns_[Columns]; // By slot % Columns.
     uint64_t marks_[MaxMarks]{}; // Trend times + 1 (0: none), a ring from nextMark_.

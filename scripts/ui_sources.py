@@ -16,7 +16,7 @@ COMMON = [*I18N, "src/settings/theme_defaults.cpp", "src/settings/meter_appearan
           "src/acquisition/measurements.cpp", "src/acquisition/auto_setup.cpp", "src/acquisition/signal_band.cpp",
           "src/acquisition/tone_estimate.cpp", "src/acquisition/spectrum.cpp", "src/acquisition/spectrum_peak.cpp",
           "src/generator/waveform.cpp",
-          "src/platform/timer_plan.cpp", "src/measurement/dmm/session.cpp", "src/measurement/dmm/hold.cpp",
+          "src/platform/timer_plan.cpp", "src/measurement/dmm/session.cpp", "src/measurement/dmm/history.cpp", "src/measurement/dmm/hold.cpp",
           "src/measurement/dmm/statistics.cpp", "src/measurement/dmm/function.cpp", "src/measurement/dmm/key_command.cpp",
           "src/measurement/dmm/ranges.cpp", "src/measurement/dmm/decoder.cpp", "src/measurement/dmm/packet.cpp"]
 
