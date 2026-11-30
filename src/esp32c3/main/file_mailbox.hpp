@@ -9,14 +9,24 @@ namespace openosc::companion {
 // The HTTP server is the sole requester. The UART loop only exchanges queued frames.
 class FileMailbox {
 public:
-    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)) {}
+    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)),
+                    answered_(xSemaphoreCreateBinaryStatic(&answerStorage_)) {}
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
-    void online(bool value) { online_ = value; }
+    void online(bool value) {
+        Lock lock(mutex_);
+        online_ = value;
+        if (!online_ && pending_) {
+            pending_ = false;
+            xSemaphoreGive(answered_);
+        }
+    }
     bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply) {
-        if (!online_ || size > files::Chunk) return false;
+        if (size > files::Chunk || (size && !data)) return false;
         {
             Lock lock(mutex_);
+            if (!online_) return false;
+            xSemaphoreTake(answered_, 0); // Discard a reply that raced the previous timeout.
             if (++id_ == 0) ++id_;
             request_ = {};
             request_.size = size + 3;
@@ -26,23 +36,19 @@ public:
             reply_.size = 0;
             pending_ = true;
         }
-        const auto start = xTaskGetTickCount();
-        while (online_ && xTaskGetTickCount() - start < pdMS_TO_TICKS(4500)) {
-            {
-                Lock lock(mutex_);
-                if (reply_.size) { reply = reply_; return true; }
-            }
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
+        xSemaphoreTake(answered_, pdMS_TO_TICKS(4500));
         Lock lock(mutex_);
         pending_ = false;
-        return false;
+        if (!online_ || !reply_.size) return false;
+        reply = reply_;
+        return true;
     }
     void exchange(const Frame &incoming, Frame &outgoing) {
         Lock lock(mutex_);
         if (pending_ && incoming.size >= 2 && incoming.data[0] == id_) {
             reply_ = incoming;
             pending_ = false;
+            xSemaphoreGive(answered_);
         }
         if (pending_) {
             outgoing.size = request_.size;
@@ -60,9 +66,10 @@ private:
     private:
         SemaphoreHandle_t mutex_;
     };
-    StaticSemaphore_t storage_{};
-    SemaphoreHandle_t mutex_;
-    std::atomic<bool> pending_{false}, online_{false}, active_{false};
+    StaticSemaphore_t storage_{}, answerStorage_{};
+    SemaphoreHandle_t mutex_, answered_;
+    bool pending_ = false, online_ = false; // Protected by mutex_.
+    std::atomic<bool> active_{false};
     Frame request_{}, reply_{};
     uint8_t id_ = 0;
 };
