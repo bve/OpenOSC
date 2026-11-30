@@ -32,7 +32,8 @@ const char* ImageCheck::checkPayload(FIL& file) {
     }
     if (f_lseek(&file, payloadOffset_) != FR_OK) return "CANNOT SEEK IMAGE PAYLOAD";
     Crc32 crc, whole;
-    whole.update(&image_, sizeof image_);
+    const bool bundled = package_.format == PackageFormat;
+    if (bundled) whole.update(&image_, sizeof image_);
     uint32_t position = 0;
     while (position < image_.payloadBytes) {
         uint32_t chunk = image_.payloadBytes - position;
@@ -49,7 +50,7 @@ const char* ImageCheck::checkPayload(FIL& file) {
             if (result != ImageError::None) return ImageValidator::message(result);
         }
         crc.update(buffer_, count);
-        whole.update(buffer_, count);
+        if (bundled) whole.update(buffer_, count);
         position += count;
         if (raw() && position == trailer.programBytes && crc.value() != trailer.programCrc)
             return "FULL FILE CRC FAILED";
@@ -59,7 +60,7 @@ const char* ImageCheck::checkPayload(FIL& file) {
         image_.payloadCrc = crc.value();
         image_.headerCrc = ImageValidator::headerCrc(image_);
     } else if (crc.value() != image_.payloadCrc) return "FULL FILE CRC FAILED";
-    if (package_.format == PackageFormat && whole.value() != package_.imageCrc) return "FULL FILE CRC FAILED";
+    if (bundled && whole.value() != package_.imageCrc) return "FULL FILE CRC FAILED";
     return nullptr;
 }
 // Each resource's CRC; a font pack's own header too (format 1 or 2: one some application can read).

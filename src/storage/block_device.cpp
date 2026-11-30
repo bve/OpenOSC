@@ -79,6 +79,13 @@ bool BlockDevice::readBytes(uint32_t address, uint32_t bytes, uint8_t* data, Med
     const uint64_t capacity = uint64_t(sectorCount()) * sectorSize_;
     if (requester != owner_ || (!data && bytes) || address > capacity || bytes > capacity - address) return false;
     if (!bytes) return true;
+    if (cacheValid_ && dirty_ && address >= cached_) {
+        const uint32_t offset = address - cached_;
+        if (offset < sizeof scratch_ && bytes <= sizeof scratch_ - offset) {
+            std::memcpy(data, scratch_ + offset, bytes);
+            return true;
+        }
+    }
     if (!nor_.read(address, data, bytes)) return false;
     if (cacheValid_ && dirty_ && address < cached_ + 4096 && cached_ < address + bytes) { // Newer than the NOR.
         const uint32_t from = address > cached_ ? address : cached_, to = address + bytes < cached_ + 4096 ? address + bytes : cached_ + 4096;
@@ -96,7 +103,7 @@ bool BlockDevice::write(uint32_t lba, uint32_t count, const uint8_t* data, Media
         uint32_t chunk = 4096 - offset;
         if (chunk > remaining) chunk = remaining;
         if (owner_ != MediaOwner::Local) { // The host (in its interrupt): write-through, off the cache state.
-            if (!nor_.read(physical, scratch_, sizeof scratch_)) return false;
+            if (chunk < sizeof scratch_ && !nor_.read(physical, scratch_, sizeof scratch_)) return false;
             std::memcpy(scratch_ + offset, data, chunk);
             if (!writeBlock(physical)) return false;
             address += chunk; data += chunk; remaining -= chunk;
