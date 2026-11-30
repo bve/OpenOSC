@@ -42,7 +42,21 @@ void ScopeScreen::status(DataStatus health, bool held) {
     }
     if (automatic_ && (health==DataStatus::Ok || health==DataStatus::NoData)) { text = TextId::StatusAutoSetup; tone = StatusTone::Warning; }
     if (calibrating_ && (health==DataStatus::Ok || health==DataStatus::NoData)) { text = TextId::StatusCalibrating; tone = StatusTone::Warning; }
-    if (status_.id != text.id || status_.raw != text.raw) { // A rebuilt view (a theme, a language) starts again in build().
+    // A trend on show (generator()): ROLL is TREND, and it and STOP carry the record's elapsed time in a
+    // fixed width ("TREND 03:59", "STOP 1:02:15"), so the pill does not jump as the seconds count.
+    bool trendChanged = false;
+    if (trendSeconds_ >= 0 && !text.localized() && (!std::strcmp(text.raw,"ROLL") || !std::strcmp(text.raw,"ROLL RAW") ||
+                                                    !std::strcmp(text.raw,"STOP") || !std::strcmp(text.raw,"STOP RAW"))) {
+        const auto s = unsigned(trendSeconds_);
+        const char *state = text.raw[0] == 'R' ? text.raw[4] ? "TREND RAW" : "TREND" : text.raw;
+        char trend[sizeof trendStatus_];
+        if (s >= 3600) std::snprintf(trend, sizeof trend, "%s %u:%02u:%02u", state, s / 3600, s / 60 % 60, s % 60);
+        else std::snprintf(trend, sizeof trend, "%s %02u:%02u", state, s / 60, s % 60);
+        trendChanged = std::strcmp(trendStatus_, trend) != 0;
+        if (trendChanged) std::snprintf(trendStatus_, sizeof trendStatus_, "%s", trend);
+        text = trendStatus_;
+    }
+    if (status_.id != text.id || status_.raw != text.raw || trendChanged) { // A rebuilt view (a theme, a language) starts again in build().
         status_ = text;
         host_.status(text, tone);
     }

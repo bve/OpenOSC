@@ -55,9 +55,9 @@ void WaveformWidget::channelView(const plot::ChannelView &view) {
     palette_.view = view;
     if (object_) lv_obj_invalidate(object_);
 }
-void WaveformWidget::roles(uint32_t trigger, uint32_t tagText, uint32_t readout) {
-    if (palette_.trigger == trigger && palette_.tagText == tagText && palette_.readout == readout) return;
-    palette_.trigger = trigger; palette_.tagText = tagText; palette_.readout = readout;
+void WaveformWidget::roles(uint32_t trigger, uint32_t tagText, uint32_t readout, uint32_t meter) {
+    if (palette_.trigger == trigger && palette_.tagText == tagText && palette_.readout == readout && palette_.meter == meter) return;
+    palette_.trigger = trigger; palette_.tagText = tagText; palette_.readout = readout; palette_.meter = meter;
     if (object_) lv_obj_invalidate(object_);
 }
 bool WaveformWidget::configure(const plot::Options &options) {
@@ -153,6 +153,16 @@ void WaveformWidget::counter(const char *text, uint32_t color) {
     // The Math label moves when the counter appears or disappears, including on a held trace.
     if (wasVisible != bool(*text) && model_.options().math != plot::Math::Off) lv_obj_invalidate(object_);
 }
+void WaveformWidget::meterReadings(const dmm::ReadingTrace *readings) {
+    if (meter_ == readings) return;
+    meter_ = readings;
+    if (object_) lv_obj_invalidate(object_);
+}
+void WaveformWidget::trend(const scope::TrendView *view) {
+    if (trend_ == view) return;
+    trend_ = view;
+    if (object_) lv_obj_invalidate(object_);
+}
 void WaveformWidget::setFrame(const scope::FrameView &frame) {
     if (!object_)
         return;
@@ -220,7 +230,8 @@ void WaveformWidget::draw(lv_event_t *event) {
     int counterHeight = 0;
     if (self.model_.options().math != plot::Math::Off && self.counter_ && !lv_obj_is_hidden(self.counter_))
         counterHeight = lv_obj_get_height(self.counter_);
-    plot::Painter(lv_event_get_layer(event), area, self.model_, self.palette_, self.inlineScales_, self.triggerMark_, counterHeight).draw();
+    plot::Painter(lv_event_get_layer(event), area, self.model_, self.palette_, self.inlineScales_, self.triggerMark_, counterHeight,
+                  self.meter_, self.trend_).draw();
 }
 void WaveformWidget::cover(lv_event_t *event) {
     auto *info = static_cast<lv_cover_check_info_t *>(lv_event_get_param(event));

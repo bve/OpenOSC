@@ -6,8 +6,15 @@
 #include <iterator>
 
 namespace openosc::plot {
+bool MeterTraceOptions::valid() const {
+    if (position < -PositionLimit || position > PositionLimit || (axis != NoAxis && (axis > 1 || !shown))) return false;
+    for (unsigned i = 0; i < MeterScale::Quantities; ++i)
+        if (!MeterScale::valid(i, scales[i])) return false;
+    return true;
+}
 bool Options::valid() const {
     if (unsigned(mode) > 3 || unsigned(style) > 2 || unsigned(grid) > 3 || unsigned(math) > 2 || !spectrum.valid() || !counter.valid() ||
+        !meter.valid() ||
         unsigned(reduction)>2 || unsigned(interpolation)>2 || !zoom || !zoomOut ||
         zoom > MaximumZoom || panPpb < -PanFull || panPpb > PanFull ||
         (persistenceMs > 10000 && persistenceMs!=InfinitePersistence) ||
@@ -23,7 +30,7 @@ bool Options::valid() const {
             c.brightness < Brightness::LowestTrace || c.brightness > Brightness::Full)
             return false;
     const auto &c = cursors;
-    return c.xA <= 1000 && c.xB <= 1000 && c.yA <= 1000 && c.yB <= 1000 && c.channel < 2 &&
+    return c.xA <= 1000 && c.xB <= 1000 && c.yA <= 1000 && c.yB <= 1000 && c.channel <= CursorOptions::Meter &&
            mathView.positionPermille >= -1000 && mathView.positionPermille <= 2000 &&
            mathView.gainPercent >= MathView::MinimumGain && mathView.gainPercent <= MathView::MaximumGain &&
            mathView.scaleStep <= MathScale::Count;
@@ -43,6 +50,7 @@ void Options::restoreHeldView(const Options &saved) {
 bool Options::sameTransform(const Options &b) const {
     if (mode != b.mode || zoom != b.zoom || zoomOut != b.zoomOut || panPpb != b.panPpb || heldTimebaseNs != b.heldTimebaseNs ||
         lockTrigger != b.lockTrigger || centerHeldTrigger != b.centerHeldTrigger || usesSquareGrid() != b.usesSquareGrid() ||
+        meter.axis != b.meter.axis ||
         averaging != b.averaging || math != b.math || !(mathView == b.mathView) ||
         reduction != b.reduction || interpolation != b.interpolation || !spectrum.same(b.spectrum))
         return false;

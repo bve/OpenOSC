@@ -8,6 +8,7 @@
 #include "openosc/ui/scope/math_scale.hpp"
 #include "openosc/ui/scope/trace_move.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
+#include "openosc/measurement/dmm/function.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -26,9 +27,16 @@ int axis(uint32_t keys, uint32_t negative, uint32_t positive) {
     view.notify(Tooltip::Done, text, now);
 }
 // Left/Right: the next capture's time/div, one 1-2-5 step, in RUN and HOLD alike (issue #7).
+// Past the last step is the trend (ScopeRequest::trend); one step back leaves it for the last time/div.
 void stepTimebase(ScopeRequest &request, uint32_t keys) {
-    if (keys & Keypad::Right) request.timebaseNs = scope::Timebases::step(request.timebaseNs, 1);
-    if (keys & Keypad::Left) request.timebaseNs = scope::Timebases::step(request.timebaseNs, -1);
+    if (keys & Keypad::Right) {
+        if (request.timebaseNs == scope::Timebases::Maximum) request.trend = true;
+        else if (!request.trend) request.timebaseNs = scope::Timebases::step(request.timebaseNs, 1);
+    }
+    if (keys & Keypad::Left) {
+        if (request.trend) { request.trend = false; request.timebaseNs = scope::Timebases::Maximum; }
+        else request.timebaseNs = scope::Timebases::step(request.timebaseNs, -1);
+    }
 }
 bool stepMathScale(plot::MathView &view, const plot::Model &model, int direction) {
     if (!direction || !model.hasFrame() || !model.storage().traces[plot::MathView::TraceIndex].enabled) return false;
@@ -54,17 +62,19 @@ void ApplicationController::setScopeFocus(plot::Focus focus) {
     if (focus != plot::Focus::Scale && focus != plot::Focus::Position) mathSelected_ = false;
     view_.waveform().cursorFocus(focus == plot::Focus::Cursor ? cursors_.line() : plot::CursorLine::None);
     view_.scopeContext(selectedChannel_, focus_, prefs_.panReverse != 0, mathSelected_);
+    view_.scopeMeter(meterCard());
 }
 void ApplicationController::cycleScopeTrace(plot::Focus focus) {
     if (focus_ != focus) { focus_ = focus; return; }
     const auto &channelView = view_.channelView();
     if (mathSelected_) {
         mathSelected_ = false;
-        selectedChannel_ = channelView.input(0);
-    } else if (view_.waveform().options().showsMath() && channelShown(0) && channelShown(1) &&
+        if (view_.waveform().options().meter.shown) meterSelected_ = true; // After MATH, the DMM trace.
+        else selectedChannel_ = channelView.input(0);
+    } else if (!meterSelected_ && view_.waveform().options().showsMath() && channelShown(0) && channelShown(1) &&
                channelView.slot(selectedChannel_) == 1) {
         mathSelected_ = true;
-    } else if (channelShown(selectedChannel_ ^ 1)) selectedChannel_ ^= 1;
+    } else selectNext();
 }
 void ApplicationController::openMath() {
     for (unsigned c = 0; c < 2; ++c) plotControls_.enabled[c] = channelShown(c);
@@ -75,6 +85,48 @@ void ApplicationController::openMath() {
     analyzeRow_ = ~0U;
     sectionDirect_ = true;
     openPanel(Panel::Display, ui::DisplayProperties(plotControls_), plotControls_.index(plot::Controls::MathCoupling));
+}
+void ApplicationController::selectNext() {
+    // In screen order (Swap CH1/CH2): the input on the left slot, the one on the right, then the DMM.
+    const unsigned left = view_.channelView().input(0), right = view_.channelView().input(1);
+    if (meterSelected_) { // Kept while no channel is shown.
+        if (channelShown(left)) { selectedChannel_ = left; meterSelected_ = false; }
+        else if (channelShown(right)) { selectedChannel_ = right; meterSelected_ = false; }
+    } else if (selectedChannel_ == left && channelShown(right)) selectedChannel_ = right;
+    else if (view_.waveform().options().meter.shown) meterSelected_ = true;
+    else if (channelShown(selectedChannel_ ^ 1)) selectedChannel_ ^= 1;
+}
+Quantity ApplicationController::meterQuantity() const {
+    return dmm::Functions::reading(dmm::Function(prefs_.meterFunction));
+}
+ui::ScopeScreen::Meter ApplicationController::meterCard() const {
+    ui::ScopeScreen::Meter card;
+    const auto &options = view_.waveform().options();
+    const auto quantity = meterQuantity();
+    if (!meterSelected_ || !options.meter.shown || !plot::MeterScale::scaled(quantity)) return card;
+    const unsigned index = plot::MeterScale::index(quantity);
+    card.selected = true;
+    card.perDivision = plot::MeterScale::perDivision(options.meter.scales[index]);
+    card.unit = plot::MeterScale::Spans[index].unit;
+    card.function = prefs_.meterFunction < MeterFunctionCount ? tr(MeterFunctions[prefs_.meterFunction].name) : "";
+    return card;
+}
+// One 1-2-5 step of the units/div within the quantity's span: a view setting, saved with the plot
+// (HOLD's view keeps it, as it is no part of what RUN restores).
+void ApplicationController::stepMeterScale(int direction, uint32_t now) {
+    const auto quantity = meterQuantity();
+    if (!direction || !plot::MeterScale::scaled(quantity)) return;
+    auto options = view_.waveform().options();
+    const unsigned index = plot::MeterScale::index(quantity);
+    const int next = options.meter.scales[index] + direction;
+    if (!plot::MeterScale::valid(index, next)) {
+        view_.notify(Tooltip::Unavailable, tr(direction > 0 ? TextId::MsgLargestDmmScale : TextId::MsgSmallestDmmScale), now);
+        return;
+    }
+    options.meter.scales[index] = int8_t(next);
+    view_.waveform().configure(options);
+    queuePlotSave(now);
+    view_.scopeMeter(meterCard());
 }
 // The active line has to be one that is drawn: follow every change of the cursor mode or view.
 void ApplicationController::syncCursorFocus() {
@@ -90,7 +142,8 @@ void ApplicationController::openAnalyze(unsigned row) {
 void ApplicationController::enterCursors(uint32_t now) {
     auto cursors = view_.waveform().options().cursors;
     if (!cursors.time && !cursors.voltage) cursors.time = cursors.voltage = true;
-    cursors.channel = channelShown(selectedChannel_) ? selectedChannel_ : selectedChannel_ ^ 1;
+    // The level cursors on the selection: the DMM trace (F1/F2), else the channel or the other one shown.
+    cursors.channel = uint8_t(meterSelected_ ? plot::CursorOptions::Meter : channelShown(selectedChannel_) ? selectedChannel_ : selectedChannel_ ^ 1);
     view_.waveform().cursorLines(cursors);
     cursors_.enter(cursors);
     setScopeFocus(plot::Focus::Cursor);
@@ -166,7 +219,9 @@ void ApplicationController::followNextCapture() {
     if (!held && !current.heldTimebaseNs && !current.channels[0].heldMillivoltsAtTip && !current.channels[1].heldMillivoltsAtTip)
         return;
     auto options = current;
-    options.heldTimebaseNs = held && m.timebaseNs && request.timebaseNs != m.timebaseNs ? request.timebaseNs : 0;
+    // A trend's record has a time/div of its own, which the request's 20 s never equals: nothing is followed.
+    const uint64_t nextTimebase = request.trend ? m.timebaseNs : request.timebaseNs;
+    options.heldTimebaseNs = held && m.timebaseNs && nextTimebase != m.timebaseNs ? nextTimebase : 0;
     bool scales = false;
     for (unsigned c = 0; c < 2; ++c) {
         const auto &own = m.channels[c];
@@ -215,15 +270,26 @@ void ApplicationController::moveTrace(uint32_t keys, uint32_t now, bool fine) {
         if (fine) view_.notify(Tooltip::Unavailable, tr(TextId::MsgNoRecordToMove), now); // Once per press: a held key repeats silently.
         horizontal = 0;
     }
-    const auto change = focus_ == plot::Focus::Zoom // Pan only: no channel moves.
+    // The DMM trace selected: Up/Down move its zero (a view setting, saved also in HOLD: RUN keeps it).
+    const bool meter = meterSelected_ && focus_ == plot::Focus::Position;
+    bool meterMoved = false;
+    if (meter) {
+        auto &position = options.meter.position;
+        const int limit = plot::PlotFrame::verticalDivisions(options.usesSquareGrid()) * plot::MeterTraceOptions::PositionSteps / 2;
+        const auto next = int8_t(std::clamp(position + axis(keys, Keypad::Down, Keypad::Up) * (fine ? 1 : 4), -limit, limit));
+        meterMoved = next != position;
+        position = next;
+    }
+    auto change = focus_ == plot::Focus::Zoom || meter // Pan only: no channel moves.
         ? plot::TraceMove::Change{false, plot::TraceMove::pan(options, horizontal, &model, false)}
         : plot::TraceMove::apply(request, options, mathSelected_ ? plot::MathView::TraceIndex : selectedChannel_,
                                  held, horizontal, axis(keys, Keypad::Up, Keypad::Down), fine,
                                  &model);
+    change.view |= meterMoved;
     if (change.request && !applyEdited(request, now)) view_.notify(Tooltip::Unavailable, tr(TextId::MsgFinishDataTransferFirst), now);
     if (change.view) {
         view_.waveform().configure(options);
-        if (!held) queuePlotSave(now);
+        if (!held || meterMoved) queuePlotSave(now);
     }
 }
 // Issue #123: the Trigger card's Left/Right set the pretrigger, the share of the next records before their
@@ -293,7 +359,8 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine) {
         if (card == plot::Focus::Trigger) { openTrigger(); return; }
         if (card == plot::Focus::Cursor) { openAnalyze(ui::ScopeActions::Cursors); return; }
         if (mathSelected_) { openMath(); return; }
-        openChannel();
+        // The selected channel's menu: the DMM trace's when F1/F2 selected it.
+        openChannel(meterSelected_ ? ui::ChannelEditor::Meter : selectedChannel_);
         return;
     }
     if (keys & Keypad::F4) {
@@ -341,10 +408,10 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine) {
     if (focus_ == plot::Focus::Position) { moveTrace(arrows, now, fine); return; }
     scaleKeys(arrows, now);
 }
-// F1: Up/Down the selected channel's V/div, Left/Right the time/div, one standard step each, in RUN
-// and HOLD alike. A held record cannot be re-acquired: they stage the next capture (no relay
-// switches, no new arm; RUN applies them) and the record is shown at them (followNextCapture,
-// issues #7, #93). A held FFT's Left/Right zoom its bins instead.
+// F1: Up/Down the selected channel's V/div (the DMM trace's units/div), Left/Right the time/div, one
+// standard step each, in RUN and HOLD alike. A held record cannot be re-acquired: they stage the next
+// capture (no relay switches, no new arm; RUN applies them) and the record is shown at them
+// (followNextCapture, issues #7, #93). A held FFT's Left/Right zoom its bins instead.
 void ApplicationController::scaleKeys(uint32_t keys, uint32_t now) {
     const bool held = data_.scopeHeld();
     uint32_t steps = keys;
@@ -357,6 +424,11 @@ void ApplicationController::scaleKeys(uint32_t keys, uint32_t now) {
             if (!held) queuePlotSave(now);
             dataRefresh_ = true;
         }
+        steps &= ~uint32_t(Keypad::Up | Keypad::Down);
+        if (!steps) return;
+    }
+    if (meterSelected_ && (steps & (Keypad::Up | Keypad::Down))) {
+        stepMeterScale(axis(steps, Keypad::Down, Keypad::Up), now);
         steps &= ~uint32_t(Keypad::Up | Keypad::Down);
         if (!steps) return;
     }
@@ -435,13 +507,13 @@ bool ApplicationController::scopeHoldKeys(uint32_t holds, uint32_t now) {
     dataRefresh_ = true;
     return true;
 }
-void ApplicationController::openChannel(unsigned row) {
-    channelEditor_.begin(data_.scopeRequest(), view_.waveform().options(), selectedChannel_);
+void ApplicationController::openChannel(unsigned channel, unsigned row) {
+    channelEditor_.begin(data_.scopeRequest(), view_.waveform().options(), channel, prefs_.meterFunction);
     channelEditor_.channelView(view_.channelView());
     openPanel(Panel::Channel, channelEditor_, row);
 }
 void ApplicationController::openProbe(uint32_t now) {
-    openChannel(ui::ChannelEditor::Probe);
+    openChannel(selectedChannel_, ui::ChannelEditor::Probe);
     fieldKeys(Keypad::Menu, channelEditor_, now); // Its choices open: Up/Down, MENU takes one, F4 keeps the ratio.
 }
 // The editor of the saved destination, opened for review: nothing is applied until a field is
@@ -451,7 +523,7 @@ void ApplicationController::openShortcut(uint32_t) {
     analyzeRow_ = ~0U;
     switch (const auto destination = prefs_.scope.keys.destination()) {
     case Shortcut::Measurements:
-        measurementEditor_.begin(prefs_.scope.measurements, view_.channelView());
+        measurementEditor_.begin(prefs_.scope.measurements, prefs_.scope.meterMeasurements, view_.channelView());
         openPanel(Panel::Measurements, measurementEditor_);
         return;
     case Shortcut::Acquisition: case Shortcut::RecordMemory:
@@ -470,7 +542,7 @@ void ApplicationController::openShortcut(uint32_t) {
         for (unsigned c = 0; c < 2; ++c) plotControls_.enabled[c] = channelShown(c);
         plotControls_.view = view_.channelView();
         plotControls_.options = view_.waveform().options(); plotControls_.channel = selectedChannel_;
-        plotControls_.options.cursors.channel = selectedChannel_;
+        plotControls_.options.cursors.channel = uint8_t(meterSelected_ ? plot::CursorOptions::Meter : selectedChannel_);
         plotControls_.group = plot::Controls::Group::Cursors; plotControls_.listing = false;
         sectionDirect_ = true; // Back closes the section (analyzeRow_ none).
         openPanel(Panel::Display, ui::DisplayProperties(plotControls_));

@@ -74,7 +74,7 @@ interfaces or fixed-width listings:
   MHz, ns, us, ms, s, dB, dBm, dBFS, KiB): the firmware prints every value with them, so a translated
   label next to a value uses the same symbol. The Scope's coupling options read DC and AC in every
   language, so a prompt names them that way;
-- the capture state in the status bar (RUN, STOP, WAIT, TRIG'D, AUTO, SGL WAIT, ROLL, SINGLE, RAW) and
+- the capture state in the status bar (RUN, STOP, WAIT, TRIG'D, AUTO, SGL WAIT, ROLL, TREND, SINGLE, RAW) and
   the DMM annunciators (HOLD, A-HOLD, WAIT, DELAY, OL, REC, REL);
 - measurement tags on the Scope (Vpp, f, RMS, ...) and the decoder's table, strip and detail lines;
 - SCPI commands and replies, USB descriptors, settings and file keys, CSV and JSON formats;

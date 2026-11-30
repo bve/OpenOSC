@@ -15,10 +15,12 @@ void DataAccess::followMeterGenerator() {
 void DataAccess::restartDmmUart() {
     dmm_.abandon();
     meter_.interruptCharge(); // Readings are lost across the restart.
+    breakMeterTrace();
     if (uart_.stop()) startMeterUart();
     else reportMeterStatus(DataStatus::HardwareError);
 }
-// dmm::LinkWatchdog's decision carried out: a silent chip power-cycled, a deferred power-on, a UART restart.
+// dmm::LinkWatchdog's decision carried out: a silent chip power-cycled, a deferred power-on, a UART
+// restart. In the Scope its status stays the capture's (a failed UART shows as no readings).
 void DataAccess::serviceDmmWatchdog(uint32_t now) {
     using Action = dmm::LinkWatchdog::Action;
     switch (watchdog_.service(now, timeUs_, dmmActivatedAtUs_, uart_.status() == DataStatus::HardwareError,
@@ -36,10 +38,33 @@ void DataAccess::serviceDmmWatchdog(uint32_t now) {
         dmm_.abandon();
         meter_.interruptCharge(); // The DMM chip goes off: no reading until it is back.
         applyMeterPower(false);
+        breakMeterTrace();
         dmmActivatedAtUs_ = timeUs_ + uint64_t(dmm::LinkWatchdog::OffMs) * 1000;
         reportMeterStatus(DataStatus::NoData);
         return;
     }
+}
+bool DataAccess::receiveFaults() {
+    if (receiveErrors_ == uart_.errors() && receiveOverflows_ == uart_.overflows()) return false;
+    framer_.reset(); // A lost byte breaks the packet it fell in.
+    meter_.interruptCharge(); // Bytes were lost: the ampere-hour run ends here, its charge stays.
+    receiveErrors_ = uart_.errors();
+    receiveOverflows_ = uart_.overflows();
+    return true;
+}
+bool DataAccess::framePacket(uint8_t (&packet)[dmm::Packet::Bytes], unsigned &budget) {
+    uint8_t byte;
+    for (; budget && uart_.read(byte); --budget) {
+        const uint32_t rejected = framer_.rejected();
+        const bool framed = framer_.push(byte, packet);
+        if (framer_.rejected() != rejected) meter_.interruptCharge(); // A packet failed its check: a reading lost.
+        if (framed) {
+            --budget;
+            watchdog_.packet(timeUs_);
+            return true;
+        }
+    }
+    return false;
 }
 // The streams: no FAT, no UI and no LVGL. Also run while a refresh waits on DMA2D.
 bool DataAccess::referenceAllowed() const {
@@ -63,43 +88,44 @@ void DataAccess::serviceStreams(uint32_t now) {
 }
 void DataAccess::serviceBackground(uint32_t now) {
     if (!initialized_) return;
+    backgroundPass_=true;
     serviceStreams(now);
+    backgroundPass_=false;
     serviceScopeCapture(now); // A finished capture starts the next one now, not after the frame.
 }
 void DataAccess::poll(uint32_t now) {
     serviceStreams(now);
     if (active_ && !stopping_ && meterEnabled()) {
-        if (receiveErrors_ != uart_.errors() || receiveOverflows_ != uart_.overflows()) {
-            framer_.reset();
-            meter_.interruptCharge(); // Bytes were lost: the ampere-hour run ends here, its charge stays.
-            receiveErrors_ = uart_.errors();
-            receiveOverflows_ = uart_.overflows();
-            reportMeterStatus(DataStatus::Overflow);
-        }
-        uint8_t byte, packet[dmm::Packet::Bytes];
-        for (unsigned n = 0; n < 256 && uart_.read(byte); ++n) {
-            const uint32_t rejected = framer_.rejected();
-            const bool framed = framer_.push(byte, packet);
-            if (framer_.rejected() != rejected) meter_.interruptCharge(); // A packet failed its check: a reading lost.
-            if (!framed) continue;
-            watchdog_.packet(timeUs_);
+        if (receiveFaults()) reportMeterStatus(DataStatus::Overflow);
+        uint8_t packet[dmm::Packet::Bytes];
+        for (unsigned budget = 256; framePacket(packet, budget);)
             if (meter_.accept(packet, sizeof packet, timeUs_, dmm_.functionPending(meter_.latest()))) {
                 reportMeterStatus(meter_.latest().primary.status);
                 const auto &reading = meter_.live().primary.quantity == Quantity::Temperature ? meter_.live() : meter_.latest();
                 if (logger_.active()) logger_.append(reading, meter_.userHeld());
                 session_.observe(reading, meterFunction(), thermocoupleType());
             }
-        }
         meter_.service(timeUs_); // The hold mode's countdown and freshness, with or without packets.
         serviceDmmWatchdog(now);
         dmm_.service(uart_, meter_.latest(), now);
     }
+    serviceMeterTrace(now);
     if (dmmClosing_) serviceDmmClose(now); // Shutdown: the owed 21 before the UART stops.
     if (recordPending_ && !stopping_) {
         scope::FrameLease lease;
         if (timeUs_ >= recordDeadlineUs_) { recordStatus_ = DataStatus::Timeout; recordPending_ = false; }
         else if (acquireScope(lease)) {
-            if (!recorder_.begin(std::move(lease), recordFormat_, &arena_))
+            ScopeRecorder::Meter meter;
+            const scope::TrendView *trend = nullptr;
+            bool column = false;
+            if (!ScopeRecorder::raw(recordFormat_) && trend_.shown().sequence) {
+                // A trend's CSV (and CSV.gz) holds the copy's own min/max/mean rows, the DMM's from the copy, not from the ReadingTrace.
+                trend = &trend_.shown();
+                meter = meterHeader();
+                meter.quantity = trend->quantity;
+                column = meterTraceAsked_;
+            } else column = !ScopeRecorder::raw(recordFormat_) && meterColumn(lease.view().metadata(), meter);
+            if (!recorder_.begin(std::move(lease), recordFormat_, &arena_, column ? &meter : nullptr, trend))
                 recordStatus_ = recorder_.status();
             recordPending_ = false;
         }

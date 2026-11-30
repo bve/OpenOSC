@@ -26,6 +26,7 @@ public:
         unsigned limit = 0; // Significant digits of a bounded value (ReadoutText::form); 0: unbounded.
         int prefer = -1;    // The prefix to keep near its range's edge (Format::quantity).
         uint8_t counterDecimals = 0; // Explicit decimal places for a settled hardware counter.
+        const char *unit = nullptr; // Its value's unit when not the measurement's (the DMM trace's: ReadoutText::form).
     };
     struct Placed {
         ReadoutParts parts;

@@ -282,6 +282,7 @@ void ApplicationController::applyPreferences() {
     state_.mode = static_cast<MeasurementMode>(prefs_.mode);
     state_.scope.timebaseNs = prefs_.timebaseNs;
     state_.scope.measurements = prefs_.scope.measurements;
+    state_.scope.meterMeasurements = prefs_.scope.meterMeasurements;
     for (unsigned c = 0; c < 2; ++c) state_.scope.millivoltsPerDivision[c] = prefs_.millivolts[c];
     state_.meter.function = prefs_.meterFunction;
     configureDecoder();
@@ -344,6 +345,14 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
     navigator_.repeats(events.repeat & ~events.shortPress);
     navigator_.leftStep(prefs_.menuLeftStep);
     if (shutdown_ != Shutdown::None || recoveryPending_) return;
+    // A key over the remote message (DISPlay:TEXT), on any screen, only takes it away: the rest of its
+    // stroke is taken as a wake takes it, an AUTO/RANGE one closed. REL/Power held still powers off.
+    if (events.any() && !(events.longPress & Keypad::Relative) && view_.dismissMessage()) {
+        InputService::wake();
+        autoKey_.cancel();
+        data_.closeDmmRange();
+        return;
+    }
     meterRangeKeys(events, now); // KEY5 in the DMM: its own press, release and hold events.
     scopeAutoKeys(events, now);  // KEY5 on the Scope waveform screen: the same events, its own actions.
     if (!(events.shortPress | events.longPress | events.repeat)) return;

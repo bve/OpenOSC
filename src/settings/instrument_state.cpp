@@ -8,6 +8,7 @@ ScopeRequest InstrumentState::scope(const Preferences &p) {
     request.recordPoints = p.scope.recordPoints;
     request.rollAuto=p.scope.rollAuto;
     request.longerRecord = p.scope.longerRecord;
+    request.trend=p.scope.trend!=0;
     request.trigger = {};
     request.trigger.channel = scope::Channel(p.scope.triggerSource); request.trigger.edge = scope::Edge(p.scope.triggerEdge);
     request.trigger.mode = scope::TriggerMode(p.scope.triggerMode); request.trigger.level = int16_t(p.scope.triggerLevel);
@@ -29,12 +30,14 @@ ScopeRequest InstrumentState::scope(const Preferences &p) {
         request.probeDenominator[c] = p.scope.probeDenominator[c];
     }
     request.followChannels(); // A file may name a trigger source that is switched off.
+    request.followTimebase();
     return request;
 }
 void InstrumentState::capture(const ScopeRequest &r, Preferences &p) {
     p.timebaseNs = r.timebaseNs; p.scope.recordPoints = r.recordPoints;
     p.scope.rollAuto=r.rollAuto;
     p.scope.longerRecord = r.longerRecord;
+    p.scope.trend=r.trend;
     p.scope.triggerSource = unsigned(r.trigger.channel); p.scope.triggerEdge = unsigned(r.trigger.edge);
     p.scope.triggerMode = unsigned(r.trigger.mode); p.scope.triggerLevel = r.trigger.level;
     p.scope.triggerPosition=r.trigger.position;

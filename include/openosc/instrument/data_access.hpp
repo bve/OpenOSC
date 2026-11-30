@@ -14,6 +14,7 @@
 #include "openosc/acquisition/background_reader.hpp"
 #include "openosc/acquisition/request.hpp"
 #include "openosc/acquisition/rolling.hpp"
+#include "openosc/acquisition/trend.hpp"
 #include "openosc/acquisition/arena.hpp"
 #include "openosc/acquisition/pulse_counters.hpp"
 #include "openosc/board/drivers.hpp"
@@ -26,6 +27,7 @@
 #include "openosc/measurement/dmm/link_watchdog.hpp"
 #include "openosc/measurement/dmm/meter_commands.hpp"
 #include "openosc/measurement/dmm/ranges.hpp"
+#include "openosc/measurement/dmm/reading_trace.hpp"
 #include "openosc/calibration/zero_operation.hpp"
 #include "openosc/calibration/zero_file.hpp"
 #include "openosc/calibration/zero_selection.hpp"
@@ -146,7 +148,30 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // A physical F1-F4: one group key (dmm::MeterCommands::pressGroup), the statistics restart; what the
     // controller does is read from its packets. SCPI and the restore select a function instead.
     bool sendDmmGroup(dmm::CommandGroup group);
+    // In the DMM, and in the Scope while its DMM trace runs (meterTraceRunning).
     bool selectDmmFunction(dmm::Function function);
+    // The Scope's DMM trace, asked for by the view: while the Scope is the measurement the DMM chip is
+    // powered beside the capture by bit 13 of the scope word (AnalogFrontend::scopeMeterPower), its UART
+    // receives through its own stream beside the capture (DmmDma), and its packets go into the DMM's
+    // session (meter()) under LinkWatchdog, which power-cycles it by that bit alone. Leaving the Scope, a
+    // shutdown or the trace off unpower the chip (LinkWatchdog::left: the DMM then keeps it off for
+    // OffMs as after a DMM visit); a clock change restarts only its UART. While parallel() runs the DMM
+    // the trace leaves the chip to it and does not run.
+    void meterTrace(bool asked) { meterTraceAsked_ = asked; }
+    bool meterTraceRunning() const { return meterTraceRunning_; }
+    // Counts each start of the chip under the Scope: it comes up in its default function, so the
+    // caller selects the saved one (as on a DMM entry). Restarts after silence: dmmRestarts().
+    uint32_t meterTraceStarts() const { return meterTraceStarts_; }
+    // The readings the trace draws: time on the frames' clock (nowUs), the value in SI, a slow
+    // timebase's averaged into its entries (ReadingTrace::push). Kept through every capture, timebase
+    // and measurement (a HOLD freezes them; a stop, a power cycle or a UART restart ends the line at
+    // once, a gap); restarted when another function is selected in the Scope (under HOLD, at the first
+    // reading after it) or a reading's quantity changes.
+    const dmm::ReadingTrace &meterReadings() const { return meterReadings_; }
+    // The trend's copy on show (ScopeRequest::trend): valid while its sequence is not 0.
+    const scope::TrendView &trendShown() const { return trend_.shown(); }
+    // True once after a trend stopped at its limit (TrendBuffer::full, held as by STOP), for its notice.
+    bool takeTrendLimit() { const bool reached = trendLimit_; trendLimit_ = false; return reached; }
     // AUTO/RANGE (pressDmmRange, setDmmAuto, setDmmRange, stepDmmRange) only where the function shown
     // has ranges (dmm::Ranges::selectable): elsewhere refused at once, nothing sent, nothing busy.
     bool dmmRanged() const { return !meter_.thermocouple() && dmm::Ranges::selectable(dmm::Functions::identify(meter_.latest())); }
@@ -431,7 +456,8 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool startMeter();
     bool startMeterUart();
     void applyMeterPower(bool enabled);
-    void reportMeterStatus(DataStatus status) { if (!parallel_) status_ = status; }
+    // The DMM's status is the device's on the DMM alone; in the Scope (parallel, its DMM trace) it stays the capture's.
+    void reportMeterStatus(DataStatus status) { if (!scopeEnabled()) status_ = status; }
     // The calibration reference's policy (GitHub #32, #230), each pass: as the factory main firmware,
     // in Scope only (its DMM start never runs the output); never while stopping, across a clock change,
     // during a zero calibration or while the DMM serial output has the jack.
@@ -445,6 +471,10 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     uint32_t configuredAt_ = 0xffff0000U; // Far from boot time: the first change is never a burst.
     bool findTrigger(const scope::FrameView &frame,uint32_t &index);
     void serviceRolling(uint32_t now);
+    void publishRolling(bool trend, uint32_t now);
+    void finishTrend(uint32_t now);
+    // The record a STOP ended is not on show yet (finishTrend): readers wait for it.
+    bool trendOwed() const { return scopeHeld_ && trend_.owed(); }
     bool validateScope(const ScopeRequest &request) const;
     bool requestDmmKey(dmm::KeyCommand::Action action);
     // Shutdown with a stroke still owed (beginShutdown): its 21 goes before the UART stops, within
@@ -453,6 +483,27 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     void stopDmmUart();
     void serviceDmmWatchdog(uint32_t now);
     void restartDmmUart();
+    // The chip's commands are this session's: the DMM served (meterEnabled), or the Scope's DMM trace running.
+    bool meterLinked() const { return active_ && (meterEnabled() || meterTraceRunning_); }
+    bool receiveFaults();  // A byte lost since the last look: the framer starts again.
+    // The next packet framed from uart_, reading at most `budget` bytes (counted down); each one
+    // feeds the watchdog.
+    bool framePacket(uint8_t (&packet)[dmm::Packet::Bytes], unsigned &budget);
+    void serviceMeterTrace(uint32_t now);
+    void stopMeterTrace();
+    void traceReading(); // The session's newest reading into meterReadings_ (not held).
+    void restartMeterLine(); // meterReadings_ in meterTraceFunction_ (meter_trace.cpp).
+    void breakMeterTrace();
+    bool meterColumn(const scope::FrameMetadata &record, ScopeRecorder::Meter &meter);
+    ScopeRecorder::Meter meterHeader() const; // The function and quantity of a CSV's dmm column, no readings.
+    bool meterTraceAsked_ = false, meterTraceRunning_ = false;
+    // Readings were missed since the last one kept (HOLD, a restart): the next is preceded by a gap.
+    bool meterGap_ = false;
+    // The function last selected in the Scope, and the one meterReadings_ last started with.
+    dmm::Function meterTraceFunction_ = dmm::Function::Unknown, meterLineFunction_ = dmm::Function::Unknown;
+    uint32_t meterTraceStarts_ = 0;
+    static dmm::ReadingTrace::Reading *meterTraceMemory(); // Its ITCM (.meter_trace), or nullptr (meter_trace.cpp).
+    dmm::ReadingTrace meterReadings_{meterTraceMemory()};
     static_assert(dmm::LinkWatchdog::OffMs <= dmm::FunctionSelector::PowerOnWaitMs, "A selection's deadline covers the power-on wait");
     dmm::LinkWatchdog watchdog_; // Silence power-cycles, the minimum off time, the UART's bounded restarts.
     static constexpr uint32_t DmmCloseMs = 500;
@@ -491,6 +542,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     scope::FrameStore store_{resources_, arena_};
     scope::PulseCounters counters_;
     scope::RollingBuffer rolling_{scope::AcquisitionArena::rollHistory(),scope::AcquisitionArena::RollWindow};
+    scope::TrendBuffer trend_{scope::AcquisitionArena::trendMemory()};
     uint8_t captureRegion_ = 0, retainedRegion_ = 0;
     scope::FrameView retained_;
     scope::FrameLease inspected_; // DataAccess's own look at a new frame, until the end of poll.
@@ -558,6 +610,9 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     uint64_t rollingConsumed_=0,rollingPublished_=0;
     uint32_t rollingAt_=0;
     bool rollingActive_=false,rollingLost_=false;
+    // serviceBackground is running (a frame is being drawn): the trend is written by poll alone.
+    // trendLimit_: the trend stopped at its limit, not yet told (takeTrendLimit).
+    bool backgroundPass_=false,trendLimit_=false;
     scope::TriggerCache triggerCache_;
     scope::FrameLease readout_;
     uint32_t readoutRevision_ = 0;

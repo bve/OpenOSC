@@ -12,6 +12,7 @@ void Painter::spectrum() {
     const auto &result=model_.spectrum();
     const auto &options=model_.options().spectrum;
     const int width=model_.viewport().width,height=model_.viewport().height;
+    if (model_.options().meter.axis == options.channel) return; // The DMM trace's hidden time axis: nothing of it.
     if (!result.valid) {
         const auto policy=ui::TextPolicy::faces(ui::Elements::font(12),ui::Elements::font(11));
         const auto message=ui::TextFit::choose(ui::TextCandidates::of(TextId::PlotFftUnavailable),policy,width-8,LabelBox::Height);

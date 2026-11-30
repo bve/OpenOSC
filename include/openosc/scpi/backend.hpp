@@ -48,6 +48,13 @@ public:
     // The same, with its trigger level set on purpose (TRIG:EDGE:LEV): an instrument that keeps the
     // trigger's voltage across scales takes it as the new anchor, also as the same whole code.
     virtual bool setTrigger(const ScopeRequest &request) { return configureScope(request); }
+    // CHANnel<n>:DISPlay: the channel shown, and on or off as the panel switches it (the last one shown
+    // goes off only with the DMM trace on, then hidden: plot::ChannelDisplay); 0 or the SCPI error.
+    virtual bool channelShown(unsigned channel) const { return scopeRequest().frontend.enabled[channel]; }
+    virtual int16_t showChannel(unsigned channel, bool on) {
+        auto request = scopeRequest();
+        return !request.setChannel(channel, on) ? -221 : configureScope(request) ? 0 : -222;
+    }
     virtual bool run(bool single) = 0;
     virtual bool autoScale() { return false; }
     // A forced trigger (TFORce): a record without a trigger event (DataAccess::forceScope). False:
@@ -140,6 +147,11 @@ public:
     virtual uint32_t screenCapture() { return 0; }
     virtual size_t screenRead(uint32_t, uint32_t, uint8_t *, size_t) { return 0; }
     virtual void screenEnd(uint32_t) {} // The stream finished or was dropped: that lease is free.
+    // DISPlay:TEXT: a message for the person at the device, over every screen until a key (taken by
+    // it), DISPlay:TEXT:CLEar or the next one; "" takes it away. False: no display. message(): the
+    // text on show, "" for none.
+    virtual bool message(const char *) { return false; }
+    virtual const char *message() const { return ""; }
     // The factory calibration record as this boot decoded it (SYST:CAL:FACT?, docs/SCPI.md), from the
     // record alone: no plan, user gain, display gain, channel state or calibration in progress.
     // identity: the CRC calibration files are bound to; gainWord: as decoded (0: not written, also every

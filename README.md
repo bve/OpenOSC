@@ -162,12 +162,21 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 **Oscilloscope**
 
-- Two channels, 20 mV/div to 10 V/div, timebase from 10 ns/div to 20 s/div
+- Two channels, 20 mV/div to 10 V/div, timebase from 10 ns/div to 1 h/div (10 hours on screen).
+  Past 20 s/div the capture runs in Roll with the trigger in Auto, sampling as at 20 s/div: each point
+  shown is the mean of the samples it spans
 - Trigger modes Auto, Normal and Single, with adjustable pre/post-trigger position and Center trigger.
   Tap **F3** to select Trigger and use Left/Right to adjust pretrigger. Tap **F3** again to cycle modes.
   The Trigger menu supports Edge, Pulse width, Runt, Rise/fall time and Video (PAL/SECAM and NTSC sync). [Trigger setup](docs/SCOPE_TRIGGERS.md)
   Hold **F3** to set the trigger level to the signal midpoint and pretrigger to 50%. Pan with **F2**
-- Continuous Roll mode for slow timebases (200 ms/div and slower)
+- Continuous Roll mode for slow timebases (200 ms/div and slower, always past 20 s/div)
+- Trend, one more step after 1 h/div (**Acquisition → Time / div**, SCPI `:ACQuire:TRENd ON|OFF`): a
+  record from its start with the whole of it on screen. It keeps the min, max and mean of CH1, CH2 and the
+  multimeter for every point. The record fills the plot, and when its memory fills, neighbouring points
+  merge, so the time per division grows steadily; the status shows TREND and the time since RUN. **Save
+  waveform CSV.gz** writes the min, max and mean. A point sums at most 2^24 samples: a record that would
+  merge past that (after about 6.6 years with both channels at the 64K record, 3.3 years otherwise) stops
+  as STOP stops it, with *Trend limit reached*.
 - Enable addition or subtraction under **Analyze → Display → View → MATH**. With both inputs enabled,
   tap **F1** or **F2** to cycle through CH1, CH2 and MATH. On F1, Up/Down steps through the same V/div
   presets as the input channels, with extra steps for digital zoom. The scale uses the probe ratio of the
@@ -179,6 +188,15 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
   of that budget, for example as DMA headroom at the fastest sample rates. The prefix depends on the
   plan only, so it stays steady while the settings stay the same. **Analyze → Acquisition → Captured**
   shows the exact number of points per channel in the displayed record.
+- The multimeter as a third channel beside CH1 and CH2 (**Channel → Channel → DMM**: **Enabled** and
+  **Function**), measured at the multimeter's own inputs: its line at every timebase in its own color
+  (**Analyze → Colors**), with its zero tag, from where the record starts. At slow timebases each point
+  of the line is the mean of every reading it spans. **F1**/**F2** select it after the channels;
+  Up/Down then set its units/div and its position, and **MENU** opens its channel menu. **AUTO** also
+  sets its units/div to fit the readings on screen; with the DMM alone, only that. Its readouts
+  (mean, min, max, peak to peak, RMS) have a footer page of their own, or the panel of a channel that
+  is off, and level cursors can measure it in its units. With the DMM on, CH1 and CH2 can both be off:
+  the DMM takes the plot and the whole footer, on the time axis of the last channel, kept hidden
 - In the default **Quick** profile, tap **AUTO** to start Auto Setup or cancel it in progress.
   Hold **AUTO** for 2 s in Y-T to open **Zoom & Pan**. Up/Down zoom the view, Left/Right pan, and
   **F4** returns to the previous card. The **Classic** profile uses a tap to reset pan and a hold to
@@ -253,8 +271,9 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
   and profile. The ZT703S defaults to Off and the ZT706S to Auto (the stock rule)
 - Save waveforms to `/openosc/CAPTURES` from **Analyze** with **Save waveform CSV.gz** or
   **Save waveform RAW.gz**. Both use streaming gzip compression. Decompress the file on a
-  computer to recover the CSV or RAW data. OpenOSC checks free space as it writes compressed
-  bytes and removes the temporary file if the save runs out of space.
+  computer to recover the CSV or RAW data. With the DMM channel on, the CSV.gz also has its
+  readings in a `dmm` column (a trend's in `dmm_min`, `dmm_mean` and `dmm_max`). OpenOSC checks free
+  space as it writes compressed bytes and removes the temporary file if the save runs out of space.
 - **Settings → Files & USB → Waveforms** lists the saved waveforms with their sizes. F3 deletes
   the selected file after a confirmation. **Clear waveforms** deletes every waveform after a
   confirmation, and F4 stops it part way. Both cover files in `/openosc/CAPTURES` ending in
@@ -340,6 +359,10 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
   press. `AUTO` on the multimeter screen acts from 52 ms held. As on the panel, `REL` held longer than
   **Settings → Device → Power → Power-off hold**, counted from the start of the press, powers the device
   off, and `MODE` switching the instrument mode reconnects USB, so the reply is lost
+- `DISPlay:TEXT "<text>"` shows a message in a box over any screen until a key is pressed (that
+  press does nothing else), `DISPlay:TEXT:CLEar` or the next message; `DISPlay:TEXT?` returns the
+  text on show, or `""`. The text is printable ASCII. On a dark screen the first key only wakes it;
+  REL/Power held still powers off, the message staying
 - USB Remote mode: the PC controls the device while the screen keeps showing live data
 - USB data works only in the 200/100 performance profile. Connect directly to a PC port:
   disconnects are known, especially through USB hubs.

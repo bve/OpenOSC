@@ -78,6 +78,7 @@ bool DataAccess::select(MeasurementMode view) {
         status_ = DataStatus::HardwareError;
         return false;
     }
+    stopMeterTrace(); // Its chip unpowered under the scope word, before another word replaces it.
     if (!uart_.stop()) {
         status_ = DataStatus::HardwareError;
         return false;
@@ -121,8 +122,10 @@ bool DataAccess::activate(MeasurementMode view) {
     restartTriggerEvents(); // A record captured before this entry is no trigger of it.
     return activateScope();
 }
+// The chip powered or not by the word in force: in the Scope (parallel, its DMM trace) bit 13 of the
+// scope word, else the DMM word with the generator's bits.
 void DataAccess::applyMeterPower(bool enabled) {
-    if (parallel_) {
+    if (scopeEnabled()) {
         frontend_.scopeMeterPower(enabled);
     } else if (enabled) {
         // Keep the ZT706S module enabled until it acknowledges the zero frame on leaving Scope.
@@ -219,7 +222,7 @@ void DataAccess::skipScopeDisplayFrame() {
     if (!scopeHeld_ && !internalCapture()) store_.consume(store_.sequence());
 }
 bool DataAccess::acquireScope(scope::FrameLease &lease, bool consume) {
-    if (zeroBusy() || zeroBlocked_) return false;
+    if (zeroBusy() || zeroBlocked_ || trendOwed()) return false; // The frame on show is from before the STOP.
     if (!store_.acquireLatest(lease, consume))
         return false;
     if (lease.view().metadata().rolling) { lease.annotateTrigger(false,0); return true; }
@@ -293,10 +296,15 @@ bool DataAccess::selectDmmFunction(dmm::Function function) { // Also while off: 
     const uint32_t waitMs = dmmActivatedAtUs_ > timeUs_ ? uint32_t(std::min<uint64_t>((dmmActivatedAtUs_ - timeUs_) / 1000, dmm::FunctionSelector::PowerOnWaitMs)) : 0;
     const bool thermocouple = function == dmm::Function::Temperature;
     const auto physical = thermocouple ? dmm::Function::MillivoltsDc : function;
-    if (!active_ || !meterEnabled() ||
-        (thermocouple && !meter_.temperatureSettings().configured()) ||
+    if (!meterLinked() || (thermocouple && !meter_.temperatureSettings().configured()) ||
         !dmm_.selectFunction(physical, meter_.latest(), Board::milliseconds() + waitMs, dmmActivatedAtUs_)) return false;
     meter_.thermocouple(thermocouple, timeUs_);
+    // The Scope's DMM trace in the function selected (restartMeterLine): at once, not at its first
+    // reading; under HOLD, which keeps the readings its frame shows, at the first reading after it.
+    if (measurement_ == MeasurementMode::Oscilloscope) {
+        meterTraceFunction_ = function;
+        if (!scopeHeld_) restartMeterLine();
+    }
     // Accepted (a refusal above changes nothing): the statistics period starts with this function.
     meter_.restart(function, timeUs_ + (uint64_t(dmm::FunctionSelector::DeadlineMs) + waitMs) * 1000);
     return true;
@@ -386,6 +394,7 @@ void DataAccess::beginShutdown() {
     serial_.stop();
     counters_.stop();
     stopCapture(true);
+    stopMeterTrace();
     if (!dmmClosing_) stopDmmUart();
     heldFrame_.release();
     recordPending_ = false;
