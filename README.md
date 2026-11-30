@@ -265,7 +265,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
   for a stable reading) and Auto (holds every new stable reading)
 - Statistics, trend chart and CSV logging. MIN, MAX and AVG stay visible during OL. Accumulation
   resumes with the next valid reading in the same measurement context, including after an AUTO
-  range change. A function change, REL and **Reset statistics** start a new period.
+  range change (its first, false reading is skipped, as on the screen). A function change, REL and **Reset statistics** start a new period.
   An OL reading breaks the live trend curve.
   **MENU → Display → Statistics** shows the current reading in large digits with MIN/MAX/AVG below it.
   It is offered only while the **Statistics** setting is off; with it on, Primary already shows them.
