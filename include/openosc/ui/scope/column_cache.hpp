@@ -2,6 +2,7 @@
 #include "openosc/acquisition/frame.hpp"
 #include "openosc/ui/scope/options.hpp"
 #include "openosc/ui/scope/viewport.hpp"
+#include <optional>
 
 namespace openosc::plot {
 // The next frame's column reductions, done ahead while the display waits on DMA2D (RenderIdle,
@@ -21,18 +22,19 @@ public:
         return same(frame, viewport) ? done_ : 0;
     }
     const scope::ColumnStats (&columns(unsigned x) const)[2] { return stats_[x]; }
-    void clear() { valid_ = false; done_ = 0; }
+    void clear() { viewport_.reset(); done_ = 0; }
     static bool applies(const scope::FrameView &frame, const Options &options, const Viewport &viewport);
     static bool reduce(const scope::FrameView &frame, uint32_t first, uint32_t last, scope::ColumnStats (&out)[2]);
 
 private:
     bool same(const scope::FrameMetadata &m, const Viewport &v) const {
-        return valid_ && m.sequence == sequence_ && m.timestampUs == timestamp_ && m.triggerIndex == trigger_ && v == viewport_;
+        return viewport_ && m.sequence == sequence_ && m.timestampUs == timestamp_ && m.triggerIndex == trigger_ && v == *viewport_;
     }
     uint32_t sequence_ = 0, trigger_ = 0, done_ = 0;
     uint64_t timestamp_ = 0;
-    Viewport viewport_{};
-    bool valid_ = false;
+    // An empty cache has no viewport. This also keeps its zero-initialized
+    // column array in .bss instead of copying it from flash at startup.
+    std::optional<Viewport> viewport_;
     scope::ColumnStats stats_[MaximumWidth][2];
 };
 } // namespace openosc::plot

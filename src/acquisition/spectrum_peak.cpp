@@ -48,7 +48,7 @@ unsigned SpectrumPeak::find(const float *amplitude,unsigned bins,unsigned window
     for (unsigned k=1;k<bins;++k) scratch[k-1]=amplitude[k]*median.next();
     const unsigned middle=(bins-1)/2;
     std::nth_element(scratch,scratch+middle,scratch+bins-1);
-    const float beyond=*std::max_element(lobe,lobe+first-1);
+    const float beyond=*std::max_element(lobe,lobe+(first-1));
     const float noise=std::max(scratch[middle]*Margin,1e-5f),skirt=beyond*Sidelobe[window];
     Response response(count,step);
     for (unsigned k=1;k<first;++k) response.next();

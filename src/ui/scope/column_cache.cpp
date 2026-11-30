@@ -19,16 +19,16 @@ bool ColumnCache::prepare(const scope::FrameView &frame, const Options &options,
     const auto &m = frame.metadata();
     if (!same(m, viewport)) {
         sequence_ = m.sequence; timestamp_ = m.timestampUs; trigger_ = m.triggerIndex;
-        viewport_ = viewport; done_ = 0; valid_ = true;
+        viewport_ = viewport; done_ = 0;
     }
     uint32_t read = 0;
-    while (done_ < viewport_.width && read < points) {
+    while (done_ < viewport.width && read < points) {
         uint32_t first, last;
-        viewport_.column(done_, m.samples, first, last);
+        viewport.column(done_, m.samples, first, last);
         if (!reduce(frame, first, last, stats_[done_])) { clear(); return true; }
         read += last - first;
         ++done_;
     }
-    return done_ == viewport_.width;
+    return done_ == viewport.width;
 }
 } // namespace openosc::plot
