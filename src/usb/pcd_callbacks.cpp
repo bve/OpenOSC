@@ -8,7 +8,7 @@ USBD_HandleTypeDef* device(PCD_HandleTypeDef* handle) { return static_cast<USBD_
 extern "C" void HAL_PCD_SetupStageCallback(PCD_HandleTypeDef* handle) {
     __DMB(); // Acquire the SETUP packet written by the USB DMA master.
 #ifdef OPENOSC_APPLICATION
-    ++openosc::boot_diagnostics.usbReads; // Control requests, useful even before class configuration.
+    openosc::boot_diagnostics.usbReads = openosc::boot_diagnostics.usbReads + 1; // Control requests, useful even before class configuration.
     // A new SETUP aborts the previous EP0 transaction. The HAL dispatches OUT
     // before IN: an old IN XFRC must not complete the response we are about to arm.
     auto *in = reinterpret_cast<USB_OTG_INEndpointTypeDef*>(reinterpret_cast<uintptr_t>(handle->Instance) + USB_OTG_IN_ENDPOINT_BASE);
@@ -47,7 +47,7 @@ extern "C" void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* handle, uint8_t e
 }
 extern "C" void HAL_PCD_ResetCallback(PCD_HandleTypeDef* handle) {
 #ifdef OPENOSC_APPLICATION
-    ++openosc::usbResets;
+    openosc::usbResets = openosc::usbResets + 1;
 #endif
     USBD_LL_SetSpeed(device(handle), USBD_SPEED_FULL);
     USBD_LL_Reset(device(handle));

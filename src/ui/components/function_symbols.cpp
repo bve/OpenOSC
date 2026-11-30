@@ -7,7 +7,7 @@
 namespace openosc::ui {
 namespace {
 using S = FunctionSymbols::Symbol;
-constexpr char TemperatureGlyph[] = u8"\ueb38"; // Tabler Icons Webfont, temperature.
+constexpr char TemperatureGlyph[] = "\xee\xac\xb8"; // Tabler Icons Webfont, temperature.
 const lv_font_t *temperatureFont(int height) { return height >= 20 ? &openosc_icons_24 : &openosc_icons_12; }
 int temperatureWidth(const lv_font_t *font) { return lv_font_get_glyph_width(font, U'\ueb38', 0); }
 struct Quantity { const char *letters; bool ac; };

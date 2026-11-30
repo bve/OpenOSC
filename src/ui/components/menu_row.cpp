@@ -87,12 +87,12 @@ void MenuRow::toggle(bool checked) {
     lv_obj_set_style_bg_opa(control, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(control, lv_color_hex(ink_.track), LV_PART_MAIN);
     lv_obj_set_style_radius(control, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(control, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(control, lv_color_hex(ink_.accent), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(control, LV_OPA_COVER, lv_style_selector_t(LV_PART_INDICATOR) | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(control, lv_color_hex(ink_.accent), lv_style_selector_t(LV_PART_INDICATOR) | LV_STATE_CHECKED);
     lv_obj_set_style_radius(control, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(control, LV_OPA_COVER, LV_PART_KNOB);
     lv_obj_set_style_bg_color(control, lv_color_hex(ink_.knob), LV_PART_KNOB);
-    lv_obj_set_style_bg_color(control, lv_color_hex(ink_.knobOn), LV_PART_KNOB | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(control, lv_color_hex(ink_.knobOn), lv_style_selector_t(LV_PART_KNOB) | LV_STATE_CHECKED);
     lv_obj_set_style_radius(control, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_set_style_anim_duration(control, 0, 0);
     if (checked) lv_obj_add_state(control, LV_STATE_CHECKED);

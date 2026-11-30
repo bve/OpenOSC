@@ -41,7 +41,7 @@ uint8_t init(USBD_HandleTypeDef *dev, uint8_t) {
     }
     if (USBD_LL_OpenEP(dev,0x82,USBD_EP_TYPE_INTR,8) != USBD_OK) return USBD_FAIL;
     dev->ep_in[2].is_used = 1;
-    instrument.configured = true; ++instrument.generation; instrument.dtr = false;
+    instrument.configured = true; instrument.generation = instrument.generation + 1; instrument.dtr = false;
     instrument.clearMask|=3;
     tmcRecovery.reset(instrument.generation); // SET_CONFIGURATION (USBTMC Table 17): a new session.
     for (unsigned i=0;i<2;++i) {
@@ -51,7 +51,7 @@ uint8_t init(USBD_HandleTypeDef *dev, uint8_t) {
     return USBD_OK;
 }
 uint8_t deinit(USBD_HandleTypeDef *dev, uint8_t) {
-    instrument.configured = false; ++instrument.generation;
+    instrument.configured = false; instrument.generation = instrument.generation + 1;
     tmcRecovery.reset(instrument.generation); // Bus reset or a new configuration (4.2.1.1, rule 7).
     for (uint8_t ep : {uint8_t(1),uint8_t(3)}) {
         USBD_LL_CloseEP(dev,ep); USBD_LL_CloseEP(dev,ep | 0x80);

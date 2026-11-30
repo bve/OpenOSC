@@ -119,7 +119,7 @@ void CaptureDma::publishTriggered() {
     edgeless_=!frame.metadata().triggered;
     edgelessSequence_=frame.metadata().sequence; edgelessTimestamp_=frame.metadata().timestampUs;
     __DMB();
-    if (mailbox_.publish(frame)) { ++completed_; status_=DataStatus::Ok; autoWaiting_=false; }
+    if (mailbox_.publish(frame)) { completed_ = completed_ + 1; status_=DataStatus::Ok; autoWaiting_=false; }
     else { mailbox_.cancel(); status_=DataStatus::InvalidArgument; }
 }
 } // namespace openosc::scope

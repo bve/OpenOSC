@@ -9,8 +9,10 @@ namespace {
 // that the register's outputs, including the power-hold bits, ripple as briefly as possible.
 volatile uint32_t settleLoops = 8;
 void settle() {
-    for (volatile unsigned wait = 0; wait < settleLoops; ++wait)
+    for (volatile unsigned wait = 0; wait < settleLoops;) {
         __NOP();
+        wait = wait + 1;
+    }
 }
 } // namespace
 void ControlLatch::write(uint16_t value) {

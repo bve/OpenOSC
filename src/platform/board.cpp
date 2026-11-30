@@ -89,7 +89,7 @@ void Board::configurePe10(bool generatorMode) {
 // Servicing while waiting: not a proof of progress (Watchdog::heartbeat/progress are).
 void Board::service() {
     Watchdog::service(HAL_GetTick(), reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
-    ++boot_diagnostics.heartbeat;
+    boot_diagnostics.heartbeat = boot_diagnostics.heartbeat + 1;
 }
 uint32_t Board::milliseconds() { return HAL_GetTick(); }
 void Board::delay(uint32_t ms) {

@@ -61,7 +61,9 @@ void Display::offerBootFrame() const {
 bool Display::takeBootFrame(boot_splash::Style *style) {
     const bool offered = bootFrame()[0] == BootFrameMagic && bootFrame()[1] == ~BootFrameMagic;
     const auto tag = bootFrame()[2];
-    bootFrame()[0] = bootFrame()[1] = bootFrame()[2] = 0;
+    bootFrame()[2] = 0;
+    bootFrame()[1] = 0;
+    bootFrame()[0] = 0;
     const bool live = offered && (RCC->CR & RCC_CR_PLL3RDY) && scanningBootBuffer();
     if (style) *style = live && (tag & 0xffffff00U) == BootStyleMagic
                             ? boot_splash::Style(tag & 0xffU) : boot_splash::Style::Count;

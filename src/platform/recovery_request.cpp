@@ -25,7 +25,10 @@ RecoveryRequest::Request RecoveryRequest::take() {
     if (r.magic != Magic || r.inverse != ~Magic) return request;
     const uint32_t kind = r.kind, crc = r.crc;
     for (unsigned i = 0; i < NameBytes; ++i) request.name[i] = r.name[i];
-    r.magic = r.inverse = r.kind = r.crc = 0;
+    r.crc = 0;
+    r.kind = 0;
+    r.inverse = 0;
+    r.magic = 0;
     for (unsigned i = 0; i < NameBytes; ++i) r.name[i] = 0;
     __DSB();
     request.recovery = true;
@@ -40,7 +43,8 @@ void RecoveryRequest::post(const char *install) {
     if (install) std::strncpy(name, install, NameBytes - 1);
     const uint32_t kind = install ? KindInstall : KindMenu;
     volatile Record &r = record();
-    r.magic = r.inverse = 0; // Not a request while it is written.
+    r.inverse = 0;
+    r.magic = 0; // Not a request while it is written.
     r.kind = kind; r.crc = check(kind, name);
     for (unsigned i = 0; i < NameBytes; ++i) r.name[i] = name[i];
     r.magic = Magic; r.inverse = ~Magic; // Last: a record is a request only whole.

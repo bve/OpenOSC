@@ -68,7 +68,7 @@ void EventWriter::push(ResultSet &result, uint16_t value, uint32_t first, uint32
     if (!stored_) header_.last = last;
     if (store(result, value)) { result.lastEvent()->last = last; return; }
     if (stored_) { // The pool ran out inside the unit: what is stored stays, its rest is lost.
-        result.lastEvent()->flags |= uint16_t(Truncated | DecodeEvent::Cut);
+        result.lastEvent()->flags |= static_cast<uint16_t>(Truncated) | DecodeEvent::Cut;
         ++dropped_;
         exhausted_ = lostUnit_ = true;
         return;

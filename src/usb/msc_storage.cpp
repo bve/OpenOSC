@@ -29,14 +29,14 @@ int8_t read(uint8_t lun, uint8_t* data, uint32_t address, uint16_t count) {
     openosc::usbHostClaimed = true;
     if (!ready(lun)) return -1;
     bool result = storage->read(address, count, data, openosc::MediaOwner::Host);
-    if (result) openosc::boot_diagnostics.usbReads += count;
+    if (result) openosc::boot_diagnostics.usbReads = openosc::boot_diagnostics.usbReads + count;
     return result ? 0 : -1;
 }
 int8_t write(uint8_t lun, uint8_t* data, uint32_t address, uint16_t count) {
     openosc::usbHostClaimed = true;
     if (!ready(lun)) return -1;
     bool result = storage->write(address, count, data, openosc::MediaOwner::Host);
-    if (result) openosc::boot_diagnostics.usbWrites += count;
+    if (result) openosc::boot_diagnostics.usbWrites = openosc::boot_diagnostics.usbWrites + count;
     return result ? 0 : -1;
 }
 int8_t maxLun() { return 0; }

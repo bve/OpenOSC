@@ -35,7 +35,10 @@ void AdcClock::start(uint16_t prescaler, uint16_t period, uint32_t timerHz, bool
     __HAL_RCC_GPIOE_CLK_ENABLE();
     TIM1->CR1=0; TIM1->DIER=0; TIM1->SMCR=0;
     TIM1->CR2=TIM_CR2_MMS_1;
-    TIM1->PSC=prescaler; TIM1->ARR=period-1u; TIM1->CCR1=TIM1->CCR3=compare(period, interleaved);
+    TIM1->PSC=prescaler; TIM1->ARR=period-1u;
+    const uint16_t edge = compare(period, interleaved);
+    TIM1->CCR3 = edge;
+    TIM1->CCR1 = edge;
     TIM1->CCMR1=(6U<<4)|TIM_CCMR1_OC1PE;
     TIM1->CCMR2=(6U<<4)|TIM_CCMR2_OC3PE;
     TIM1->CCER=outputs(timerHz, prescaler, period, interleaved);
@@ -55,7 +58,8 @@ void AdcClock::configure(uint16_t prescaler, uint16_t period, uint32_t timerHz, 
          TIM1->CCR1 == edge && TIM1->CCR3 == edge))
         return; // An unchanged plan keeps the running clock (no restart between records).
     TIM1->CCER = ccer;
-    TIM1->CCR1 = TIM1->CCR3 = edge;                  // Preloaded: applied with PSC/ARR at the update.
+    TIM1->CCR3 = edge;
+    TIM1->CCR1 = edge;                  // Preloaded: applied with PSC/ARR at the update.
     TIM1->PSC = prescaler; TIM1->ARR = period - 1u;
     TIM1->EGR = TIM_EGR_UG;                          // Now; TIM3 does not take TRGO yet (SMCR 0).
     settle(prescaler, period);

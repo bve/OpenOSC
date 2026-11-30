@@ -17,7 +17,8 @@ void pin(GPIO_TypeDef *port,uint32_t pins,uint32_t alternate) {
 }
 void timer(TIM_TypeDef *target,uint32_t maximum) {
     target->CR1=0; target->CR2=0; target->DIER=0; target->SMCR=0; target->CCER=0;
-    target->CCMR1=target->CCMR2=0;
+    target->CCMR2 = 0;
+    target->CCMR1 = 0;
     target->PSC=0; target->ARR=maximum; target->EGR=TIM_EGR_UG; target->SR=0;
     target->SMCR=smcr(0);
 }
@@ -50,7 +51,8 @@ bool PulseCounters::start() {
     pin(GPIOA,GPIO_PIN_15,GPIO_AF1_TIM2); pin(GPIOE,GPIO_PIN_0,GPIO_AF2_TIM4);
     timer(TIM2,UINT32_MAX); timer(TIM4,65535);
     TIM5->CR1=0; TIM5->CR2=0; TIM5->DIER=0; TIM5->SMCR=0; TIM5->CCER=0;
-    TIM5->CCMR1=TIM5->CCMR2=0;
+    TIM5->CCMR2 = 0;
+    TIM5->CCMR1 = 0;
     TIM5->PSC=clock/1000000-1; TIM5->ARR=UINT32_MAX;
     TIM5->EGR=TIM_EGR_UG; TIM5->SR=0;
     TIM5->CR1=TIM_CR1_ARPE|TIM_CR1_CEN;
@@ -58,13 +60,15 @@ bool PulseCounters::start() {
     high_=0; active_=this;
     Interrupts::attach(TIM4_IRQn,interrupt,5);
     TIM4->DIER=TIM_DIER_UIE;
-    TIM2->CR1=TIM4->CR1=TIM_CR1_ARPE|TIM_CR1_CEN;
+    constexpr uint32_t start = TIM_CR1_ARPE | TIM_CR1_CEN;
+    TIM4->CR1 = start;
+    TIM2->CR1 = start;
     invalidate(Board::milliseconds());
     return true;
 }
 void PulseCounters::interrupt() {
     if (active_ && (TIM4->SR&TIM_SR_UIF)) {
-        ++active_->high_;
+        active_->high_ = active_->high_ + 1;
         TIM4->SR=~TIM_SR_UIF; // W0C: preserve unrelated pending flags.
     }
 }
@@ -185,7 +189,10 @@ void PulseCounters::timed(bool on) {
 void PulseCounters::stop() {
     if (!lease_.valid()) return;
     if (policy_.timing()) { TIM2->DIER=0; Interrupts::detach(TIM2_IRQn); TIM2->SR=0; }
-    TIM2->CR1=TIM4->CR1=TIM5->CR1=0; TIM4->DIER=0;
+    TIM5->CR1 = 0;
+    TIM4->CR1 = 0;
+    TIM2->CR1 = 0;
+    TIM4->DIER = 0;
     Interrupts::detach(TIM4_IRQn); TIM4->SR=0; active_=nullptr;
     GPIO_InitTypeDef gpio{}; gpio.Mode=GPIO_MODE_INPUT; gpio.Pull=GPIO_NOPULL;
     gpio.Pin=GPIO_PIN_15; HAL_GPIO_Init(GPIOA,&gpio);

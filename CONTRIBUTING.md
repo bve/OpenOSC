@@ -65,7 +65,7 @@ Host unit tests for hardware-independent code (protocol decoders, DMM packets an
 on your computer, without a device:
 
 ```sh
-pio test -e native
+pio test -e native -e native_zt706s -e native_ui
 ```
 
 A host C++ compiler (GCC or Clang) is needed. `pio run` does not build the tests. To add a suite,
@@ -79,8 +79,8 @@ in `platformio.ini`.
 3. Make sure `pio run` builds all four environments without new warnings.
 4. Test on hardware when the change affects the device behaviour, and say which model you used.
    If you could not test, say so.
-5. Follow the style of the surrounding code: C++17, no exceptions, no RTTI and no heap
-   allocation outside LVGL.
+5. Use the C++23 features supported by the pinned Arm GCC 12.3 toolchain. Keep exceptions and
+   RTTI disabled and limit heap allocation to LVGL.
 6. Do not modify the code in `vendor/`, except to update a third-party component as a whole.
 7. Do not add code that writes to the factory block (`0x08000000`–`0x0801FFFF`).
 

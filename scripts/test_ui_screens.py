@@ -29,7 +29,7 @@ FLAGS = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=und
          "-DLV_CONF_INCLUDE_SIMPLE=1", "-DOPENOSC_BOARD=703", "-DOPENOSC_TEXT_DIAGNOSTICS=1", "-Itest/support",
          "-Ivendor/lvgl", "-Iinclude", f"-I{cmsis_dsp.INCLUDE}", "-Ivendor/cmsis", *[f"-D{d}" for d in cmsis_dsp.DEFINES]]
 CC = ["gcc", "-std=c99", *FLAGS]
-CXX = ["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", *FLAGS]
+CXX = ["g++", "-std=c++23", "-Wall", "-Wextra", "-Werror", *FLAGS]
 
 
 def compile_one(command, source):

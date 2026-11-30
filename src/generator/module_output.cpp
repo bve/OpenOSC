@@ -41,7 +41,11 @@ void interrupt() {
     }
     if (status & Errors) USART3->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
     if ((control & USART_CR1_TXEIE_TXFNFIE) && (status & USART_ISR_TXE_TXFNF)) {
-        if (wire.index < wire.length) USART3->TDR = wire.data[wire.index++];
+        const auto index = wire.index;
+        if (index < wire.length) {
+            wire.index = index + 1;
+            USART3->TDR = wire.data[index];
+        }
         if (wire.index >= wire.length) { // The last byte is in: TC from before it means nothing.
             USART3->ICR = USART_ICR_TCCF;
             USART3->CR1 = (USART3->CR1 & ~USART_CR1_TXEIE_TXFNFIE) | USART_CR1_TCIE;
@@ -68,7 +72,7 @@ bool ModuleOutput::start() {
     USART3->CR2 = 0; USART3->CR3 = 0; USART3->PRESC = 0;
     USART3->BRR = (HAL_RCC_GetPCLK1Freq() + BaudRate / 2) / BaudRate;
     USART3->ICR = 0xffffffffU;
-    wire.data = nullptr; wire.index = wire.length = 0; wire.tail = wire.head;
+    wire.data = nullptr; wire.length = 0; wire.index = 0; wire.tail = wire.head;
     if (!Interrupts::attach(USART3_IRQn, interrupt, Priority)) { portFailed_ = true; return false; }
     USART3->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE | USART_CR1_UE;
     running_ = true; portFailed_ = false; onWire_ = false;

@@ -372,7 +372,7 @@ void CanFdDecoder::finish(uint32_t samples, ResultSet &result) {
         if (state_ == State::Frame) state_ = State::Idle;
     }
     if (state_ == State::Integrate && watch_ != Watch::None && level_ == 0 && nominal_.bits(samples - dominantSince_) >= 6)
-        flag(samples, uint16_t(Note | DecodeEvent::Open), result);
+        flag(samples, static_cast<uint16_t>(Note) | DecodeEvent::Open, result);
     flushFragment(samples, result);
     clampToRecord(result, samples);
 }

@@ -37,7 +37,7 @@ include_dirs = [
 ]
 env.Append(CPPPATH=[str(root / path) for path in include_dirs])
 env.Append(ASFLAGS=["-mfloat-abi=hard", "-mfpu=fpv5-d16"])
-env.Append(CXXFLAGS=["-std=gnu++17", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"])
+env.Append(CXXFLAGS=["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"])
 env.Append(LINKFLAGS=["-flto", "-nostartfiles", "-mfloat-abi=hard", "-mfpu=fpv5-d16",
                       "--specs=nano.specs", "--specs=nosys.specs",
                       "-Wl,-Map," + env.subst("$BUILD_DIR/firmware.map")])

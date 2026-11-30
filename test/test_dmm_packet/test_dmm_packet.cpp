@@ -17,19 +17,19 @@ constexpr uint8_t Overload25MOhm[Packet::Bytes] = {0xff, 0x00, 0x10, 0x61, 0xeb,
 // patterns, p[4] the leftmost; bit 4 of a digit is the point before it (of p[4]: the sign).
 struct Synthetic {
     uint8_t bytes[Packet::Bytes]{0xff};
-    uint8_t *p = bytes + 1;
     void seal() { bytes[17] = Packet::checksum(bytes); }
 };
 // "1.2345" V DC, auto range: 1 2 3 4 5 = 0x0a 0xad 0x8f 0x4e 0xc7, the point on the "2".
 Synthetic volts(bool negative) {
     Synthetic s;
-    s.p[4] = uint8_t(0x0a | (negative ? 0x10 : 0));
-    s.p[3] = 0xad | 0x10;
-    s.p[2] = 0x8f;
-    s.p[1] = 0x4e;
-    s.p[0] = 0xc7;
-    s.p[10] = 0x10 | 0x04; // DC, AUTO.
-    s.p[15] = 0x02;        // V.
+    auto *p = s.bytes + 1;
+    p[4] = uint8_t(0x0a | (negative ? 0x10 : 0));
+    p[3] = 0xad | 0x10;
+    p[2] = 0x8f;
+    p[1] = 0x4e;
+    p[0] = 0xc7;
+    p[10] = 0x10 | 0x04; // DC, AUTO.
+    p[15] = 0x02;        // V.
     s.seal();
     return s;
 }
@@ -101,8 +101,12 @@ void test_decode_captured_overload() {
     TEST_ASSERT_FALSE(r.primary.valid());
     TEST_ASSERT_EQUAL_UINT32(66000, r.rawMagnitude);
     unsigned index = 99;
-    TEST_ASSERT_NOT_NULL(Ranges::current(r, &index));
-    TEST_ASSERT_EQUAL_UINT(5, index); // 25 MOhm, by the overload alias.
+    if constexpr (board::Current::Features.dmmCounts == board::DmmCounts::Counts25000) {
+        TEST_ASSERT_NOT_NULL(Ranges::current(r, &index));
+        TEST_ASSERT_EQUAL_UINT(5, index); // 25 MOhm, by the ZT703S overload alias.
+    } else {
+        TEST_ASSERT_NULL(Ranges::current(r, &index));
+    }
 }
 
 void test_segment_patterns() {

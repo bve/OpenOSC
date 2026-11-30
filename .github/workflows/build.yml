@@ -46,7 +46,7 @@ jobs:
 
       - name: Run host unit tests
         run: |
-          pio test -e native
+          pio test -e native -e native_zt706s
           pio test -e native_ui
 
       - name: Check the main screens in every language

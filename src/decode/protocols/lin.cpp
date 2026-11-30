@@ -180,9 +180,9 @@ void LinDecoder::finish(uint32_t samples, ResultSet &result) {
     }
     if (pendingSpace_) { pendingSpace_ = false; store(0, true, rx_.start(), rx_.end(), result); }
     if (frame_) {
-        if (rx_.active()) closeFrame(samples, uint16_t(DecodeEvent::Cut | NotChecked), result); // A byte past the end.
+        if (rx_.active()) closeFrame(samples, DecodeEvent::Cut | static_cast<uint16_t>(NotChecked), result); // A byte past the end.
         else if (state_ == State::Bytes && pidSeen_ && !length_) closeFrame(lastEnd_, DecodeEvent::Open, result);
-        else closeFrame(samples, uint16_t(DecodeEvent::Cut | NotChecked), result);
+        else closeFrame(samples, DecodeEvent::Cut | static_cast<uint16_t>(NotChecked), result);
     }
     rx_.cancel();
     flushFragment(samples, result, level_ == 0);
