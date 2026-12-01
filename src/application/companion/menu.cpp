@@ -67,7 +67,7 @@ public:
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth, T::CompanionSleepIdle, T::CompanionSyncTime,
-            T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
+            T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
         if (page == Page::Main) return row < count() ? names[mainRow(row)] : T::Count;
         if (page == Page::Scan) return row ? T::Count : T::MsgScanAgain; // A network's own name: name().

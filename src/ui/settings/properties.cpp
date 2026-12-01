@@ -63,7 +63,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     if (entry.child != SettingsPage::Count) return PropertyKind::Page;
     if (CalibrationRows::handles(entry.action)) return calibration_.kind(entry.action);
     switch (entry.action) {
-    case Action::Brightness: case Action::BatteryGain: case Action::BatteryOffset: return PropertyKind::Number;
+    case Action::Brightness: case Action::BatteryGain: case Action::BatteryOffset: case Action::TimeZone: return PropertyKind::Number;
     case Action::SwapChannels: case Action::MeterRememberFunction: case Action::KeepScopeZoom: return PropertyKind::Toggle;
     case Action::ShowFps: case Action::ClockIndicator: case Action::PanDirection: case Action::MenuLeftKey: case Action::MenuContrast: case Action::HoldTime:
     case Action::BatteryDisplay: case Action::RunProfile: case Action::BufferSize:
@@ -200,6 +200,11 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
         break;
     }
     case Action::BatteryOffset: std::snprintf(output, capacity, prefs_.batteryOffsetMv ? "%+d mV" : "%d mV", int(prefs_.batteryOffsetMv)); break;
+    case Action::TimeZone: { // UTC, or the offset from it: quarter hours east of it.
+        const int minutes = prefs_.utcOffsetMinutes();
+        std::snprintf(output, capacity, "UTC%c%02d:%02d", minutes < 0 ? '-' : '+', std::abs(minutes) / 60, std::abs(minutes) % 60);
+        break;
+    }
     case Action::RunProfile: { // What runs; the saved profile only where it differs (one that did not lock).
         const i18n::Integer saved{long(RunModes[prefs_.scope.runMode].coreHz / 1000000UL)};
         if (activeRunMode_ >= RunModeCount) i18n::format<TextId::RunProfileHsiSaved>(output, capacity, saved);
@@ -297,6 +302,12 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
 void SettingsProperties::adjust(unsigned row, int direction) {
     if (CalibrationRows::handles(action(row))) { calibration_.adjust(action(row), direction); return; }
     const auto field = action(row);
+    if (field == Action::TimeZone) { // A quarter hour a step, an hour on Up/Down; the endpoints hold.
+        const int minutes = int(prefs_.utcOffsetMinutes()) + direction * Preferences::UtcOffsetQuarterMinutes;
+        setNumber(row, std::clamp(minutes, int(Preferences::UtcOffsetMinimumQuarters) * Preferences::UtcOffsetQuarterMinutes,
+                                         int(Preferences::UtcOffsetMaximumQuarters) * Preferences::UtcOffsetQuarterMinutes));
+        return;
+    }
     if (field == Action::BatteryGain || field == Action::BatteryOffset) {
         using Gauge = power::BatteryGauge;
         const bool offset = field == Action::BatteryOffset;
@@ -313,6 +324,7 @@ void SettingsProperties::adjust(unsigned row, int direction) {
 }
 // Battery gain: 0.1 % a step, 1 % on Up/Down; offset: 5 mV a step, 50 mV on Up/Down.
 int SettingsProperties::coarseStep(unsigned row) const {
+    if (action(row) == Action::TimeZone) return 4; // An hour: four quarter-hour steps.
     return action(row) == Action::BatteryGain || action(row) == Action::BatteryOffset ? 10 : 1;
 }
 int32_t SettingsProperties::number(unsigned row) const {
@@ -321,6 +333,7 @@ int32_t SettingsProperties::number(unsigned row) const {
     case Action::Brightness: return int32_t(prefs_.brightness);
     case Action::BatteryGain: return prefs_.batteryGainPermille;
     case Action::BatteryOffset: return prefs_.batteryOffsetMv;
+    case Action::TimeZone: return prefs_.utcOffsetMinutes();
     default: return 0;
     }
 }
@@ -337,6 +350,12 @@ void SettingsProperties::setNumber(unsigned row, int32_t value) {
     case Action::BatteryOffset:
         if (Gauge::trimValid(0, value)) prefs_.batteryOffsetMv = int16_t(value);
         break;
+    case Action::TimeZone: { // Snapped to the quarter hour the row offers, inside -12:00..+14:00.
+        const int quarters = value >= 0 ? (value + 7) / 15 : -((-value + 7) / 15);
+        if (quarters >= Preferences::UtcOffsetMinimumQuarters && quarters <= Preferences::UtcOffsetMaximumQuarters)
+            prefs_.utcOffsetQuarters = int8_t(quarters);
+        break;
+    }
     default: break;
     }
 }

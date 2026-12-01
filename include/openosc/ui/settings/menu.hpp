@@ -22,7 +22,8 @@ enum class SettingsAction : uint8_t {
     Companion,
     MeterReadingSize,
     MeterRememberFunction, KeepScopeZoom,
-    Language // Settings > Language: the user interface's language (i18n), in each language's own name.
+    Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
+    TimeZone  // Settings > Device > Time zone: quarter hours east of UTC for the clock and FAT timestamps.
 };
 struct SettingsEntry {
     TextId name;

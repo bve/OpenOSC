@@ -1199,6 +1199,8 @@
             "short": "Синхр. времени"
         },
         "companion_utc": "UTC",
+        "companion_local_time": "Местное время",
+        "settings_time_zone": "Часовой пояс",
         "companion_network": "Сеть",
         "companion_address": "Адрес IPv4",
         "companion_ap_password": {

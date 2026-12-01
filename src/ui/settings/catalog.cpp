@@ -72,6 +72,7 @@ constexpr SettingsEntry device[] = {
     {TextId::SettingsStorage, Action::Storage, Page::Storage},
     {TextId::SettingsPerformance, Action::None, Page::Performance},
     {TextId::SettingsPower, Action::None, Page::Power},
+    {TextId::SettingsTimeZone, Action::TimeZone}, // Quarter hours east of UTC: the module clock and FAT timestamps.
     {TextId::SettingsRestoreSettings, Action::RestoreSettings},
     {TextId::SettingsScopeCalibration, Action::None,Page::Calibration},
     {TextId::Back, Action::Back},

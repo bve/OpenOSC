@@ -1271,6 +1271,8 @@
         "companion_sleep_idle": "Sleep when idle",
         "companion_sync_time": "Sync time",
         "companion_utc": "UTC",
+        "companion_local_time": "Local time",
+        "settings_time_zone": "Time zone",
         "companion_network": "Network",
         "companion_address": "IPv4 address",
         "companion_ap_password": "AP password",

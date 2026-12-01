@@ -19,7 +19,15 @@ struct Preferences {
     uint32_t brightness = 65, mode = 0;
     uint64_t timebaseNs = 1000000;
     uint32_t millivolts[2] = {500, 500}, meterFunction = 0;
-    uint32_t useBuiltinTheme = 0;
+    // Settings > Appearance: the theme file is the built-in layout (1) or the user's (0). A byte, with the
+    // time zone beside it: the word it came from holds both.
+    uint8_t useBuiltinTheme = 0;
+    // Settings > Device > Time zone, in quarter hours east of UTC: -48 (-12:00) to +56 (+14:00). The clock
+    // in Settings > Wireless Module and every new FAT timestamp use it; the network supplies UTC. Zero
+    // (older files) is UTC.
+    static constexpr int UtcOffsetQuarterMinutes = 15, UtcOffsetMinimumQuarters = -48, UtcOffsetMaximumQuarters = 56;
+    int8_t utcOffsetQuarters = 0;
+    int utcOffsetMinutes() const { return int(utcOffsetQuarters) * UtcOffsetQuarterMinutes; }
     uint8_t showFps = 1; // 0 off, 1 FPS, 2 sample rate (scope).
     // Settings > Display > Tooltips (GitHub #108): the kinds hidden, a bit each (Tooltips); 0 (older
     // files) shows all. In showFps's word: the layout keeps its size.
@@ -72,7 +80,7 @@ struct Preferences {
         return brightness >= 10 && brightness <= 100 && mode < InstrumentModeCount && timebaseNs >= 10 &&
                timebaseNs <= 20000000000ULL && scope::VoltageRanges::contains(millivolts[0]) &&
                scope::VoltageRanges::contains(millivolts[1]) && meterFunction < MeterFunctionCount &&
-               useBuiltinTheme <= 1 && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
+               useBuiltinTheme <= 1 && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && utcOffsetQuarters >= UtcOffsetMinimumQuarters && utcOffsetQuarters <= UtcOffsetMaximumQuarters && bode.valid() &&
                generatorShape < generator::ShapeCount && generator::ArbitraryLimits::rate(generatorArbitraryRate) &&
                generatorMillihertz >= generator::Capabilities::MinimumMillihertz &&
                generatorMillihertz <= generator::Capabilities::maximumMillihertz(generator::Shape(generatorShape),generator::Level(generatorLevel)) &&

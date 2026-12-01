@@ -110,7 +110,12 @@ bool Link::join(unsigned index, const char *password) {
     std::memcpy(data + 1 + size, password, secret);
     return request(Command::Join, data, size + secret + 1);
 }
-uint32_t Link::time(uint32_t now) const { return utc_ ? utc_ + uint32_t(now - utcAt_) / 1000 : 0; }
+uint32_t Link::time(uint32_t now) const {
+    if (!utc_) return 0; // Never synchronized: Unsynced on the instrument, the FatFs default date.
+    // The network's UTC plus the time zone of Settings > Device: the module menu shows this, and
+    // get_fattime stamps new files with it, as FAT expects a local wall clock.
+    return uint32_t(int32_t(utc_ + uint32_t(now - utcAt_) / 1000) + utcOffsetMinutes_ * 60);
+}
 
 void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now) {
     Frame request{++sequence_, command, uint8_t(size)};

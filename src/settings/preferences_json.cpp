@@ -65,6 +65,14 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!indicators["clock_indicator"].is<bool>()) return false;
         candidate.clockIndicator = indicators["clock_indicator"].as<bool>();
     }
+    if (indicators.containsKey("utc_offset_minutes")) { // Absent in older files: UTC.
+        if (!indicators["utc_offset_minutes"].is<int>()) return false;
+        const int minutes = indicators["utc_offset_minutes"].as<int>();
+        if (minutes % Preferences::UtcOffsetQuarterMinutes) return false; // Quarter hours, as the row offers them.
+        const int quarters = minutes / Preferences::UtcOffsetQuarterMinutes;
+        if (quarters < Preferences::UtcOffsetMinimumQuarters || quarters > Preferences::UtcOffsetMaximumQuarters) return false;
+        candidate.utcOffsetQuarters = int8_t(quarters);
+    }
     if (indicators.containsKey("swap_channels")) { // Absent in older files: as wired.
         if (!indicators["swap_channels"].is<bool>()) return false;
         candidate.swapChannels = indicators["swap_channels"].as<bool>();
@@ -261,6 +269,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     if (values.language != i18n::English) document["display"]["language"] = i18n::code(values.language); // English: as older files.
     document["display"]["tooltips_off"] = unsigned(values.tooltipsHidden); // A bit per kind hidden (Tooltips).
     document["display"]["clock_indicator"] = values.clockIndicator == 1;
+    if (values.utcOffsetMinutes()) document["display"]["utc_offset_minutes"] = values.utcOffsetMinutes(); // UTC: absent.
     document["display"]["swap_channels"] = values.swapChannels == 1;
     document["hold_ms"] = values.holdMs();
     document["display"]["battery"] = batteryDisplays[values.batteryDisplay];

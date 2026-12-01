@@ -6,6 +6,7 @@
 #include "openosc/platform/input.hpp"
 #include "openosc/platform/power.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#include "openosc/companion/link.hpp"
 
 namespace openosc {
 ui::SettingsProperties ApplicationController::settingsRows() const {
@@ -134,6 +135,11 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
         } else view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), now); // Kept: the fonts are missing.
     }
     prefs_.clockIndicator = chosen.clockIndicator; // Shown or hidden on the next display pass.
+    // Time zone: the module's clock and new FAT timestamps take it at once (Link::time).
+    if (chosen.utcOffsetQuarters != prefs_.utcOffsetQuarters) {
+        prefs_.utcOffsetQuarters = chosen.utcOffsetQuarters;
+        companion::link().setUtcOffsetMinutes(prefs_.utcOffsetMinutes());
+    }
     prefs_.meter.largeReading = chosen.meter.largeReading;
     prefs_.meterRememberFunction = chosen.meterRememberFunction;
     // Swap CH1/CH2: relabelled at once, a held record included; no capture, option or readout changes.

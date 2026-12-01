@@ -20,6 +20,7 @@
 #include "openosc/platform/clocks.hpp"
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
+#include "openosc/companion/link.hpp"
 #include "openosc/usb/instrument_usb.hpp"
 #ifdef OPENOSC_DIAG_MAILBOX
 #include "openosc/application/local_control.hpp"
@@ -290,6 +291,9 @@ void ApplicationController::applyPreferences() {
     if (data_.meter().holdCycle().settings() != prefs_.meter.hold) data_.configureMeterHold(prefs_.meter.hold);
     data_.meter().trendSpan(prefs_.meter.trendSpan); // Unchanged: nothing re-bucketed.
     idle_.configure(prefs_.idle,Board::milliseconds());
+    // Settings > Device > Time zone (boot and Reload settings JSON): the module's clock and every new FAT
+    // timestamp are local from here on.
+    companion::link().setUtcOffsetMinutes(prefs_.utcOffsetMinutes());
     battery_.trim(prefs_.batteryGainPermille, prefs_.batteryOffsetMv);
     view_.tooltips(prefs_.tooltipsHidden); // Boot and Reload settings JSON (GitHub #108).
     view_.menuContrast(prefs_.menuContrast); // GitHub #44: the menus drawn from now on.

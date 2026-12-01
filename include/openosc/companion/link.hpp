@@ -34,6 +34,9 @@ public:
     unsigned networkCount() const { return networkCount_; }
     bool scanning() const { return loadingNetworks_ || (status_.flags & Flag::Scanning); }
     uint32_t time(uint32_t now) const;
+    // Settings > Device > Time zone: what time() adds to the network's UTC, so the module menu and every
+    // new FAT timestamp are local. The application applies the preference whenever it changes.
+    void setUtcOffsetMinutes(int minutes) { utcOffsetMinutes_ = int16_t(minutes); }
     unsigned revision() const { return revision_; }
     // The notice in the language in force when it is read (a language change applies to it); null: none.
     const char *notice() const;
@@ -92,6 +95,7 @@ private:
     Command pending_{}, stopCommand_ = Command::Sleep;
     i18n::TextId notice_ = i18n::TextId::Count; // Count: no notice.
     uint32_t deadline_ = 0, blockedAt_ = 0, statusAt_ = 0, exchangeAt_ = 0, utc_ = 0, utcAt_ = 0;
+    int16_t utcOffsetMinutes_ = 0; // Settings > Device > Time zone, added to utc_ by time().
     unsigned revision_ = 0, outputSize_ = 0, networkCount_ = 0;
     uint8_t sequence_ = 0, session_ = 0, inputSize_ = 0, inputAt_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.

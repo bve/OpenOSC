@@ -1672,6 +1672,8 @@
             "short": "Sincr. hora"
         },
         "companion_utc": "UTC",
+        "companion_local_time": "Hora local",
+        "settings_time_zone": "Zona horaria",
         "companion_network": "Red",
         "companion_address": "Dirección IPv4",
         "companion_ap_password": {
