@@ -56,8 +56,9 @@ struct ScopePreferences {
     bool valid() const;
 };
 struct MeterPreferences {
-    // display: 0 primary, 1 statistics (MIN/MAX/AVG always shown), 2 trend, 3 analog dial (appended: 0..2 keep their meaning).
-    static constexpr uint32_t Displays = 4, Faces = 3, Palettes = 3, AnalogDisplay = 3;
+    // display: 0 primary, 1 statistics (MIN/MAX/AVG always shown), 2 trend, 3 analog dial, 4 minimal (the
+    // digital face with MIN/MAX/AVG as its whole measurements block: no bar graph, whatever the settings).
+    static constexpr uint32_t Displays = 5, Faces = 3, Palettes = 3, AnalogDisplay = 3, MinimalDisplay = 4;
     uint32_t display = 0, statistics = 1, automatic = 1, range = 0, bar = 1; // bar: the 0-25 bar graph.
     // The Statistics display is offered only with the `statistics` setting off: with it on, Primary
     // already shows MIN/MAX/AVG.

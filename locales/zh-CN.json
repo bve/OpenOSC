@@ -886,6 +886,7 @@
         "meter_trend": "趋势",
         "trend_now": "现在",
         "meter_analog": "指针",
+        "meter_minimal": "极简",
         "manual": "手动",
         "junction_mcu_startup": "开机时 MCU",
         "junction_mcu_live": "实时 MCU",

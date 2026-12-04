@@ -1399,6 +1399,7 @@
     "meter_trend": "Trend",
     "trend_now": "Jetzt",
     "meter_analog": "Analog",
+    "meter_minimal": "Minimal",
     "manual": "Manuell",
     "junction_mcu_startup": "MCU beim Start",
     "junction_mcu_live": "MCU aktuell",

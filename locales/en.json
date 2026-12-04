@@ -1063,6 +1063,7 @@
         "meter_trend": "Trend",
         "trend_now": "Now",
         "meter_analog": "Analog",
+        "meter_minimal": "Minimal",
         "manual": "Manual",
         "junction_mcu_startup": "MCU at startup",
         "junction_mcu_live": "MCU live",

@@ -61,7 +61,7 @@ void MeterScreen::style(unsigned face, unsigned palette, const MeterAppearance &
     auto *unit = elements.get(ElementId::Unit);
     Elements::textColor(unit, look_.color(MeterRole::Unit));
     // The unit in its role's typeface at the theme's size (24: IBM Plex Sans or Noto Sans Mono 24).
-    const auto *unitFont = look_.text(MeterRole::Unit, theme.elements[Mode][unsigned(ElementId::Unit)].font);
+    const auto *unitFont = look_.text(MeterRole::Unit, minimal_ ? MinimalUnitFont : theme.elements[Mode][unsigned(ElementId::Unit)].font);
     if (lv_obj_get_style_text_font(unit, LV_PART_MAIN) != unitFont) lv_obj_set_style_text_font(unit, unitFont, 0);
     Elements::textColor(elements.get(ElementId::Details), look_.color(MeterRole::Details));
     Elements::textColor(elements.get(ElementId::Measurements), look_.palette.ink);
@@ -144,8 +144,8 @@ void MeterScreen::layout(bool analog) {
             const int extra = L::SignRow + L::SecondaryRow;
             const int gaps = content ? 3 : 2, room = L::Body - L::ButtonsHeight - content;
             digits = L::Digits;
-            for (int size : {L::LargeDigits, 72})
-                if (room - extra - size >= gaps * MinGap) { digits = size; break; }
+            for (int size : {L::LargeDigits, 72}) // Minimal: 72 at most, the unit beside them.
+                if (!(minimal_ && size > 72) && room - extra - size >= gaps * MinGap) { digits = size; break; }
             const int gap = std::max(0, (room - extra - digits) / gaps);
             const int readingRows = content ? gap + extra + digits + gap - lead : room;
             const int heights[] = {readingRows, content ? L::Body - L::ButtonsHeight - readingRows : 0, L::ButtonsHeight};
@@ -209,7 +209,7 @@ void MeterScreen::centre() {
     if (lv_obj_get_style_y(label, LV_PART_MAIN) != readingY_ + shift) lv_obj_set_y(label, readingY_ + shift);
     if (unitMoves_ && lv_obj_get_style_y(unit, LV_PART_MAIN) != unitY_ + shift) lv_obj_set_y(unit, unitY_ + shift);
     // Screen coordinates over the trend, under the digits.
-    summary.secondaryRow(readingBox_.x1, readingBox_.x2 + 1, readingBaseline_ + shift + SecondaryGap, !largeReading_);
+    summary.secondaryRow(readingBox_.x1, readingBox_.x2 + 1, readingBaseline_ + shift + SecondaryGap, !largeReading_ || minimal_);
 }
 int MeterScreen::signBaseline() const { return signY_ + signLine() + baseline(signFont()); }
 void MeterScreen::meta() {
@@ -219,7 +219,7 @@ void MeterScreen::meta() {
     auto *unit = elements.get(ElementId::Unit);
     int right = readingBox_.x2 + 1;
     const char *suffix = lv_label_get_text(unit);
-    if (largeReading_ && shownState_ != DataStatus::Overload && !lv_obj_is_hidden(unit) && suffix && *suffix) {
+    if (largeReading_ && !minimal_ && shownState_ != DataStatus::Overload && !lv_obj_is_hidden(unit) && suffix && *suffix) {
         // Above the digits the unit fills the theme's badge, right-aligned (MeterReading::showRow).
         const auto &badge = theme[unsigned(ElementId::Unit)];
         lv_point_t size;
@@ -278,12 +278,13 @@ void MeterScreen::reading(const char *text, DataStatus state) {
     const int unitY = analog_ ? readingBox_.y1 + unit.y - box.y : signY_;
     const lv_area_t unitBadge{unit.x, unitY, unit.x + unit.width - 1, unitY + unit.height - 1};
     using Placement = MeterReading::UnitPlacement;
-    const auto placement = analog_ ? Placement::CentredRow : largeReading_ ? Placement::Above : Placement::Inline;
+    // Minimal: the unit in its larger size right of the centred digits, like the analog face's.
+    const auto placement = analog_ ? Placement::CentredRow : minimal_ ? Placement::CentredInk : largeReading_ ? Placement::Above : Placement::Inline;
     MeterReading::showRow(label, elements.get(ElementId::Unit), text, fonts, readingBox_, unitBadge, placement, UnitGap,
                           state == DataStatus::Overload);
     readingY_ = lv_obj_get_style_y(label, LV_PART_MAIN); unitY_ = lv_obj_get_style_y(elements.get(ElementId::Unit), LV_PART_MAIN); // As showRow set them.
     readingBaseline_ = readingBox_.y1 + baseline(fonts.fonts[0]);
-    unitMoves_ = placement == Placement::Inline || state == DataStatus::Overload; // Above: the unit in the sign row.
+    unitMoves_ = placement != Placement::Above || state == DataStatus::Overload; // Above: the unit in the sign row.
     centre();
     meta();
     // The 64 px digits redraw beyond their box (LVGL's extra draw margin of the face). Where that
@@ -354,10 +355,17 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     style(context.face, context.palette, context.appearance ? *context.appearance : MeterAppearance());
     // The measurements block's rows: MIN/MAX/AVG when shown (Statistics On, the statistics page) or
     // the trend; without them it shrinks (digital) or is absent (analog) and the rest closes up.
-    const bool statisticsRows = context.display == 2 || context.showStatistics || context.display == 1;
-    // The trend takes the whole measurements block: no bar graph there.
-    const bool showBar = context.showBar && context.display != 2;
-    if ((context.display == AnalogDisplay) != analog_ || statisticsRows != statistics_ || showBar != bar_ || (context.display == 2) != trend_) {
+    const bool minimal = context.display == MinimalDisplay;
+    const bool statisticsRows = context.display == 2 || context.showStatistics || context.display == 1 || minimal;
+    // The trend takes the whole measurements block: no bar graph there, nor on the minimal display.
+    const bool showBar = context.showBar && context.display != 2 && !minimal;
+    if ((context.display == AnalogDisplay) != analog_ || statisticsRows != statistics_ || showBar != bar_ || (context.display == 2) != trend_ || minimal != minimal_) {
+        if (minimal != minimal_) { // The unit's size follows the display (style() sets it for a restyle).
+            minimal_ = minimal;
+            auto *unit = elements.get(ElementId::Unit);
+            const auto *font = look_.text(MeterRole::Unit, minimal ? MinimalUnitFont : host_.theme().elements[Mode][unsigned(ElementId::Unit)].font);
+            if (lv_obj_get_style_text_font(unit, LV_PART_MAIN) != font) lv_obj_set_style_text_font(unit, font, 0);
+        }
         statistics_ = statisticsRows;
         bar_ = showBar;
         trend_ = context.display == 2;

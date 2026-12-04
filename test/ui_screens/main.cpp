@@ -604,6 +604,10 @@ int main(int argc, char **argv) {
         begin("dmm-analog");
         view.multimeter(result, false, DataStatus::Ok, ui::MeterContext{&statistics, nullptr, nullptr, 3, true, 0, 0});
         shot(display);
+        // Minimal: MIN/MAX/AVG alone in the measurements block, with the bar graph and Statistics on.
+        begin("dmm-minimal");
+        view.multimeter(result, false, DataStatus::Ok, ui::MeterContext{&statistics, nullptr, nullptr, 4, true, 0, 0});
+        shot(display);
         // The high-voltage warning (GitHub #327) at 230 V AC: the bolt after the sign, the digits and
         // their unit in red, digital and analog.
         auto mains = result;

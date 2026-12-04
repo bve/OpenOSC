@@ -11,7 +11,7 @@ namespace openosc::ui {
 // applies the DMM palette and reading face. The components draw; this only arranges and feeds them.
 class MeterScreen final : public InstrumentScreen {
 public:
-    static constexpr unsigned AnalogDisplay = 3; // MeterPreferences::display.
+    static constexpr unsigned AnalogDisplay = 3, MinimalDisplay = 4, MinimalUnitFont = 40; // MeterPreferences::display.
     static constexpr int UnitGap = 8; // Between the digits and their unit (digital and analog).
     // The theme's default DMM body began at y 55 under its top cards: its sign row's y there is the
     // origin its element positions are taken relative to inside the reading block.
@@ -64,7 +64,7 @@ private:
     bool analog_ = false, held_ = false, styled_ = false;
     bool statistics_ = true; // The measurements block has its statistics' rows (or the trend).
     bool recording_ = false;
-    bool bar_ = true, largeReading_ = true, trend_ = false;
+    bool bar_ = true, largeReading_ = true, trend_ = false, minimal_ = false;
     dmm::TemperatureAxis temperatureAxis_;
     DataStatus shownState_ = DataStatus::NoData; // Of the reading shown (its row is placed again on a layout).
     lv_area_t readingBox_{}; // The reading row's box (MeterReading::showRow): the theme's, in its block.

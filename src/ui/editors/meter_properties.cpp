@@ -71,7 +71,7 @@ unsigned MeterProperties::option(unsigned row) const {
     }
 }
 void MeterProperties::optionName(unsigned row, unsigned index, char *output, size_t capacity) const {
-    static constexpr TextId displays[] = {TextId::MeterPrimary, TextId::MeterStatistics, TextId::MeterTrend, TextId::MeterAnalog};
+    static constexpr TextId displays[] = {TextId::MeterPrimary, TextId::MeterStatistics, TextId::MeterTrend, TextId::MeterAnalog, TextId::MeterMinimal};
     switch (row) {
     case Range: i18n::copy(output, capacity, index ? TextId::Manual : TextId::Auto); break;
     case Display: i18n::copy(output, capacity, displays[index < options(row) ? displayAt(index, statistics_) : 0]); break;

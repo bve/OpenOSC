@@ -1096,6 +1096,7 @@
         "meter_trend": "Тренд",
         "trend_now": "Зараз",
         "meter_analog": "Стрілочний",
+        "meter_minimal": "Мінімальний",
         "manual": "Ручний",
         "junction_mcu_startup": "МК при старті",
         "junction_mcu_live": "МК постійно",

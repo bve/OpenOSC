@@ -60,7 +60,8 @@ void MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, 
         place(unit, unitFont, box.x2, 1);
         return;
     }
-    const bool centred = placement == UnitPlacement::CentredRow;
+    const bool ink = placement == UnitPlacement::CentredInk;
+    const bool centred = placement == UnitPlacement::CentredRow || ink;
     const bool above = placement == UnitPlacement::Above;
     const char *suffix = lv_label_get_text(unit);
     const int area = above || lv_obj_is_hidden(unit) ? 0 :
@@ -71,7 +72,9 @@ void MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, 
     show(reading, text, font);
     const int slot = sign(font, magnitude(text));
     const int digits = contentWidth(reading), whole = digits + space + area;
-    const int left = centred ? box.x1 + (boxWidth - (whole - slot)) / 2 - slot : box.x2 + 1 - whole;
+    const int pad = lv_obj_get_style_pad_left(reading, LV_PART_MAIN); // The sign's column when the text has no sign.
+    const int left = ink ? box.x1 + (boxWidth - (whole - pad)) / 2 - pad
+                   : centred ? box.x1 + (boxWidth - (whole - slot)) / 2 - slot : box.x2 + 1 - whole;
     const int x = std::clamp<int>(left, box.x1, std::max<int>(box.x1, box.x2 + 1 - whole));
     place(reading, font, x, digits);
     if (above) {

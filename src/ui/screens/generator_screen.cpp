@@ -17,7 +17,7 @@ void GeneratorScreen::activate(const ApplicationState &) {
     if (shown_) { update(snapshot_); return; } // The output as it is: never a placeholder OFF while ON.
     cards(); // Nothing shown yet: "--" and OFF.
     host_.parameters().select(1);
-    host_.status("OFF", StatusTone::Neutral);
+    host_.status(TextId::Off, StatusTone::Neutral);
     host_.elements().text(ElementId::Reading, "--");
     host_.elements().text(ElementId::Unit, "Hz");
     host_.elements().text(ElementId::Measurements, "");
