@@ -317,6 +317,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     calibration::ZeroSelection::Result factoryZero();
     dmm::Session &meter() { return meter_; }
     board::GeneratorOutput &generator() { return generator_; }
+    void referenceOutput(bool enabled) { referenceOutputEnabled_ = enabled; }
     // The ZT703S DAC stream shares the bus (Q-14, bus_load.cpp): while it runs (or announces its
     // start) the capture's maximum sample rate is halved (captureRateLimit). PWM and the ZT706S
     // module never load it. The one rule for the plans and for what the UI says about them.
@@ -437,10 +438,9 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool startMeterUart();
     void applyMeterPower(bool enabled);
     void reportMeterStatus(DataStatus status) { if (!parallel_) status_ = status; }
-    // The calibration reference's policy (GitHub #32, #230), each pass: as the factory main firmware,
-    // in Scope only (its DMM start never runs the output); never while stopping, across a clock change,
-    // during a zero calibration or while the DMM serial output has the jack.
+    // The calibration reference follows the user's setting and the Scope's current operating state.
     bool referenceAllowed() const;
+    bool referenceOutputEnabled_ = true;
     void serviceScopeCapture(uint32_t now);
     static constexpr uint32_t ConfigQuietMs = 20;
     static constexpr double FullRateSamples = 100e6;

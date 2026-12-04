@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/companion/signal_levels.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -39,13 +40,17 @@ inline constexpr unsigned StreamInput = Payload - StreamReplyHead; // The most i
 enum class Result : uint8_t { Ok, Invalid, Failed, Sleeping, NoSavedNetwork, DevelopmentActive };
 enum class Mode : uint8_t { Off, Station, AccessPoint };
 enum Flag : uint8_t { Connected = 1, Ble = 2, Tcp = 4, Scanning = 8, TimeValid = 16, Joining = 32, WifiSettings = 64, FileRequest = 128 };
-enum StatusRequest : uint8_t { UserActivity = 1, IncludeDevelopment = 2, ReadoutUnprotected = 4, IncludeWifiSettings = 128 };
-// A status request that opts in can use the two spare bits of the network-count byte.
-enum DevelopmentStatus : uint8_t { NetworkCountMask = 0x3f, DevelopmentEnabled = 0x40, DevelopmentAvailable = 0x80 };
+enum StatusRequest : uint8_t { UserActivity = 1, IncludeDevelopment = 2, ReadoutUnprotected = 4, IncludeScpiSession = 8,
+                               IncludeSignalLevels = 0x10, IncludeWifiSettings = 128 };
+// The upper bits of the network count are only sent to instruments that request them.
+// ScpiSession asks the instrument to exchange SCPI data with the module.
+enum StatusDetails : uint8_t { NetworkCountMask = 0x0f, HasSignalLevels = 0x10, ScpiSession = 0x20,
+                               DevelopmentEnabled = 0x40, DevelopmentAvailable = 0x80 };
 static_assert(Networks <= NetworkCountMask);
 // An extended status starts its variable part with power. In AP mode a length-prefixed
-// password follows it. The network name still occupies the remainder of the status.
-static_assert(NetworkNameOffset + 2 + PasswordBytes + ApNameBytes <= Payload);
+// password follows it. A requested signal extension comes next, before the network name.
+inline constexpr unsigned SignalLevelsBytes = 3;
+static_assert(NetworkNameOffset + 2 + PasswordBytes + SignalLevelsBytes + ApNameBytes <= Payload);
 inline constexpr uint8_t IdleMinutes[] = {0, 1, 5, 15, 30};
 inline constexpr uint8_t DefaultIdleMinutes = 15;
 inline bool idleValid(uint8_t value) {
@@ -59,6 +64,26 @@ struct Frame {
     uint8_t size = 0;
     uint8_t data[Payload]{};
 };
+inline void writeStatusSignals(Frame &frame, unsigned &offset, SignalLevels levels) {
+    frame.data[4] |= HasSignalLevels;
+    frame.data[offset] = uint8_t(levels.wifi);
+    frame.data[offset + 1] = uint8_t(levels.ble);
+    frame.data[offset + 2] = levels.apClients;
+    offset += SignalLevelsBytes;
+}
+// Ordinary and legacy status replies have no extension, even when the request asked for it.
+inline bool readStatusSignals(const Frame &frame, unsigned &offset, SignalLevels &levels) {
+    levels = {};
+    if (frame.command != Command::Status || !(frame.data[4] & HasSignalLevels)) return true;
+    if (offset > frame.size || frame.size - offset < SignalLevelsBytes) return false;
+    const auto read = [](uint8_t wire) {
+        const auto dbm = int8_t(wire);
+        return signalValid(dbm) ? dbm : SignalUnavailable;
+    };
+    levels = {read(frame.data[offset]), read(frame.data[offset + 1]), frame.data[offset + 2]};
+    offset += SignalLevelsBytes;
+    return true;
+}
 // CRC-16/CCITT-FALSE, a byte at a time.
 class Crc16 {
 public:

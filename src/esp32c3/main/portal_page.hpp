@@ -3,11 +3,16 @@
 #include "esp_wifi.h"
 #include "file_page.hpp"
 #include "ota/web_page.hpp"
+#include "scpi_trusted_hosts.hpp"
+#include "signal_page.hpp"
 #include "web_layout.hpp"
 
 namespace openosc::companion::web {
 inline constexpr char SettingsStart[] = R"html(
-<nav aria-label="Settings sections">
+<div class="settings-layout">
+<div class="settings-menu">
+<button class="quiet menu-toggle" type="button" aria-expanded="false" aria-controls="settings-nav" hidden>Menu</button>
+<nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
 <a href="#network">Wi-Fi</a><a href="#services">Services</a><a href="#files">Files</a><a href="#firmware">ESP32-C3 Update</a>
 )html"
 #if OPENOSC_PANEL_BUNDLE
@@ -15,6 +20,7 @@ R"html(<a href="/panel/">OpenOSC Panel</a>)html"
 #endif
 R"html(
 </nav>
+</div>
 <main>
 <section id="network" aria-labelledby="network-heading">
 <h2 id="network-heading">Wi-Fi</h2>
@@ -44,10 +50,12 @@ inline constexpr char PowerStart[] = R"html(
 <h3>Transmit power</h3>
 <div class="fields"><label>Wi-Fi TX power limit <select name="power">
 )html";
-inline constexpr char SettingsRest[] = R"html(
+inline constexpr char PowerEnd[] = R"html(
 </select></label></div>
 <button>Apply TX power</button>
 </form>
+)html";
+inline constexpr char SettingsRest[] = R"html(
 </div>
 </section>
 <section id="services" aria-labelledby="services-heading">
@@ -78,6 +86,15 @@ inline constexpr char DevelopmentStart[] = R"html(
 <form class="row" method="post" action="/development">
 <div><h3>Development Mode</h3><p class="hint">Keep Wi-Fi available while the instrument is powered, including during STM32 restarts.</p></div>
 <div class="fields"><label>Development Mode <select name="mode">
+)html";
+inline constexpr char RelayForm[] = R"html(
+<form class="row" method="post" action="/remote">
+<div class="fields">
+<label>Relay URL <input name="url" type="url" placeholder="wss://relay.example/device" maxlength="191" required></label>
+<label>Module token <input name="token" type="password" autocomplete="new-password" minlength="32" maxlength="127" required></label>
+</div>
+<button name="enabled" value="1">Save and enable</button>
+</form>
 )html";
 inline constexpr char DevelopmentEnd[] = R"html(
 </select></label></div>
@@ -111,7 +128,33 @@ inline esp_err_t developmentMode(httpd_req_t *req, bool enabled) {
     return httpd_resp_sendstr_chunk(req, DevelopmentEnd);
 }
 
-inline esp_err_t settings(httpd_req_t *req, uint8_t power, bool development, bool developmentEnabled, bool swdReady, bool swdFailed) {
+inline esp_err_t relayAccess(httpd_req_t *req, bool enabled, bool connected) {
+    if (httpd_resp_sendstr_chunk(req, "<div class=\"row\"><h3>Internet access</h3><p class=\"hint\">") != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, connected ? "Relay connected." : enabled ? "Enabled, waiting for the relay in Station mode." : "Off.") != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, "</p></div>") != ESP_OK)
+        return ESP_FAIL;
+    if (httpd_resp_sendstr_chunk(req, RelayForm) != ESP_OK) return ESP_FAIL;
+    return enabled ? httpd_resp_sendstr_chunk(req, "<form class=\"row\" method=\"post\" action=\"/remote\"><button name=\"enabled\" value=\"0\">Disable internet access</button></form>") : ESP_OK;
+}
+
+inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {
+    char field[176];
+    const int size = std::snprintf(field, sizeof field,
+        "<textarea name=\"hosts\" rows=\"3\" maxlength=\"%zu\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"zt-703s\">",
+        ScpiTrustedHosts::TextBytes - 1);
+    // The stored text contains only validated DNS names and newlines.
+    if (size < 0 || size >= int(sizeof field) ||
+        httpd_resp_sendstr_chunk(req, R"html(<form class="row" method="post" action="/scpi-hosts">
+<div><h3>SCPI WebSocket</h3><p class="hint">Enter one hostname per line. Clear the list to remove all custom entries.</p></div>
+<label>Trusted hostnames )html") != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, field) != ESP_OK ||
+        (*hosts && httpd_resp_sendstr_chunk(req, hosts) != ESP_OK)) return ESP_FAIL;
+    return httpd_resp_sendstr_chunk(req, "</textarea></label><button>Save hostnames</button></form>");
+}
+
+inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot::Reading &signal, bool development,
+                          bool developmentEnabled, bool swdReady, bool swdFailed, bool relayEnabled, bool relayConnected,
+                          const char *scpiHosts) {
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_wifi_get_mode(&mode);
     if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
@@ -122,7 +165,10 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, bool development, boo
     for (const auto &level : WifiPowerLevels) {
         if (option(req, level.quarters, level.quarters == power, level.dbm, " dBm") != ESP_OK) return ESP_FAIL;
     }
-    if (httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
+    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
+        trustedScpiHosts(req, scpiHosts) != ESP_OK ||
+        relayAccess(req, relayEnabled, relayConnected) != ESP_OK ||
         (development && developmentMode(req, developmentEnabled) != ESP_OK)) return ESP_FAIL;
     if (developmentEnabled &&
         (httpd_resp_sendstr_chunk(req, SwdStart) != ESP_OK ||
@@ -132,8 +178,8 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, bool development, boo
     if (httpd_resp_sendstr_chunk(req, SettingsEnd) != ESP_OK || ota::updateControls(req, true) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, FilesPage) != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, "</main>") != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, "</main></div>") != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK || signalScript(req, signal) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, NavigationScript) != ESP_OK) return ESP_FAIL;
     return end(req);
 }

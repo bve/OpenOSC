@@ -45,7 +45,12 @@ bool InstrumentBackend::configure(const ScopeRequest &r, bool level) {
 }
 bool InstrumentBackend::configureScope(const ScopeRequest &r) { return configure(r, false); }
 bool InstrumentBackend::setTrigger(const ScopeRequest &r) { return configure(r, true); }
-void InstrumentBackend::demand() const { application_.data_.frameHosts().demand(host_, Board::milliseconds()); }
+void InstrumentBackend::demand() const {
+    auto &data = application_.data_;
+    const auto now = Board::milliseconds();
+    data.noteFrameDemand(now); // Requested captures also run while an overlay hides the trace.
+    data.frameHosts().demand(host_, now);
+}
 bool InstrumentBackend::run(bool single) {
     if (application_.data_.zeroBusy() || application_.bodeOwns()) return false;
     application_.data_.frameHosts().rearm(host_, application_.data_.scopeFrameSequence(), Board::milliseconds());
@@ -113,7 +118,6 @@ bool InstrumentBackend::triggered() const { return application_.data_.scopeTrigg
 const scope::FrameView *InstrumentBackend::frame(bool refresh) {
     if (refresh) releaseFrame();
     if (application_.bodeOwns()) { releaseFrame(); return nullptr; } // Not a sweep's record: its lease would hold capture.
-    application_.data_.noteFrameDemand(Board::milliseconds());
     demand();
     if (!lease_.valid() && !record(lease_)) return nullptr;
     const auto &m = lease_.view().metadata();
@@ -386,6 +390,13 @@ bool InstrumentBackend::wirelessStatus(char *out, size_t size) const {
     (void)out;
     (void)size;
     return false;
+#endif
+}
+companion::SignalLevels InstrumentBackend::wirelessSignals() const {
+#if defined(__arm__)
+    return companion::link().signals();
+#else
+    return {};
 #endif
 }
 bool InstrumentBackend::memory(MemorySnapshot &m) const { return application_.uiReady_ && GuiHeap::read(m); }

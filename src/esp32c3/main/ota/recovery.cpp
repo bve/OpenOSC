@@ -2,6 +2,7 @@
 #include "http_origin.hpp"
 #include "local_name.hpp"
 #include "network_identity.hpp"
+#include "partition_migration.hpp"
 #include "upload.hpp"
 #include "watchdog.hpp"
 #include "web_network.hpp"
@@ -28,7 +29,10 @@ constexpr char Page[] = R"html(
 <h2 id="firmware-heading">ESP32-C3 Update</h2>
 <p class="hint">After an interrupted update, reconnect to the same Wi-Fi network and upload the module application again from this page.</p>
 )html";
-esp_err_t recoveryPage(httpd_req_t *req) {
+esp_err_t recoveryPage(httpd_req_t *req, bool unsafeTable) {
+    if (unsafeTable)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Partition table verification failed. Follow the Wireless Module USB installation instructions.");
     if (web::begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, Page) != ESP_OK ||
         ota::updateControls(req, false) != ESP_OK || httpd_resp_sendstr_chunk(req, "</section></main>") != ESP_OK)
         return ESP_FAIL;
@@ -53,6 +57,11 @@ public:
             ota::clearWebNetwork();
             handoff_ = {};
         }
+        if (handoff_.mode != Mode::Off) {
+            const auto layout = ota::expandLegacyPartition();
+            if (layout == ota::PartitionMigration::Expanded) esp_restart(); // Reload IDF's partition cache.
+            unsafeTable_ = layout == ota::PartitionMigration::CannotBoot;
+        }
         nvs_handle_t nvs = 0;
         if (settingsReady) nvs_open(SettingsNamespace, NVS_READWRITE, &nvs);
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
@@ -73,11 +82,13 @@ public:
                route("/firmware", HTTP_POST) && route("/boot", HTTP_POST);
     }
     void recoverFromStartupFailure() {
-        if (handoff_.mode != Mode::Off && ota::selectApplication()) esp_restart();
+        if (unsafeTable_) return;
+        if (handoff_.mode != Mode::Off) ota::selectApplication();
+        esp_restart();
     }
     [[noreturn]] void run() {
         const auto started = xTaskGetTickCount();
-        bool waiting = handoff_.mode != Mode::Off;
+        bool waiting = !unsafeTable_ && handoff_.mode != Mode::Off;
         for (;;) {
             Watchdog::feed();
             if (waiting && xTaskGetTickCount() - started >= WebTimeout && !busy_.exchange(true)) {
@@ -142,8 +153,9 @@ private:
     }
     esp_err_t handle(httpd_req_t *req) {
         if (req->method == HTTP_GET)
-            return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "recovery") : recoveryPage(req);
+            return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
         if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin.");
+        if (unsafeTable_) return recoveryPage(req, true);
         if (busy_.exchange(true)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Update already in progress.");
         const bool upload = !std::strcmp(req->uri, "/firmware");
         const auto result = upload && ota::uploadApplication(req) != ESP_OK ? ESP_FAIL :
@@ -159,6 +171,7 @@ private:
     esp_netif_t *pinnedStation_ = nullptr;
     LocalName localName_;
     std::atomic<bool> busy_{false};
+    bool unsafeTable_ = false;
 };
 }
 }
@@ -169,9 +182,6 @@ extern "C" void app_main() {
     if (!watchdog.registered()) esp_restart();
     const bool settingsReady = nvs_flash_init() == ESP_OK;
     static Recovery recovery;
-    if (!recovery.start(settingsReady)) {
-        recovery.recoverFromStartupFailure();
-        esp_restart();
-    }
+    if (!recovery.start(settingsReady)) recovery.recoverFromStartupFailure();
     recovery.run();
 }

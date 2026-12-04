@@ -1,0 +1,17 @@
+{
+  "name": "openosc-remote-relay",
+  "version": "1.0.0",
+  "description": "Self-hosted relay for OpenOSC instruments connected through the Wireless Module",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "scripts": {
+    "start": "node relay.mjs serve"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  }
+}

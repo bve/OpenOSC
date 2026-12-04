@@ -121,6 +121,8 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     battery_.trim(prefs_.batteryGainPermille, prefs_.batteryOffsetMv); // Shown at once, the low verdict untouched.
     prefs_.idle = chosen.idle;
     prefs_.generatorStartup = chosen.generatorStartup; // The confirmed state is already followed.
+    prefs_.generatorReference = chosen.generatorReference;
+    data_.referenceOutput(prefs_.generatorReference);
     prefs_.panReverse = chosen.panReverse; prefs_.holdTime = chosen.holdTime;
     prefs_.menuLeftStep = chosen.menuLeftStep;
     // Menu contrast (GitHub #44): the next menu draw takes it; the open Settings page is redrawn after this.

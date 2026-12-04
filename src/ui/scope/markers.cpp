@@ -3,6 +3,33 @@
 #include <algorithm>
 
 namespace openosc::plot {
+namespace {
+// The triangle rasterizer centers a tip between columns. This alpha mask centers it on the guide's pixel.
+constexpr int PositionHalfWidth = 4;
+constexpr int PositionWidth = 2 * PositionHalfWidth + 1;
+constexpr int PositionHeight = PlotFrame::Top - 1; // Leave one pixel between the tip and the plot.
+constexpr uint8_t PositionAlpha[] = {
+    128, 255, 255, 255, 255, 255, 255, 255, 128,
+      0, 232, 255, 255, 255, 255, 255, 232,   0,
+      0,  96, 255, 255, 255, 255, 255,  96,   0,
+      0,   0, 208, 255, 255, 255, 208,   0,   0,
+      0,   0,  72, 255, 255, 255,  72,   0,   0,
+      0,   0,   0, 184, 255, 184,   0,   0,   0,
+      0,   0,   0,   0, 144,   0,   0,   0,   0,
+};
+static_assert(sizeof PositionAlpha == PositionWidth * PositionHeight);
+constexpr auto PositionImage = [] {
+    lv_image_dsc_t image{};
+    image.header.magic = LV_IMAGE_HEADER_MAGIC;
+    image.header.cf = LV_COLOR_FORMAT_A8;
+    image.header.w = image.header.stride = PositionWidth;
+    image.header.h = PositionHeight;
+    image.data_size = sizeof PositionAlpha;
+    image.data = PositionAlpha;
+    return image;
+}();
+} // namespace
+
 // Position markers sit in the PlotFrame margins (x < 0, x > w, y < 0 in plot coordinates), never
 // on the signal; only their dashed guides cross the plot. A level outside the plot shows as an
 // arrow at the margin's end instead of a pointer.
@@ -77,7 +104,15 @@ void Painter::markers() {
     else if (x > w) triangle({int16_t(w - 6), int16_t(top)}, {int16_t(w - 6), int16_t(edge)}, {int16_t(w), int16_t((top + edge) / 2)}, color);
     else {
         line(x, 0, x, h, color, 55, true);
-        triangle({int16_t(x - 4), int16_t(top)}, {int16_t(x + 4), int16_t(top)}, {int16_t(x), int16_t(edge)}, color);
+        lv_draw_image_dsc_t marker;
+        lv_draw_image_dsc_init(&marker);
+        marker.src = &PositionImage;
+        marker.recolor = lv_color_hex(color);
+        marker.recolor_opa = LV_OPA_COVER;
+        const int column = area_.x1 + x;
+        const lv_area_t bounds{column - PositionHalfWidth, area_.y1 + top,
+                               column + PositionHalfWidth, area_.y1 + top + PositionHeight - 1};
+        lv_draw_image(layer_, &marker, &bounds);
     }
 }
 // A warning triangle with "!" in the right margin, on the side of the marker away from its limit

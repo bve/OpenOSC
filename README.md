@@ -3,9 +3,11 @@
 [![Total release downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.total&label=downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![ZT703S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT703S&label=ZT703S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![ZT706S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT706S&label=ZT706S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
+[![Localized firmware ZIP downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.localized&label=localized%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
+[![ESP32-C3 firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ESP32C3&label=ESP32-C3%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![Latest release](https://img.shields.io/github/v/release/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/stargazers)
-[![Trending on Trendoday](https://trendoday.com/badge/github/repo/bve/openosc.svg)](https://trendoday.com/github/repo/bve/openosc)
+[![Trending on Trendoday](https://trendoday.com/badge/github/repo/bve/openosc.svg?theme=dark)](https://trendoday.com/github/repo/bve/openosc)
 <a href="https://upstar.dev/r/bve/OpenOSC"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/bve/OpenOSC/rank-card.svg" width="250" height="55"></picture></a>
 <a href="https://upstar.dev/t/embedded/week/2026-11-23"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/award/embedded-dark.svg"><img alt="Upstar: #3 Riser Of The Week in Embedded, November 23–29, 2026" src="https://upstar.dev/badge/bve/OpenOSC/award/embedded.svg" width="250" height="55"></picture></a>
 
@@ -176,6 +178,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 - AC/DC voltage and current, resistance, continuity, diode, capacitance and thermocouple temperature
 - Auto and manual ranging, REL, four HOLD modes, statistics, trend chart, bar graph and analog dial
+- High-voltage warning: a sign and a reading color from adjustable DC and AC thresholds
 - On-device CSV session logging and ampere-hour counting
 
 **Signal generator**
@@ -193,7 +196,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 **Interface and files**
 
-- English, Simplified Chinese, Russian, Spanish and Ukrainian, with customizable layouts, color schemes and high-contrast menus
+- English, Simplified Chinese, Russian, Spanish, Ukrainian and French, with customizable layouts, color schemes and high-contrast menus
 - PNG screenshots with a built-in viewer and editable JSON settings
 - Device uptime, wake on measurement, hold-to-power-off and watchdog restart
 
@@ -374,7 +377,7 @@ next to that directory. The script stages these files.
 
 - One `.ZTK` Recovery and one English `.OSC` for each model.
 - `OpenOSC-Localized-Firmware-vX.Y.Z.zip` with both models' English + Chinese, English + Russian,
-  English + Spanish and English + Ukrainian `.OSC` files.
+  English + Spanish, English + Ukrainian and English + French `.OSC` files.
 - `OpenOSC-ESP32-C3-vX.Y.Z.zip` with the USB installer, the module app update and the module Recovery
   update. [Wireless Module installation](src/esp32c3/README.md#build-and-install)
 

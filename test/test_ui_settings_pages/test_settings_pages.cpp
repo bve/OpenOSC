@@ -276,6 +276,113 @@ void test_scope_invert_scale_keys_setting_round_trip() {
     TEST_ASSERT_FALSE(decoded.scope.keys.keepZoom);
 }
 
+// Issue #348: Settings > Display > Scope shortcuts > AUTO vertical offset, right after AUTO key. Auto
+// (centre each waveform) by default and absent from the file; Keep 0 V is saved as keep_offset true. A
+// malformed or missing value keeps Auto and every other key of the file.
+void test_scope_auto_offset_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::ScopeKeys, Action::AutoOffset);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::AutoOffset), int(settings.entry(row).action));
+    TEST_ASSERT_EQUAL(int(TextId::SettingsAutoOffset), int(settings.entry(row).name));
+    TEST_ASSERT_TRUE(row > 0);
+    TEST_ASSERT_EQUAL(int(Action::AutoKey), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(Action::ResetHold), int(settings.entry(row + 1).action));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_FALSE(initial.scope.keys.keepOffset);
+    initial.scope.keys.automatic = ScopeKeys::Auto::Classic;
+    initial.scope.keys.invertScale = true;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    char name[32];
+    rows.optionName(row, 0, name, sizeof name);
+    TEST_ASSERT_EQUAL_STRING("Auto", name);
+    rows.optionName(row, 1, name, sizeof name);
+    TEST_ASSERT_EQUAL_STRING("Keep 0 V", name);
+    TEST_ASSERT_FALSE(rows.choose(row, 2));
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {1u, 0u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL(option != 0, rows.preferences().scope.keys.keepOffset);
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"keep_offset\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(option != 0, decoded.scope.keys.keepOffset);
+        TEST_ASSERT_TRUE(decoded.scope.keys.invertScale); // The neighbouring keys stay as they were.
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_TRUE(decoded.scope.keys == rows.preferences().scope.keys);
+    }
+    // ScopeKeys::operator== sees the new field (the settings flow compares before saving).
+    ScopeKeys a, b;
+    b.keepOffset = true;
+    TEST_ASSERT_FALSE(a == b);
+
+    // A file from before #348 (no key) and malformed values: Auto, and the rest of the file loads.
+    const char *values[] = {nullptr, "false", "\"keep\"", "1", "null", "{}", "[true]"};
+    for (const char *value : values) {
+        const int bytes = value
+            ? std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\","
+                  "\"keep_zoom\":true,\"keep_offset\":%s}}}", value)
+            : std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\",\"keep_zoom\":true}}}");
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, size_t(bytes), decoded));
+        TEST_ASSERT_FALSE(decoded.scope.keys.keepOffset);
+        TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom);
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    }
+    const char on[] = R"({"schema":1,"scope":{"keys":{"keep_offset":true}}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(on, sizeof on - 1, decoded));
+    TEST_ASSERT_TRUE(decoded.scope.keys.keepOffset);
+    TEST_ASSERT_FALSE(decoded.scope.keys.keepZoom);
+    TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Quick), int(decoded.scope.keys.automatic));
+}
+
+// Issue #362: Settings > Device > Power > 1 kHz reference, after Generator at startup. On by default; the
+// toggle changes only the automatic reference square, never the manual generator settings, and is saved.
+void test_power_generator_reference_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::Power, Action::GeneratorReference);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::GeneratorReference), int(settings.entry(row).action));
+    TEST_ASSERT_TRUE(row > 0);
+    TEST_ASSERT_EQUAL(int(Action::GeneratorStartup), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(TextId::SettingsGeneratorReference), int(settings.entry(row).name));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_TRUE(initial.generatorReference != 0);
+    initial.generatorStartup = 1;
+    initial.generatorLastOutput = 1;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Toggle), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(1, rows.option(row));
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {0u, 1u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL(option != 0, rows.preferences().generatorReference != 0);
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        TEST_ASSERT_EQUAL_UINT(1, rows.preferences().generatorStartup); // The manual generator's settings stay.
+        TEST_ASSERT_EQUAL_UINT(1, rows.preferences().generatorLastOutput);
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(option != 0, decoded.generatorReference != 0);
+        TEST_ASSERT_EQUAL_UINT(1, decoded.generatorStartup);
+    }
+    TEST_ASSERT_FALSE(rows.choose(row, 2));
+}
+
 void test_thermocouple_settings_keep_the_selected_curve() {
     using dmm::ThermocoupleType;
     Preferences settings, decoded;
@@ -306,6 +413,62 @@ void test_thermocouple_settings_keep_the_selected_curve() {
     }
 }
 
+void test_voltage_warning_settings_round_trip() {
+    static char json[PreferencesJson::MaxBytes + 1];
+    Preferences settings, decoded;
+    // The defaults (GitHub #327: on, 60 V DC, 30 V AC, the sign only: the reading keeps its colour) are
+    // not written: older builds never see the key.
+    constexpr uint8_t Own = ColorValue::Inherit;
+    TEST_ASSERT_TRUE(settings.meter.voltageWarning == dmm::VoltageWarning{});
+    TEST_ASSERT_EQUAL_UINT8(Own, settings.meter.voltageWarningColor);
+    size_t bytes = PreferencesJson::encode(settings, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NULL(std::strstr(json, "\"voltage_warning\""));
+    const struct { bool enabled; uint8_t dc, ac, color; } cases[] = {
+        {false, 120, 50, ColorCatalog::Amber},
+        {true, dmm::VoltageWarning::MinVolts, dmm::VoltageWarning::MaxVolts, Own},
+        {true, 60, 30, ColorCatalog::Red}, // Only the colour differs: still written.
+    };
+    for (const auto &c : cases) {
+        settings.meter.voltageWarning = {c.enabled, c.dc, c.ac};
+        settings.meter.voltageWarningColor = c.color;
+        TEST_ASSERT_TRUE(settings.valid());
+        bytes = PreferencesJson::encode(settings, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_NOT_NULL(std::strstr(json, "\"voltage_warning\""));
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_TRUE(decoded.meter.voltageWarning == settings.meter.voltageWarning);
+        TEST_ASSERT_EQUAL_UINT8(c.color, decoded.meter.voltageWarningColor);
+    }
+    // A file from before #327 and malformed values: each element keeps its default alone, and the rest
+    // of the file loads (an out-of-range threshold, a custom RGB the setting cannot hold, a wrong type).
+    const struct { const char *value; bool enabled; uint8_t dc, ac, color; } files[] = {
+        {nullptr, true, 60, 30, Own},
+        {"[false,100,40,\"blue\"]", false, 100, 40, ColorCatalog::Blue},
+        {"[false,9,251,\"#112233\"]", false, 60, 30, Own},
+        {"[1,\"70\",33,\"red\"]", true, 60, 33, ColorCatalog::Red},
+        {"[true,60,30,\"default\"]", true, 60, 30, Own},
+        {"[true,60,30,\"pink\"]", true, 60, 30, Own}, // An unknown name keeps the default.
+        {"[false]", false, 60, 30, Own},
+        {"{\"enabled\":false}", true, 60, 30, Own},
+        {"true", true, 60, 30, Own},
+        {"null", true, 60, 30, Own},
+    };
+    for (const auto &f : files) {
+        const int length = f.value
+            ? std::snprintf(json, sizeof json, "{\"schema\":1,\"display\":{\"brightness\":41},\"multimeter\":{\"bar_scale_unit\":false,"
+                                               "\"voltage_warning\":%s}}", f.value)
+            : std::snprintf(json, sizeof json, "{\"schema\":1,\"display\":{\"brightness\":41},\"multimeter\":{\"bar_scale_unit\":false}}");
+        TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(json, size_t(length), decoded), f.value ? f.value : "absent");
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+        TEST_ASSERT_FALSE(decoded.meter.barUnit);
+        TEST_ASSERT_EQUAL_MESSAGE(f.enabled, decoded.meter.voltageWarning.enabled, f.value ? f.value : "absent");
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(f.dc, decoded.meter.voltageWarning.dcVolts, f.value ? f.value : "absent");
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(f.ac, decoded.meter.voltageWarning.acVolts, f.value ? f.value : "absent");
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(f.color, decoded.meter.voltageWarningColor, f.value ? f.value : "absent");
+    }
+}
+
 int main() {
     lv_init();
     display = lv_display_create(320, 240);
@@ -328,6 +491,9 @@ int main() {
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
+    RUN_TEST(test_scope_auto_offset_setting_round_trip);
+    RUN_TEST(test_power_generator_reference_setting_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
+    RUN_TEST(test_voltage_warning_settings_round_trip);
     return UNITY_END();
 }

@@ -172,6 +172,22 @@ uint32_t Network::ipv4() const {
     esp_netif_ip_info_t ip{};
     return iface && esp_netif_is_netif_up(iface) && esp_netif_get_ip_info(iface, &ip) == ESP_OK ? ntohl(ip.ip.addr) : 0;
 }
+SignalLevels Network::signalLevels() const {
+    SignalLevels levels;
+    if (mode_ == Mode::Station) {
+        wifi_ap_record_t ap{};
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK && signalValid(ap.rssi)) levels.wifi = ap.rssi;
+    } else if (mode_ == Mode::AccessPoint) {
+        wifi_sta_list_t stations{};
+        if (esp_wifi_ap_get_sta_list(&stations) != ESP_OK) return levels;
+        levels.apClients = uint8_t(stations.num);
+        for (int i = 0; i < stations.num; ++i) {
+            const int rssi = stations.sta[i].rssi;
+            if (signalValid(rssi) && (!signalValid(levels.wifi) || rssi < levels.wifi)) levels.wifi = int8_t(rssi);
+        }
+    }
+    return levels;
+}
 uint32_t Network::utc() {
     const time_t value = std::time(nullptr);
     return value >= time_t(ValidEpoch) && uint64_t(value) <= UINT32_MAX ? uint32_t(value) : 0;
@@ -277,7 +293,8 @@ void Network::poll(uint32_t now) {
     else closeTcp();
     if (!debug_ && tcp_ && ip) webScpi_.poll(now, ip);
     else webScpi_.stop();
-    setScpiLowLatency(mode_ == Mode::Station && ip && bridge_.active(Bridge::Owner::WebSocket));
+    setScpiLowLatency(mode_ == Mode::Station && ip &&
+                      (bridge_.active(Bridge::Owner::WebSocket) || bridge_.active(Bridge::Owner::Relay)));
 }
 void Network::setScpiLowLatency(bool active) {
     if (active == scpiLowLatency_) return;

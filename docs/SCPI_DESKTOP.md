@@ -58,6 +58,12 @@ waveform block keeps its announced length and queues `-230`.
 For example, `SYST:SET "display.brightness",65` adjusts the backlight and
 `SYST:SET:KEYS? "display.language"` lists languages supported by this build.
 
+**Settings → Device → Power → 1 kHz reference** controls the automatic probe compensation signal
+while the scope is active and the manual generator output is off. The default is enabled, including
+for settings saved before this option was added. The instrument saves the choice during a normal
+shutdown or restart. Set `SYST:SET "generator.reference_output",OFF` to disable it. `OUTP ON` still
+drives the waveform selected in the generator.
+
 Changing `display.language` is available from the measurement screen or
 Settings. It returns `-221` while an instrument panel such as Channel is open.
 Changes to capture settings also return `-221` while a field is being edited
@@ -161,6 +167,12 @@ retries, aborted SCPI sessions, requests missing from the module's reply cache,
 streams saved for retry after a rate change, and confirmations requested at 500 kbaud before replay.
 Counters accumulate since the instrument started.
 
+`SYST:WIRE:RSSI?` returns the latest Wi-Fi and BLE receive levels in dBm, then the number of
+clients associated with the module in Access Point mode. In Station mode the Wi-Fi level is
+from the joined access point. In Access Point mode it is the weakest measured client.
+An unavailable level reads `NAN`. With the Wireless Module link off or unavailable,
+the reply is `NAN,NAN,0`. The client count is `0` outside Access Point mode.
+
 ## Grouped scope queries
 
 `ACQ:STAT?` and `ACQ:SETT?` return the following individual query replies in one line,
@@ -193,6 +205,12 @@ already off is always accepted.
 An unknown `DMM:` command answers `-113`. Use `DMM:AUTO` for the DMM's automatic range and
 `AUToscale` for the scope's Auto Setup. In the scope profile `AUTO` is the short form of
 `AUToscale`. In the DMM profile it selects the DMM's automatic range, as it always has.
+
+By default, scope Auto Setup can move each channel's vertical 0 V reference to centre its waveform.
+`SYST:SET "scope.keys.keep_offset",ON` keeps the vertical 0 V position set for each channel while Auto Setup
+chooses V/div and time/div. This is **Keep 0 V** under **Settings → Display → Scope shortcuts →
+AUTO vertical offset**. Use `OFF` to restore the default **Auto** behaviour.
+With 0 V at or beyond a grid edge, part of a waveform may stay outside the visible plot.
 
 The profile is the one in force when parallel mode turns on. `*IDN?` keeps that identity
 (`DS1052` or `XDM1041`), and the unprefixed commands keep following it. A new session on
@@ -245,6 +263,27 @@ record and must not begin more than 0.5 s after it, so a held record of an earli
 `NAN`. `CNT?` marks a count that is not Clean (Filtered or Unverified) or that ended more than
 0.5 s before the record. `duty_pct` never comes from the count. With the setting Off, the reply
 never contains `CNT`.
+
+## Multimeter voltage warning
+
+| Command | Units and choices |
+| --- | --- |
+| `SYST:DMM:CONT[?] WARNING` | `0` Off, `1` On |
+| `SYST:DMM:CONT[?] WARNDC` | DC threshold in V, 10 to 250 |
+| `SYST:DMM:CONT[?] WARNAC` | AC threshold in V, 10 to 250 |
+| `SYST:DMM:CONT[?] WARNCOLOR` | `0` Default, then the 16 named colors (`SYST:DMM:CONT:OPT? WARNCOLOR`) |
+
+These set the same values as **Measurement → Voltage warning**. The warning is enabled by
+default at 60 V DC and 30 V AC. In V DC or V AC, the yellow triangle appears when the magnitude
+reaches the threshold and clears below 95% of that threshold. OpenOSC HOLD and REL still use
+the live, absolute reading for the warning. An overload or the meter's own HOLD also shows the
+triangle in V and mV, as does the meter's own REL in V. A blank reading in the same function or
+a stale link retains the previous warning. The triangle keeps its colors in every theme. **Reading
+color** also changes the digits and their unit while the warning is active. **Default** uses the
+colors from the current appearance.
+
+The warning depends on the selected measurement function and data reported by the meter. Use a
+suitable measurement procedure to verify the absence of voltage.
 
 ## Multimeter temperature
 

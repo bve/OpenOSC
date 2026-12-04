@@ -1,0 +1,15 @@
+{
+  "host": "127.0.0.1",
+  "port": 8080,
+  "devicePath": "/device",
+  "trustProxy": true,
+  "mcp": false,
+  "allowedOrigins": [],
+  "devices": [
+    { "id": "bench-zt703s", "name": "Bench ZT703S", "tokenEnv": "OPENOSC_TOKEN_BENCH_ZT703S" }
+  ],
+  "users": [
+    { "id": "owner", "tokenEnv": "OPENOSC_TOKEN_OWNER", "devices": { "bench-zt703s": ["read", "control"] } },
+    { "id": "assistant", "tokenEnv": "OPENOSC_TOKEN_ASSISTANT", "devices": { "bench-zt703s": ["read"] } }
+  ]
+}

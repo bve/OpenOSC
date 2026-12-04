@@ -36,6 +36,7 @@ constexpr SettingsEntry display[] = {
 // AUTO and the F2/F4 holds on the Scope waveform screen (ScopeKeys, issue #96).
 constexpr SettingsEntry scopeKeys[] = {
     {TextId::SettingsAutoKey, Action::AutoKey},
+    {TextId::SettingsAutoOffset, Action::AutoOffset},
     {TextId::SettingsF2Hold, Action::ResetHold},
     {TextId::SettingsF4Hold, Action::ShortcutHold},
     {TextId::SettingsKeepScopeZoom, Action::KeepScopeZoom},
@@ -98,6 +99,7 @@ constexpr SettingsEntry power[] = {
     {TextId::SettingsWakeOnMeasurement, Action::MeasurementWake}, // GitHub #169: DMM changes, Scope triggers.
     {TextId::SettingsPowerOffHold, Action::HoldTime},
     {TextId::SettingsGeneratorAtStartup, Action::GeneratorStartup},
+    {TextId::SettingsGeneratorReference, Action::GeneratorReference}, // GitHub #362: the automatic 1 kHz square.
     {TextId::SettingsBatteryGain, Action::BatteryGain},     // The battery display trim (GitHub #107).
     {TextId::SettingsBatteryOffset, Action::BatteryOffset},
     {TextId::Back, Action::Back},

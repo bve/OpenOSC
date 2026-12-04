@@ -195,6 +195,11 @@
         },
         "settings_dmm_remember_function": "DMM: recordar función",
         "settings_auto_key": "Tecla AUTO",
+        "settings_auto_offset": {
+            "full": "Desplazamiento vertical AUTO",
+            "short": "Despl. vertical AUTO"
+        },
+        "auto_offset_keep_zero": "Mantener 0 V",
         "settings_f2_hold": "F2 mantenida",
         "settings_f4_hold": "F4 mantenida",
         "settings_keep_scope_zoom": "Conservar zoom",
@@ -290,6 +295,10 @@
         "settings_generator_at_startup": {
             "full": "Generador al arrancar",
             "short": "Generador inicio"
+        },
+        "settings_generator_reference": {
+            "full": "Referencia de 1 kHz",
+            "short": "Referencia 1 kHz"
         },
         "settings_battery_gain": {
             "full": "Ganancia de batería",
@@ -1445,6 +1454,12 @@
         "hold_notice_stable": "HOLD: espera una lectura estable",
         "hold_notice_auto": "HOLD auto omite valores casi cero en V/A/F",
         "hold_notice_instant": "HOLD: la lectura al pulsar la tecla",
+        "voltage_warning_row": "Aviso de tensión",
+        "voltage_warning_title": "AVISO DE TENSIÓN",
+        "voltage_warning_dc": "Umbral DC",
+        "voltage_warning_ac": "Umbral AC",
+        "voltage_warning_color": "Color de lectura",
+        "voltage_warning_notice": "Señal de peligro desde el umbral",
         "dmm_command_function": "función",
         "dmm_command_key": "tecla",
         "dmm_command_range": "rango",
@@ -1504,6 +1519,7 @@
             "short": "Mejora med."
         },
         "match_reference": "Referencia",
+        "match_reference_frequency": "Frecuencia de referencia",
         "match_passed": "{count} superadas",
         "match_fit_step": "Ajuste {step}/{steps}",
         "match_check_step": "Prueba {step}/{steps}",
@@ -1704,6 +1720,13 @@
         "companion_connect": "Conectar",
         "companion_secured": "Protegida",
         "companion_open": "Abierta",
+        "companion_wifi_signal": "RSSI Wi-Fi",
+        "companion_ap_signal": "RSSI más débil",
+        "companion_ble_signal": "RSSI BLE",
+        "companion_signal_good": "Buena",
+        "companion_signal_fair": "Regular",
+        "companion_signal_weak": "Débil",
+        "companion_signal_value": "{signal} dBm ({quality})",
         "companion_network_signal": "{security} {signal} dBm",
         "companion_characters": "{count} caract.",
         "companion_starting": "Iniciando",
@@ -2410,6 +2433,7 @@
             "short": "Otra vez a GND"
         },
         "gain_ground": "Masa",
+        "gain_reference_voltage": "Tensión de referencia",
         "gain_reference_applied": {
             "full": "Referencia aplicada",
             "short": "Ref. aplicada"

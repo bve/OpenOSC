@@ -2,6 +2,7 @@
 #include "network.hpp"
 #include "network_identity.hpp"
 #include "portal.hpp"
+#include "signal_snapshot.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -85,6 +86,7 @@ void startUart() {
 
 class Controller {
 public:
+    Controller() { trustedScpiHosts_.load(); }
     [[noreturn]] void standalone() {
         if (!network_.initialize()) sleep();
         const bool wifi = network_.mode(Mode::AccessPoint, milliseconds());
@@ -99,6 +101,7 @@ public:
         sleep();
     }
     [[noreturn]] void run(Mode resume, bool developmentBoot) {
+        remote_.initialize();
         const auto boot = milliseconds();
         uint32_t reconnectAt = boot;
         uint32_t lastInputAt = boot;
@@ -130,7 +133,8 @@ public:
                 }
                 if (network_.developmentEnabled()) sleepTimer.stayAwake(now);
                 else sleepTimer.poll(now, network_.idle(), network_.apHasClients() || bluetooth_.connected() ||
-                                     portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session());
+                                     portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() ||
+                                     (linked && network_.mode() == Mode::Station && remote_.enabled()));
                 if (!sleepTimer.pending() && reply_.data[0] == uint8_t(Result::Sleeping)) haveReply_ = false;
             }
             // The agreed speed with no valid frame for a while: back to Baud, where the instrument
@@ -229,9 +233,14 @@ public:
                 sleepTimer.activity(now);
             }
             network_.poll(now);
-            portal_.poll(network_.ipv4() != 0, swdReady());
+            const auto ip = network_.ipv4();
+            remote_.poll(linked && remote_.enabled() && network_.mode() == Mode::Station &&
+                         ip && !portal_.updating() && Network::utc());
+            sampleSignal(now);
+            portal_.poll(ip != 0, swdReady());
             bluetooth_.poll(now);
         }
+        remote_.poll(false);
         uart_wait_tx_done(Uart, pdMS_TO_TICKS(60) + 1);
         portal_.stop(); bluetooth_.shutdown(); network_.shutdown();
         uart_driver_delete(Uart);
@@ -261,6 +270,7 @@ private:
             SwdService service(bridge_, milliseconds());
             if (checkReadoutProtection && !service.readoutUnprotected()) return false;
             const uint32_t timeout = (network_.idle() ? network_.idle() : 5u) * 60000u;
+            remote_.poll(false);
             portal_.stop();
             bluetooth_.disconnect();
             network_.useDebugPort(true);
@@ -280,12 +290,27 @@ private:
         return true;
     }
 
+    // About once a second, and at once when a link the reading belongs to comes or goes.
+    SignalSnapshot::Reading sampleSignal(uint32_t now) {
+        const auto mode = network_.mode();
+        const bool ble = bluetooth_.enabled();
+        const auto context = SignalSnapshot::context(mode, network_.ipv4(), network_.apHasClients(), ble, bluetooth_.connected());
+        const bool sampleWifi = signal_.takeSample(now, context);
+        auto reading = signal_.load();
+        const auto rssi = bluetooth_.rssi();
+        if (sampleWifi) reading = {network_.signalLevels(), mode, ble};
+        else if (rssi == reading.levels.ble) return reading;
+        reading.levels.ble = rssi;
+        signal_.store(reading);
+        return reading;
+    }
     void status(uint8_t requestFlags) {
         reply_.data[1] = uint8_t(network_.mode());
         reply_.data[2] = network_.flags() | Flag::WifiSettings | (files_.active() ? Flag::FileRequest : 0) |
                          (bluetooth_.enabled() ? Flag::Ble : 0);
         reply_.data[3] = network_.idle();
         reply_.data[4] = network_.count();
+        if ((requestFlags & IncludeScpiSession) && bridge_.session()) reply_.data[4] |= ScpiSession;
         if ((requestFlags & IncludeDevelopment) && network_.developmentAllowed()) {
             reply_.data[4] |= DevelopmentAvailable;
             if (network_.developmentEnabled()) reply_.data[4] |= DevelopmentEnabled;
@@ -306,6 +331,7 @@ private:
                 offset += size;
             }
         }
+        if (requestFlags & IncludeSignalLevels) writeStatusSignals(reply_, offset, sampleSignal(milliseconds()).levels);
         const auto size = std::strlen(network);
         std::memcpy(reply_.data + offset, network, size);
         reply_.size = offset + size;
@@ -443,9 +469,12 @@ private:
         if (!ok) reply_.data[0] = uint8_t(Result::Failed);
     }
     Bridge bridge_;
-    Network network_{bridge_};
+    ScpiTrustedHosts trustedScpiHosts_;
+    Network network_{bridge_, trustedScpiHosts_};
+    RemoteScpi remote_{bridge_};
     FileMailbox files_;
-    Portal portal_{network_, files_};
+    SignalSnapshot signal_;
+    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_};
     Bluetooth bluetooth_{bridge_};
     Receiver wire_;
     LongFrame long_{};

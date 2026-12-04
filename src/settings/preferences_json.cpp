@@ -221,6 +221,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!generator["last_output"].is<bool>()) return false;
         candidate.generatorLastOutput=generator["last_output"].as<bool>();
     }
+    if (generator.containsKey("reference_output")) {
+        if (!generator["reference_output"].is<bool>()) return false;
+        candidate.generatorReference = generator["reference_output"].as<bool>();
+    }
     if (generator.containsKey("shape")) {
         if (!generator["shape"].is<const char *>())
             return false;
@@ -284,6 +288,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["generator"]["square_drive"] = generatorDrives[values.generatorSquareDrive];
     document["generator"]["startup_output"] = generatorStartups[values.generatorStartup];
     document["generator"]["last_output"] = bool(values.generatorLastOutput);
+    if (!values.generatorReference) document["generator"]["reference_output"] = false;
     arrangement(document["generator"].as<JsonObject>(), "arrangement", values.generatorArrangement);
     document["generator"]["minimum_code"] = values.generatorMinimumCode;
     document["generator"]["maximum_code"] = values.generatorMaximumCode;

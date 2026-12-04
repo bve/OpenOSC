@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenOSC Remote</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><h1>OpenOSC Remote</h1><button id="sign-out" type="button" hidden>Sign out</button></header>
+<main>
+<form id="sign-in" class="card">
+  <h2>Sign in</h2>
+  <label>User token <input id="token" type="password" autocomplete="current-password" required></label>
+  <label class="inline"><input id="remember" type="checkbox"> Remember on this device</label>
+  <button>Sign in</button>
+</form>
+
+<section id="app" hidden>
+  <div class="card row">
+    <label>Instrument <select id="device"></select></label>
+    <button id="refresh" type="button">Refresh</button>
+    <p id="presence" class="hint"></p>
+  </div>
+
+  <div class="card">
+    <h2>Instrument</h2>
+    <div class="buttons">
+      <button data-op="identify">Identify</button>
+      <button data-op="scope_status">Scope status</button>
+      <button data-op="dmm_reading">DMM reading</button>
+    </div>
+    <dl id="summary"></dl>
+  </div>
+
+  <div class="card">
+    <h2>Measurements</h2>
+    <div class="row">
+      <label>Channel <select id="meas-channel"><option>1</option><option>2</option></select></label>
+      <label>Basis <select id="meas-basis"><option value="screen">Screen</option><option value="record">Record</option></select></label>
+      <button data-op="measurements">Measure</button>
+    </div>
+    <dl id="measurements"></dl>
+  </div>
+
+  <div class="card">
+    <h2>Waveform</h2>
+    <div class="buttons"><button data-op="waveform">Preview</button><button data-op="screenshot">Screenshot</button></div>
+    <canvas id="plot" width="640" height="320" hidden></canvas>
+    <img id="screen" alt="Instrument screen" hidden>
+  </div>
+
+  <div class="card control" hidden>
+    <h2>Control</h2>
+    <div class="buttons">
+      <button data-op="acquisition" data-action="run">Run</button>
+      <button data-op="acquisition" data-action="stop">Stop</button>
+      <button data-op="acquisition" data-action="single">Single</button>
+      <button data-op="acquisition" data-action="force_trigger">Force trigger</button>
+      <button data-op="acquisition" data-action="autoscale">Auto Setup</button>
+    </div>
+    <form id="timebase" class="row">
+      <label>Time/div (s) <input name="seconds" inputmode="decimal" required placeholder="0.001"></label>
+      <button>Set</button>
+    </form>
+    <form id="channel" class="row">
+      <label>Channel <select name="channel"><option>1</option><option>2</option></select></label>
+      <label>V/div <input name="scale" inputmode="decimal" placeholder="1"></label>
+      <label>Coupling <select name="coupling"><option value="">—</option><option>DC</option><option>AC</option></select></label>
+      <button>Set</button>
+    </form>
+    <div class="buttons">
+      <button data-op="set_mode" data-mode="scope">Scope mode</button>
+      <button data-op="set_mode" data-mode="dmm">DMM mode</button>
+    </div>
+  </div>
+
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+</main>
+</body>
+</html>

@@ -11,6 +11,7 @@
 #include "openosc/data/performance.hpp"
 #include "openosc/platform/idle_policy.hpp"
 #include "openosc/board/capabilities.hpp"
+#include "openosc/companion/signal_levels.hpp"
 
 namespace openosc::scope { struct BodePoint; }
 namespace openosc::scpi {
@@ -149,6 +150,7 @@ public:
     virtual bool remote(bool enabled) = 0;
     virtual bool performance(PerformanceSnapshot &) const { return false; }
     virtual bool wirelessStatus(char *, size_t) const { return false; }
+    virtual companion::SignalLevels wirelessSignals() const { return {}; }
     // Interleave CH1 (ZT703S, ACQ:INTerleave): whether the board has the choice, the choice (saved like
     // the menu's), whether the request in force interleaves now and what keeps it from it
     // (InterleaveConditions bits). Without a backend for it: unsupported, off accepted.

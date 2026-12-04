@@ -1,6 +1,9 @@
 name: Update download counters
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/download-badges.yml']
   release:
     types: [published]
   schedule:
@@ -29,12 +32,24 @@ jobs:
         shell: bash
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -e -s '
+            def download_bucket:
+              ascii_downcase | sub("-v[0-9]+[.][0-9]+[.][0-9]+(?=[.][^.]+$)"; "") |
+              {
+                "openosc-firmware-zt703s.osc": "ZT703S",
+                "openosc-firmware-zt706s.osc": "ZT706S",
+                "openosc-localized-firmware.zip": "localized",
+                "openosc-esp32-c3.zip": "ESP32C3",
+                "esp32c3-addon.bin": "ESP32C3",
+                "esp32c3-addon-app.bin": "ESP32C3",
+                "esp32c3-addon-recovery.bin": "ESP32C3"
+              }[.];
+
             reduce (.[][] | select(.draft == false) | .assets[]) as $asset (
-              # Recorded downloads from replaced pre-releases and superseded v0.22.5 assets.
-              {total: 29, ZT703S: 9, ZT706S: 4};
+              # Historical downloads include 17 from the replaced v0.23.3 ESP32-C3 ZIP.
+              {total: 46, ZT703S: 9, ZT706S: 4, localized: 0, ESP32C3: 17};
               .total += $asset.download_count |
-              (($asset.name | capture("^OpenOSC-Firmware-(?<model>ZT703S|ZT706S)(?:-v[0-9]+[.][0-9]+[.][0-9]+)?[.]OSC$"; "i").model | ascii_upcase) // null) as $model |
-              if $model then .[$model] += $asset.download_count else . end
+              ($asset.name | download_bucket) as $bucket |
+              if $bucket then .[$bucket] += $asset.download_count else . end
             )
           ' > downloads.json
           if git diff --quiet -- downloads.json; then

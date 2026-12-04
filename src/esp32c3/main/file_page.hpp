@@ -11,7 +11,7 @@ inline constexpr char FilesPage[] = R"html(
 .file-actions button{min-height:40px;padding:.3rem .6rem}
 .tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;padding:.6rem .9rem}
 .tools button{min-height:42px}
-@media(min-width:42rem){.tools{display:flex}.tools .quiet:last-of-type{margin-left:auto}}
+@container(min-width:39.5rem){.tools{display:flex}.tools .quiet:last-of-type{margin-left:auto}}
 #file-path{gap:0;padding:.55rem .9rem;border-bottom:1px solid var(--line);font-size:.9rem}
 #file-path button{min-height:36px;padding:.2rem .35rem;border:0;background:none;color:var(--muted);font-weight:550;
 text-align:left;overflow-wrap:anywhere;max-width:100%}
@@ -51,12 +51,12 @@ text-align:left;overflow-wrap:anywhere;max-width:100%}
 .entry-name{display:flex;min-height:0;max-width:100%;padding:8px 0 7px;margin:-8px 0 -7px;border:0;background:none;justify-content:flex-start;font-weight:600;color:var(--accent);text-align:left;white-space:normal;overflow-wrap:anywhere}
 .entry-name:hover{background:none;text-decoration:underline}
 #files[aria-busy] #file-list{opacity:.55}
-@media(min-width:42rem){
+@container(min-width:39.5rem){
   .explorer{grid-template-columns:minmax(10rem,26%) minmax(0,1fr);min-height:20rem}
   .folder-pane{border-right:1px solid var(--line);border-bottom:0;border-radius:0 0 0 8px}
   #file-tree{max-height:60vh}
 }
-@media(min-width:52rem){
+@container(min-width:49.5rem){
   .file-columns,#file-list li{grid-template-columns:minmax(0,1fr) 4.5rem 16.5rem}
   .file-columns span:last-child{display:block;text-align:right}
   .file-columns span:nth-child(2){text-align:right}

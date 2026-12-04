@@ -61,6 +61,7 @@ void keys(JsonObjectConst object, ScopeKeys &output) {
     if (ScopeKeys::available(shortcut)) output.shortcut = shortcut;
     boolean(object, "keep_zoom", output.keepZoom);
     boolean(object, "invert_scale", output.invertScale);
+    boolean(object, "keep_offset", output.keepOffset);
 }
 static_assert(sizeof displays / sizeof *displays == MeterPreferences::Displays && sizeof faces / sizeof *faces == MeterPreferences::Faces &&
               sizeof palettes / sizeof *palettes == MeterPreferences::Palettes && sizeof presets / sizeof *presets == MeterPreferences::Presets);
@@ -150,6 +151,37 @@ void sessionLog(JsonArrayConst array, dmm::LogSettings &output) {
 void sessionLog(JsonObject meter, const dmm::LogSettings &values) {
     auto array = meter.createNestedArray("log");
     array.add(unsigned(values.mode())); array.add(values.intervalS()); array.add(values.durationS()); array.add(values.thresholdPermille());
+}
+// meter.voltage_warning (GitHub #327) as [enabled, dc_v, ac_v, "<colour key>" | "default"], absent at the
+// defaults: the shortest form, as meter.log. "default" is the reading's own colour (ColorValue::Inherit).
+// Each element stands alone: a wrong type, a threshold outside VoltageWarning's limits, a custom RGB or
+// an unknown name keeps its default.
+constexpr const char *ownColor = "default";
+void voltageWarning(JsonArrayConst array, MeterPreferences &output) {
+    dmm::VoltageWarning value;
+    uint8_t color = MeterPreferences::DefaultWarningColor;
+    if (array[0].is<bool>()) value.enabled = array[0].as<bool>();
+    auto take = [&](unsigned index, uint8_t dmm::VoltageWarning::*field) {
+        if (!array[index].is<uint8_t>()) return;
+        auto next = value;
+        next.*field = array[index].as<uint8_t>();
+        if (next.valid()) value = next;
+    };
+    take(1, &dmm::VoltageWarning::dcVolts);
+    take(2, &dmm::VoltageWarning::acVolts);
+    if (const char *name = array[3].as<const char *>()) {
+        const uint8_t named = ColorCatalog::byKey(name);
+        if (!std::strcmp(name, ownColor)) color = ColorValue::Inherit;
+        else if (named < ColorCatalog::Swatches) color = named;
+    }
+    output.voltageWarning = value;
+    output.voltageWarningColor = color;
+}
+void voltageWarning(JsonObject meter, const MeterPreferences &values) {
+    if (values.voltageWarning == dmm::VoltageWarning{} && values.voltageWarningColor == MeterPreferences::DefaultWarningColor) return;
+    auto array = meter.createNestedArray("voltage_warning");
+    array.add(values.voltageWarning.enabled); array.add(values.voltageWarning.dcVolts); array.add(values.voltageWarning.acVolts);
+    array.add(values.voltageWarningColor < ColorCatalog::Swatches ? ColorCatalog::swatch(values.voltageWarningColor).key : ownColor);
 }
 // scope.decoder: every field optional; an invalid one (type, name, range) keeps the decoder's
 // defaults whole, never rejects the file (the decoder is not worth losing the Scope's settings).
@@ -377,6 +409,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     }
     if (meter["hold"].is<JsonObjectConst>()) hold(meter["hold"].as<JsonObjectConst>(), output.meter.hold);
     if (meter["log"].is<JsonArrayConst>()) sessionLog(meter["log"].as<JsonArrayConst>(), output.meter.log);
+    if (meter["voltage_warning"].is<JsonArrayConst>()) voltageWarning(meter["voltage_warning"].as<JsonArrayConst>(), output.meter);
     if (const auto temperature = meter["temperature"].as<JsonObjectConst>(); !temperature.isNull()) {
         dmm::TemperatureSettings settings;
         uint32_t fahrenheit = 0, mcuSensor = 0;
@@ -520,6 +553,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     keys["f4_hold"] = shortcuts[unsigned(s.keys.destination())];
     if (s.keys.keepZoom) keys["keep_zoom"] = true;
     if (s.keys.invertScale) keys["invert_scale"] = true;
+    if (s.keys.keepOffset) keys["keep_offset"] = true;
     encodeBode(scope, values.bode);
     meter["display"] = displays[values.meter.display]; meter["statistics"] = bool(values.meter.statistics); meter["bar_graph"] = bool(values.meter.bar);
     meter["large_reading"] = values.meter.largeReading;
@@ -535,6 +569,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     appearance(meter, values.meter.appearance);
     hold(meter, values.meter.hold);
     sessionLog(meter, values.meter.log);
+    voltageWarning(meter, values.meter);
     const auto &temperature = values.meter.temperature;
     if (!(temperature == dmm::TemperatureSettings{})) {
         auto object = meter.createNestedObject("temperature");

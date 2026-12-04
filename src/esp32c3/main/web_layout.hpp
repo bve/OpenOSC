@@ -25,14 +25,27 @@ h1,h2,h3,p{margin:0}
 .brand h1::before{content:"/";margin-right:.45rem;color:var(--edge)}
 .github{display:inline-flex;align-items:center;min-height:40px;padding:0 .7rem;border:1px solid var(--line);
 border-radius:6px;color:var(--muted);font-size:.875rem;text-decoration:none;white-space:nowrap}
-@media(max-width:23rem){.top{gap:.5rem}.brand{gap:0 .3rem}.brand h1::before{margin-right:.3rem}.brand a,.brand h1{font-size:.95rem}.github{padding:0 .5rem}nav a{font-size:.85rem}}
+@media(max-width:23rem){.top{gap:.5rem}.brand{gap:0 .3rem}.brand h1::before{margin-right:.3rem}.brand a,.brand h1{font-size:.95rem}.github{padding:0 .5rem}}
 .github:hover{color:var(--ink);border-color:var(--edge)}
-nav{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin:.6rem -.75rem 0;
-padding:.4rem .75rem;background:var(--bg);border-bottom:1px solid var(--line)}
-nav a{display:flex;align-items:center;justify-content:center;min-height:42px;border-radius:6px;color:var(--muted);
-text-decoration:none;font-weight:600;font-size:.9rem;line-height:1.2;text-align:center}
-nav a:hover{color:var(--ink);background:var(--panel)}
-nav a[aria-current]{color:var(--accent);background:var(--panel);box-shadow:inset 0 -2px var(--accent)}
+.settings-menu{position:relative;margin-top:.9rem;z-index:1}
+.settings-nav{display:grid;gap:.2rem;padding:.35rem;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.settings-nav a{display:flex;align-items:center;min-height:44px;padding:.45rem .75rem;border-radius:5px;
+color:var(--muted);text-decoration:none;font-weight:600;font-size:.9rem;line-height:1.2}
+.settings-nav a:hover{color:var(--ink);background:var(--panel)}
+.settings-nav a[aria-current]{color:var(--accent);background:var(--panel);box-shadow:inset 2px 0 var(--accent)}
+@media(width < 48rem){
+  .settings-menu:has(.menu-toggle:not([hidden])){position:sticky;top:0;margin-top:.55rem;padding:.35rem 0;background:var(--bg)}
+  .menu-toggle:not([hidden]) + .settings-nav{display:none;position:absolute;top:100%;left:0;
+  width:min(14rem,100%);box-shadow:0 .6rem 1.5rem #0008}
+  .menu-toggle[aria-expanded="true"] + .settings-nav{display:grid}
+}
+@media(min-width:48rem){
+  .frame:has(.settings-layout){max-width:68rem}
+  .settings-layout{display:grid;grid-template-columns:12rem minmax(0,1fr);gap:1.25rem;align-items:start}
+  .settings-menu{position:sticky;top:.9rem}
+  .settings-menu .menu-toggle{display:none}
+}
+main{min-width:0;container-type:inline-size}
 main section{padding-top:.9rem}
 h2{font-size:.8rem;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 .45rem .1rem}
 h3{font-size:.95rem;font-weight:650}
@@ -41,11 +54,16 @@ h3{font-size:.95rem;font-weight:650}
 .row{display:grid;gap:.6rem 1rem;padding:.8rem .9rem;border-top:1px solid var(--line);min-width:0}
 .row:first-child{border-top:0}
 .fields{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));min-width:0}
-@media(min-width:42rem){.frame{padding:0 1.25rem 2.5rem}nav{margin:.75rem 0 0;padding:.25rem;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
-.row{grid-template-columns:12rem minmax(0,1fr) 11rem;align-items:end}.row>:first-child{align-self:center}.row>button{grid-column:3}}
+@media(min-width:42rem){.frame{padding:0 1.25rem 2.5rem}}
+@container(min-width:39.5rem){
+  .row{grid-template-columns:12rem minmax(0,1fr) 11rem;align-items:end}
+  .row>:first-child{align-self:center}.row>button{grid-column:3}
+  .row>.fields:first-child{grid-column:1 / 3;align-self:end}
+}
 label{display:grid;align-content:end;gap:.25rem;color:var(--muted);font-size:.85rem;font-weight:550;min-width:0}
-input,select,button,.button{font:inherit;min-height:42px;border-radius:6px}
-input,select{width:100%;min-width:0;font-size:1rem;border:1px solid var(--edge);background:var(--field);color:var(--ink);padding:.45rem .6rem}
+input,select,textarea,button,.button{font:inherit;min-height:42px;border-radius:6px}
+input,select,textarea{width:100%;min-width:0;font-size:1rem;border:1px solid var(--edge);background:var(--field);color:var(--ink);padding:.45rem .6rem}
+textarea{resize:vertical}
 input[type=file]{font-size:.9rem;padding:.35rem .4rem}
 input::file-selector-button{margin-right:.5rem;color:var(--ink);background:#24313d;border:0;border-radius:4px;padding:.3rem .55rem;font:inherit}
 button,.button{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;border:1px solid transparent;padding:.4rem .9rem;
@@ -60,8 +78,12 @@ button:disabled{opacity:.5;cursor:wait}
 progress{width:100%;height:.5rem;accent-color:var(--accent)}
 #upload-status:not(:empty){margin-top:.4rem;color:var(--muted);font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .mode{display:grid;gap:.6rem;padding:.8rem .9rem;margin-top:.9rem;border-left:3px solid var(--accent)}
-@media(min-width:42rem){.mode{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
+@container(min-width:39.5rem){.mode{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
 .note{display:grid;gap:.7rem;justify-items:start;padding:.9rem;margin-top:.9rem}
+.signal-levels{margin:0}
+.signal-levels dt{color:var(--muted);font-size:.85rem;font-weight:550}
+.signal-levels dd{margin:0;min-height:42px;display:flex;align-items:center;font-variant-numeric:tabular-nums}
+[data-quality=good]{color:#7ee3a0}[data-quality=fair]{color:#f2c66d}[data-quality=weak]{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -74,9 +96,17 @@ progress{width:100%;height:.5rem;accent-color:var(--accent)}
 inline constexpr char NavigationScript[] = R"html(
 <script>
 (() => {
-  const links = [...document.querySelectorAll('nav a[href^="#"]')];
+  const menu = document.querySelector('.settings-menu');
+  const toggle = menu.querySelector('.menu-toggle');
+  const links = [...menu.querySelectorAll('a[href^="#"]')];
   const sections = links.map(link => document.getElementById(link.hash.slice(1)));
   if (!links.length || sections.some(section => !section)) return;
+  const menuOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+  const setMenu = open => toggle.setAttribute('aria-expanded', String(open));
+  function closeMenu() {
+    if (menuOpen() && toggle.getClientRects().length) toggle.focus({preventScroll:true});
+    setMenu(false);
+  }
   function selectSection() {
     const active = Math.max(0, links.findIndex(link => link.hash === location.hash));
     links.forEach((link, index) => {
@@ -91,9 +121,18 @@ inline constexpr char NavigationScript[] = R"html(
     event.preventDefault();
     if (location.hash !== link.hash) history.pushState(null, '', link.hash);
     selectSection();
+    closeMenu();
     window.scrollTo(0, 0);
   }));
+  toggle.addEventListener('click', () => setMenu(!menuOpen()));
+  menu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menuOpen()) closeMenu();
+  });
+  document.addEventListener('click', event => {
+    if (menuOpen() && !menu.contains(event.target)) setMenu(false);
+  });
   window.addEventListener('hashchange', selectSection);
+  toggle.hidden = false;
   selectSection();
 })();
 </script>

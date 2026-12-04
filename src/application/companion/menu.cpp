@@ -22,10 +22,21 @@ using ui::PropertyKind;
 
 constexpr Mode WifiModes[] = {Mode::Off, Mode::AccessPoint, Mode::Station};
 
+void signalValue(int8_t dbm, char *out, size_t size) {
+    const auto quality = companion::signalQuality(dbm);
+    if (quality == companion::SignalQuality::Unavailable) {
+        i18n::copy(out, size, TextId::NotAvailable);
+        return;
+    }
+    using T = TextId;
+    static constexpr T names[] = {T::Count, T::CompanionSignalGood, T::CompanionSignalFair, T::CompanionSignalWeak};
+    i18n::format<T::CompanionSignalValue>(out, size, i18n::Integer(dbm), tr(names[unsigned(quality)]));
+}
+
 class CompanionRows final : public ui::PropertyList {
 public:
     enum class Page { Main, Scan, Password };
-    enum Row { Power, WirelessSwd, Wifi, TxPower, Networks, Tcp, Ble, Idle, Sync, Utc,
+    enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
     enum PasswordRow { Character, AddCharacter, DeleteCharacter, Connect, PasswordCount };
 
@@ -66,10 +77,15 @@ public:
     TextId nameId(unsigned row) const override {
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
-            T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth, T::CompanionSleepIdle, T::CompanionSyncTime,
+            T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
+            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
-        if (page == Page::Main) return row < count() ? names[mainRow(row)] : T::Count;
+        if (page == Page::Main) {
+            if (row >= count()) return T::Count;
+            const auto item = mainRow(row);
+            return item == WifiSignal && link().status().mode == Mode::AccessPoint ? T::CompanionApSignal : names[item];
+        }
         if (page == Page::Scan) return row ? T::Count : T::MsgScanAgain; // A network's own name: name().
         return row < PasswordCount ? actions[row] : T::Count;
     }
@@ -102,6 +118,9 @@ public:
             if (utc) std::snprintf(out, size, "%02lu:%02lu:%02lu", (unsigned long)(utc / 3600 % 24),
                                   (unsigned long)(utc / 60 % 60), (unsigned long)(utc % 60));
             else i18n::copy(out, size, TextId::CompanionUnsynced);
+        } else if (item == WifiSignal || item == BleSignal) {
+            const auto signals = link().signals();
+            signalValue(item == WifiSignal ? signals.wifi : signals.ble, out, size);
         } else if (link().state() == Link::State::On || link().state() == Link::State::Debug) {
             switch (item) {
             case Network: std::snprintf(out, size, "%s", status.ssid); break;
@@ -284,7 +303,9 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     const auto previous = link.time(menu.now);
     link.poll(now, link.engaged() && data_.companionWindow(link.state() == companion::Link::State::Stopping,
                                                          link.captureWaitStarved(now)), *usb_, engine);
-    const bool nextSecond = link.time(now) != previous;
+    const auto utc = link.time(now);
+    const bool nextSecond = utc ? utc != previous :
+        link.state() == companion::Link::State::On && now / 1000 != menu.now / 1000;
     menu.now = now;
     if (panel_ != Panel::Companion && menu.length) menu.clearPassword();
     if (panel_ == Panel::Companion && (menu.rendered != link.revision() ||

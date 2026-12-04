@@ -3,7 +3,10 @@
 
 import argparse
 import csv
+import gzip
 from hashlib import sha256
+from http.client import HTTPException
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -12,6 +15,8 @@ from shutil import copyfile
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import zlib
 
@@ -27,10 +32,47 @@ OUTPUT = ROOT / "build/esp32c3"
 RECOVERY = "esp32c3-recovery"
 APP = "esp32c3-supermini"
 PANEL_APP = "esp32c3-supermini-panel"
+PANEL_ASSET = "openosc-panel.html.gz"
+PANEL_RELEASES = "https://github.com/Fyfar/openosc-panel/releases"
+PANEL_SIZE_LIMIT = 218_000  # The upstream CI limit for the companion bundle.
 STM32_BUILDS = (
     ("zt703s", "recovery", "firmware"),
     ("zt706s", "zt706s_recovery", "zt706s_firmware"),
 )
+
+
+def download_panel(output, tag=None):
+    release = "latest/download" if tag is None else f"download/{tag}"
+    url = f"{PANEL_RELEASES}/{release}/{PANEL_ASSET}"
+    try:
+        with urlopen(url, timeout=30) as response:
+            data = response.read(PANEL_SIZE_LIMIT + 1)
+    except HTTPError as error:
+        error.close()
+        if error.code == 404:
+            raise ValueError(f"No {PANEL_ASSET} found at {url}. Panel releases include it starting with v0.31.0.") from error
+        raise
+    if len(data) > PANEL_SIZE_LIMIT:
+        raise ValueError(f"OpenOSC Panel bundle exceeds {PANEL_SIZE_LIMIT:,} bytes")
+    try:
+        with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
+            start = stream.read(512).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+            if not start.startswith((b"<!doctype html", b"<html")):
+                raise ValueError("OpenOSC Panel bundle does not contain HTML")
+            while stream.read(64 * 1024):
+                pass  # Read through the gzip trailer to check its checksum.
+    except (OSError, EOFError, zlib.error) as error:
+        raise ValueError(f"Invalid OpenOSC Panel gzip bundle: {error}") from error
+
+    output.mkdir(parents=True, exist_ok=True)
+    asset = output / PANEL_ASSET
+    if not asset.is_file() or asset.read_bytes() != data:
+        with TemporaryDirectory(prefix=".panel-", dir=output) as directory:
+            staged = Path(directory) / PANEL_ASSET
+            staged.write_bytes(data)
+            staged.replace(asset)
+    print(f"OpenOSC Panel from {url} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
+    return data
 
 
 def partitions():
@@ -59,7 +101,7 @@ def esp_image(path, version):
     return image
 
 
-def package(build, output, version, app_environment=APP):
+def package(build, output, version, app_environment=APP, *, panel=None):
     layout = partitions()
     app = esp_image(build / app_environment / "firmware.bin", version)
     recovery = esp_image(build / RECOVERY / "firmware.bin", version)
@@ -79,6 +121,8 @@ def package(build, output, version, app_environment=APP):
             raise RuntimeError(f"ESP32-C3 image does not fit the region at 0x{offset:x}")
         merged.extend(b"\xff" * (offset - len(merged)))
         merged.extend(data)
+    if panel is not None and (panel not in app or panel not in merged):
+        raise ValueError("The downloaded OpenOSC Panel bundle is missing from an ESP32-C3 image")
     output.mkdir(parents=True, exist_ok=True)
     ota = output / "OpenOSC-Companion-ESP32-C3.bin"
     web_recovery = output / "OpenOSC-Companion-ESP32-C3-Recovery.bin"
@@ -167,20 +211,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esp32-only", action="store_true", help="Build and package only the ESP32-C3 companion")
     parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the ESP32-C3 companion")
+    parser.add_argument("--panel-tag", help="Fetch a specific OpenOSC Panel release tag instead of latest")
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
     options = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         parser.error("VERSION must have the form MAJOR.MINOR.PATCH")
+    if options.panel_tag is not None:
+        if not options.panel:
+            parser.error("--panel-tag requires --panel")
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", options.panel_tag):
+            parser.error("--panel-tag must be a release tag such as v0.31.0")
     esp_only = options.esp32_only
     app_environment = PANEL_APP if options.panel else APP
     output = OUTPUT / "panel" if options.panel else OUTPUT
+    panel = None
     if options.panel:
-        panel = ROOT / "private/openosc-panel"
-        if not (panel / "package.json").is_file():
-            parser.error("place an OpenOSC Panel checkout with build:bundle in private/openosc-panel first")
-        subprocess.run(["npm", "ci"], cwd=panel, check=True)
-        subprocess.run(["npm", "run", "build:bundle"], cwd=panel, check=True)
+        try:
+            panel = download_panel(output, options.panel_tag)
+        except (OSError, HTTPException, ValueError) as error:
+            parser.error(f"Cannot prepare the OpenOSC Panel release bundle. {error}")
     for environment in (app_environment, RECOVERY):
         build = ESP_BUILD / environment
         description = build / "project_description.json"
@@ -188,7 +238,7 @@ def main():
         if description.is_file() and json.loads(description.read_text(encoding="utf-8")).get("project_version") != version:
             (build / "CMakeCache.txt").unlink(missing_ok=True)
     subprocess.run(["pio", "run", "-d", str(ESP), "-e", app_environment, "-e", RECOVERY], cwd=ROOT, check=True)
-    esp_images = package(ESP_BUILD, output, version, app_environment)
+    esp_images = package(ESP_BUILD, output, version, app_environment, panel=panel)
     if not esp_only:
         release = options.release_dir or ROOT / "build/releases" / f"v{version}"
         stage_release(version, esp_images, release.resolve())

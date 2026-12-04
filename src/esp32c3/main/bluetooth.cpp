@@ -1,6 +1,7 @@
 #include "bluetooth.hpp"
 #include <algorithm>
 #include <cstring>
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "host/ble_hs.h"
 #include "host/ble_sm.h"
@@ -17,6 +18,7 @@ const ble_uuid128_t service = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa
 const ble_uuid128_t rx = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x02,0x00,0x40,0x6e);
 const ble_uuid128_t tx = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x03,0x00,0x40,0x6e);
 uint32_t nowMs() { return esp_timer_get_time() / 1000; }
+const char *const Tag = "bluetooth";
 }
 
 bool Bluetooth::enable(bool on, const char *name, uint32_t pin) {
@@ -61,6 +63,7 @@ bool Bluetooth::enable(bool on, const char *name, uint32_t pin) {
         ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
         ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
         ble_store_config_init();
+        rssiTimerReady_ = ble_npl_callout_init(&rssiTimer_, nimble_port_get_dflt_eventq(), sampleRssi, this) == 0;
         initialized_ = true;
         enabled_ = true;
         nimble_port_freertos_init(host);
@@ -75,10 +78,24 @@ void Bluetooth::disconnect() {
     if (handle != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM);
     bridge_.close(Bridge::Owner::Ble);
 }
+void Bluetooth::sampleRssi(ble_npl_event *event) {
+    auto &self = *static_cast<Bluetooth *>(ble_npl_event_get_arg(event));
+    const auto handle = self.handle_.load();
+    if (!self.enabled() || handle == BLE_HS_CONN_HANDLE_NONE) return;
+    // Read RSSI on the NimBLE host task so a controller timeout cannot stall the GPIO link.
+    int8_t value = SignalUnavailable;
+    if (ble_gap_conn_rssi(handle, &value) || !signalValid(value)) value = SignalUnavailable;
+    self.rssi_ = value;
+    if (self.enabled()) ble_npl_callout_reset(&self.rssiTimer_, ble_npl_time_ms_to_ticks32(1000));
+}
 void Bluetooth::shutdown() {
     if (!initialized_) return;
     enable(false, nullptr, 0);
-    if (!nimble_port_stop()) nimble_port_deinit();
+    if (rssiTimerReady_) ble_npl_callout_stop(&rssiTimer_);
+    if (!nimble_port_stop()) {
+        if (rssiTimerReady_) ble_npl_callout_deinit(&rssiTimer_);
+        nimble_port_deinit();
+    }
     current_ = nullptr;
     initialized_ = false;
 }
@@ -128,13 +145,17 @@ int Bluetooth::event(ble_gap_event *e, void *context) {
     switch (e->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (!e->connect.status) {
+            self.rssi_ = SignalUnavailable;
             self.handle_ = e->connect.conn_handle;
             self.subscribed_ = false;
+            if (self.rssiTimerReady_) ble_npl_callout_reset(&self.rssiTimer_, 1);
             ble_gap_security_initiate(e->connect.conn_handle);
         } else self.advertise();
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         self.handle_ = BLE_HS_CONN_HANDLE_NONE;
+        self.rssi_ = SignalUnavailable;
+        if (self.rssiTimerReady_) ble_npl_callout_stop(&self.rssiTimer_);
         self.subscribed_ = false;
         self.bridge_.close(Bridge::Owner::Ble);
         self.advertise();
@@ -170,17 +191,21 @@ int Bluetooth::access(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctxt, voi
     return self.bridge_.input(Bridge::Owner::Ble, bytes, count, nowMs()) == count ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 void Bluetooth::poll(uint32_t now) {
-    using Owner = Bridge::Owner;
     const auto handle = handle_.load();
     if (!enabled_ || handle == BLE_HS_CONN_HANDLE_NONE || !subscribed_) return;
-    if (!bridge_.active(Owner::Ble)) return;
+    if (!bridge_.hasOutput(Bridge::Owner::Ble)) return;
     const auto mtu = ble_att_mtu(handle);
-    if (mtu < 4) return;
-    uint8_t bytes[244];
-    const size_t count = bridge_.output(Owner::Ble, bytes, std::min<size_t>(sizeof bytes, mtu - 3));
-    if (!count) return;
-    auto *packet = ble_hs_mbuf_from_flat(bytes, count);
-    if (packet && !ble_gatts_notify_custom(handle, notify_, packet) && handle == handle_)
-        bridge_.sent(Owner::Ble, count, now);
+    const auto result = output_.poll(bridge_, mtu > 3 ? mtu - 3 : 1, now, [&](const uint8_t *bytes, size_t count) {
+        // Without an ATT channel, or once the host has replaced the connection, nothing is sent.
+        if (mtu < 4 || handle_.load() != handle) return BLE_HS_ENOTCONN;
+        auto *packet = ble_hs_mbuf_from_flat(bytes, count);
+        return packet ? ble_gatts_notify_custom(handle, notify_, packet) : BLE_HS_ENOMEM; // Takes the packet.
+    });
+    if (result != BleOutput::Result::Stalled) return;
+    const auto failure = output_.failure();
+    if (!bridge_.close(Bridge::Owner::Ble, failure.session)) return; // Replaced meanwhile.
+    ESP_LOGW(Tag, "Notifications stalled for %lu ms (%lu attempts, error %d); disconnecting",
+             (unsigned long)BleOutput::StallMs, (unsigned long)failure.attempts, failure.code);
+    if (handle_.load() == handle) ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM);
 }
 }

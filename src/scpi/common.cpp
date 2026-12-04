@@ -48,6 +48,18 @@ bool Engine::common(const Command &c) {
         if (!c.query || *c.argument) error(-108, c.query);
         else if (!backend_.wirelessStatus(text, sizeof text)) error(-241, true);
         else reply("%s", text);
+    } else if (match("SYSTem:WIRE:RSSI")) {
+        if (!c.query || *c.argument) error(-108, c.query);
+        else {
+            const auto signal = backend_.wirelessSignals();
+            const auto format = [](int dbm, char (&out)[8]) -> const char * {
+                if (!companion::signalValid(dbm)) return "NAN";
+                std::snprintf(out, sizeof out, "%d", dbm);
+                return out;
+            };
+            char wifi[8], ble[8];
+            reply("%s,%s,%u", format(signal.wifi, wifi), format(signal.ble, ble), unsigned(signal.apClients));
+        }
     } else if (match("SYSTem:MEMory")) {
         // valid,total,used,peak,free,largest_free,fragmentation_pct (bytes): the GUI heap, walked once
         // per query. Without one (headless, display not initialized): 0 and NAN, nothing invented.
