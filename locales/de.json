@@ -788,7 +788,10 @@
     "theme_custom": "Design: eigenes JSON",
     "header_performance": "USB-Daten nur bei 200 MHz, kein Neustart",
     "header_power": "USB oder aktiver Ausgang sperrt Auto-Aus",
-    "header_calibration": "Nullpunkt: Eingänge an Masse. Gain: DC-Referenz",
+    "header_calibration": {
+      "full": "Nullpunkt: Eingänge an Masse. Verstärkung: DC-Referenz",
+      "short": "Nullpunkt: Eingänge an Masse. Gain: DC-Referenz"
+    },
     "header_gain": "Spannung an der Tastkopfspitze, Verhältnis einmalig",
     "header_interleave": "HIGH-ADC-Offset, neue CH1-Aufzeichnungen",
     "header_scope_keys": "AUTO und F2/F4 halten auf dem Scope-Bildschirm",
@@ -1436,7 +1439,7 @@
     "software_zero_requirement": "Beide Scope-Eingänge getrennt lassen",
     "hardware_zero_title": "HARDWARE-NULLPUNKT",
     "hardware_zero_name": "Hardware-Nullpunkt",
-    "hardware_zero_requirement": "Beide Oszi-Eingänge auf Masse lassen",
+    "hardware_zero_requirement": "Beide Scope-Eingänge auf Masse lassen",
     "gain_keep_ground": "Tastkopfspitze mit GND verbunden lassen",
     "gain_retry_ground": "Signal trennen und Spitze an GND halten",
     "gain_apply_reference": "Referenz an die Spitze anlegen",
