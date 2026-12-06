@@ -11,6 +11,7 @@
 #include "openosc/data/decimal.hpp"
 #include "openosc/measurement/dmm/terminals.hpp"
 #include "openosc/measurement/dmm/resolution.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #include <cstring>
 #include <initializer_list>
 
@@ -32,6 +33,7 @@ void MeterScreen::activate(const ApplicationState &) {
     temperatureAxis_.reset();
     cards(dmm::Function::Unknown, false, false, ParameterBar::Count, "");
     host_.status(TextId::NoData, StatusTone::Warning);
+    flashing_ = false; // No reading yet: style() paints the look's background.
     styled_ = false; // The theme was applied again: so are the DMM colours.
     style(face_, palette_, appearance_);
     layout(analog_);
@@ -50,36 +52,55 @@ void MeterScreen::style(unsigned face, unsigned palette, const MeterAppearance &
     face_ = face; palette_ = palette; appearance_ = appearance; styled_ = true;
     const auto &theme = host_.theme();
     auto parameters = theme.elements[Mode][unsigned(ElementId::Parameters)];
-    look_ = MeterStyles::look(palette, face, appearance, theme, parameters.color);
+    base_ = MeterStyles::look(palette, face, appearance, theme, parameters.color);
     auto &elements = host_.elements();
     auto *panel = host_.meterPanel();
-    lv_obj_set_style_bg_color(panel, lv_color_hex(look_.color(MeterRole::Background)), 0);
     lv_obj_set_pos(panel, 0, ScreenLayout::Top); // The whole body: the soft keys draw their own cards over it.
     lv_obj_set_size(panel, 320, ScreenLayout::Body);
     lv_obj_set_hidden(panel, false);
-    Elements::textColor(elements.get(ElementId::Reading), look_.color(MeterRole::Reading));
     auto *unit = elements.get(ElementId::Unit);
-    Elements::textColor(unit, look_.color(MeterRole::Unit));
     // The unit in its role's typeface at the theme's size (24: IBM Plex Sans or Noto Sans Mono 24).
-    const auto *unitFont = look_.text(MeterRole::Unit, theme.elements[Mode][unsigned(ElementId::Unit)].font);
+    const auto *unitFont = base_.text(MeterRole::Unit, theme.elements[Mode][unsigned(ElementId::Unit)].font);
     if (lv_obj_get_style_text_font(unit, LV_PART_MAIN) != unitFont) lv_obj_set_style_text_font(unit, unitFont, 0);
-    Elements::textColor(elements.get(ElementId::Details), look_.color(MeterRole::Details));
-    Elements::textColor(elements.get(ElementId::Measurements), look_.palette.ink);
-    host_.meterSummary().palette(look_);
-    host_.meterTrend().palette(look_);
-    host_.dial().palette(look_);
-    parameters.color = look_.color(MeterRole::CardSelection);
-    const auto &colors = look_.palette;
+    // The cards keep the base look under a continuity flash: they sit on their own panel.
+    parameters.color = base_.color(MeterRole::CardSelection);
+    const auto &colors = base_.palette;
     host_.parameters().palette(theme, parameters, {colors.panel, colors.line, colors.muted});
     // An explicit Card text colours the selected card's text too (Card frame: only its frame);
     // Default keeps the theme's behaviour: the selected text in the frame's colour.
-    host_.parameters().text(look_.text(MeterRole::CardText, parameters.font), look_.color(MeterRole::CardText),
+    host_.parameters().text(base_.text(MeterRole::CardText, parameters.font), base_.color(MeterRole::CardText),
                             appearance[MeterRole::CardText].color != MeterRoleStyle::Inherit);
     // The info line's font at the layout's size; nothing is shown or hidden here (a menu may be open).
     const unsigned details = analog_ ? MeterSummary::CompactFont : theme.elements[Mode][unsigned(ElementId::Details)].font;
     auto *line = elements.get(ElementId::Details);
-    if (lv_obj_get_style_text_font(line, LV_PART_MAIN) != look_.text(MeterRole::Details, details))
-        lv_obj_set_style_text_font(line, look_.text(MeterRole::Details, details), 0);
+    if (lv_obj_get_style_text_font(line, LV_PART_MAIN) != base_.text(MeterRole::Details, details))
+        lv_obj_set_style_text_font(line, base_.text(MeterRole::Details, details), 0);
+    paint();
+}
+// The body's colours: the base look, or under a continuity flash the yellow body with every text and
+// mark on it in black (readable on yellow). Only colours: nothing is placed, shown or hidden (a menu
+// may be open). The cards are style()'s.
+void MeterScreen::paint() {
+    look_ = base_;
+    if (flashing_) {
+        auto &p = look_.palette;
+        p.background = dmm::Continuity::FlashColor;
+        p.ink = p.muted = p.accent = p.needle = p.alert = dmm::Continuity::FlashInk;
+        p.line = dmm::Continuity::FlashLine; // Separators and unlit segments: still told from lit ones.
+        for (unsigned role = 0; role < unsigned(MeterRole::CardActive); ++role) look_.colors[role] = dmm::Continuity::FlashInk;
+        look_.colors[unsigned(MeterRole::Background)] = dmm::Continuity::FlashColor;
+    }
+    auto &elements = host_.elements();
+    lv_obj_set_style_bg_color(host_.meterPanel(), lv_color_hex(look_.color(MeterRole::Background)), 0);
+    Elements::textColor(elements.get(ElementId::Reading), look_.color(MeterRole::Reading));
+    Elements::textColor(elements.get(ElementId::Unit), look_.color(MeterRole::Unit));
+    Elements::textColor(elements.get(ElementId::Details), look_.color(MeterRole::Details));
+    Elements::textColor(elements.get(ElementId::Measurements), look_.palette.ink);
+    auto &icon = host_.functionIcon();
+    icon.show(icon.function(), icon.beeper(), look_.color(MeterRole::Function));
+    host_.meterSummary().palette(look_);
+    host_.meterTrend().palette(look_);
+    host_.dial().palette(look_);
 }
 // Digital (ScreenLayout::digital): the reading block is the sign row (function sign, jacks) over
 // the 64..80 px digits with their unit beside or above them at the right edge, the measurements block
@@ -89,6 +110,11 @@ void MeterScreen::style(unsigned face, unsigned palette, const MeterAppearance &
 // the 64 px digits with their unit, centred. Both reading rows are MeterReading::showRow's (GitHub
 // #185). The soft keys are the order's Buttons block. The theme's x, widths and fonts stay; its y
 // inside a block are taken relative to its default body top.
+void MeterScreen::flash(bool on) {
+    if (on == flashing_) return;
+    flashing_ = on;
+    paint();
+}
 void MeterScreen::layout(bool analog) {
     analog_ = analog;
     const auto *t = host_.theme().elements[Mode];
@@ -346,12 +372,14 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     recording_ = context.recording;
     if (host_.overlayActive()) {
         this->status(result, held, status, context.relative && context.relative->matches(result), context.hold);
+        flash(false); // Never a stale flash under the menu: the next reading after it sets it again.
         return;
     }
     auto &elements = host_.elements();
     held_ = held;
     largeReading_ = context.largeReading;
     style(context.face, context.palette, context.appearance ? *context.appearance : MeterAppearance());
+    flash(context.continuity);
     // The measurements block's rows: MIN/MAX/AVG when shown (Statistics On, the statistics page) or
     // the trend; without them it shrinks (digital) or is absent (analog) and the rest closes up.
     const bool statisticsRows = context.display == 2 || context.showStatistics || context.display == 1;
@@ -436,9 +464,11 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     // holds the AC frequency only), so it has its place in every layout, order and look.
     char charge[24] = "";
     if (context.charge && dmm::ChargeCounter::counts(function)) dmm::ChargeCounter::format(context.charge->ampereHours(), charge, sizeof charge);
-    // MIN/MAX/AVG may leave out a unit the live reading shows beside its digits.
-    const char *sharedUnit = state == DataStatus::Ok && !lv_obj_is_hidden(elements.get(ElementId::Unit))
-                                 ? shownUnit : nullptr;
+    // MIN/MAX/AVG may leave out a unit the live reading shows beside its digits. Not in continuity: its
+    // reading turns from OL (no unit beside it) to a closed circuit and back with every contact, and the
+    // statistics' unit would come and go with it.
+    const char *sharedUnit = state == DataStatus::Ok && result.kind != dmm::Kind::Continuity &&
+                                 !lv_obj_is_hidden(elements.get(ElementId::Unit)) ? shownUnit : nullptr;
     const bool showDbm = context.selecting == dmm::Function::Unknown && (held || status == DataStatus::Ok);
     host_.meterSummary().update(result, context.display != 2 && (context.showStatistics || context.display == 1) ? statistics : nullptr,
                                 look_.color(MeterRole::Mode), reference, relative, result.peerRelative, charge, sharedUnit, context.gauge, showDbm);

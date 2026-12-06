@@ -28,5 +28,8 @@ struct MeterContext {
     bool voltageWarning = false;
     uint8_t warningColor = ColorValue::Inherit;
     const dmm::Result *gauge = nullptr; // Bar, dial and range when Auto-Hold keeps older digits.
+    // Settings > Display > DMM continuity, Beep + Flash: the probes read a closed circuit now
+    // (dmm::Continuity::closed on the latest reading, also under HOLD): the body flashes yellow.
+    bool continuity = false;
 };
 } // namespace openosc::ui

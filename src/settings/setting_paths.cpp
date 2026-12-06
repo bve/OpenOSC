@@ -77,6 +77,8 @@ constexpr Setting Settings[] = {
     {"multimeter.large_reading", Kind::Bool, 0, nullptr, nullptr, [](P &t, const P &f) { t.meter.largeReading = f.meter.largeReading; }, nullptr},
     {"multimeter.remember_function", Kind::Bool, 0, "false", nullptr,
      [](P &t, const P &f) { t.meterRememberFunction = f.meterRememberFunction; }, nullptr},
+    {"multimeter.continuity_flash", Kind::Bool, 0, "false", nullptr,
+     [](P &t, const P &f) { t.continuityFlash = f.continuityFlash; }, nullptr},
     {"usb.controller", Kind::Name, 0, nullptr, nullptr, [](P &t, const P &f) { t.usbController = f.usbController; },
      [](P &v, unsigned i) { return indexed(v.usbController, i, Preferences::UsbControllerCount); }},
     {"scope.run_mode", Kind::Number, Capture | RunModeRow, nullptr, nullptr, [](P &t, const P &f) { t.scope.runMode = f.scope.runMode; },

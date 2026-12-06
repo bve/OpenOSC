@@ -149,6 +149,7 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     prefs_.clockIndicator = chosen.clockIndicator; // Shown or hidden on the next display pass.
     prefs_.meter.largeReading = chosen.meter.largeReading;
     prefs_.meterRememberFunction = chosen.meterRememberFunction;
+    prefs_.continuityFlash = chosen.continuityFlash; // The next DMM reading flashes or stops (data_display).
     // Swap CH1/CH2: relabelled at once, a held record included; no capture, option or readout changes.
     prefs_.swapChannels = chosen.swapChannels; view_.channelView(plot::ChannelView{prefs_.swapChannels != 0});
     prefs_.tooltipsHidden = chosen.tooltipsHidden; view_.tooltips(prefs_.tooltipsHidden); // A notice of a kind hidden goes now.

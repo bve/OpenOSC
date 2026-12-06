@@ -43,7 +43,9 @@ public:
     const BlockSpan &digitalSpan(DigitalBlock block) const { return digitalSpans_[unsigned(block)]; }
     const BlockSpan &analogSpan(AnalogBlock block) const { return analogSpans_[unsigned(block)]; }
 
-    const MeterLook &look() const { return look_; } // What is applied (tests).
+    // The look the settings resolve to (tests, the status bar's shell colours): a continuity flash's
+    // black-on-yellow body (paint) never reaches the status bar.
+    const MeterLook &look() const { return base_; }
     unsigned paletteScheme() const { return palette_; }
     const lv_area_t &readingBox() const { return readingBox_; } // The reading row's box (tests).
 
@@ -58,9 +60,15 @@ private:
     void centre(); // Digital: the digits (and the AC frequency) centred under the sign row.
     void meta(); // Digital: the meta group left of the unit above the digits (or at the edge), the jacks clear of it.
     void cards(dmm::Function function, bool beeper, bool currentInput, unsigned focus, const char *unit);
+    // DMM continuity Beep + Flash (MeterContext::continuity): the body yellow with its text and marks
+    // black while on, its look again at once when off. style() keeps it over a change of look.
+    void flash(bool on);
+    void paint(); // The body's colours from base_, flashed or not, into look_.
+    bool flashing_ = false;
     unsigned face_ = 0, palette_ = 0;
     MeterAppearance appearance_;
-    MeterLook look_;
+    MeterLook base_; // The resolved look (style); the cards always use it.
+    MeterLook look_; // The body's look in force: base_, or the flash's black on yellow.
     bool analog_ = false, held_ = false, styled_ = false;
     bool statistics_ = true; // The measurements block has its statistics' rows (or the trend).
     bool recording_ = false;
