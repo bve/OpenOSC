@@ -8,6 +8,7 @@
 //   emulator [--theme FILE] --script KEYS --shot OUT.png
 //                                     headless: apply comma-separated keys, write the screen, no window
 #include "openosc/i18n/text.hpp"
+#include "openosc/measurement/dmm/ranges.hpp"
 #include "openosc/settings/theme_json.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/screens/meter_context.hpp"
@@ -144,16 +145,17 @@ struct Mode {
     const char *baseUnit; // Without prefix.
     double initial;       // SI.
     bool ranged, current;
+    dmm::Function function; // Its range table (dmm::Ranges); none for diode and continuity.
 };
 constexpr Mode Modes[] = {
-    {"V DC", dmm::Kind::Dc, Quantity::Voltage, "V", 12.345, true, false},
-    {"V AC", dmm::Kind::Ac, Quantity::Voltage, "V", 230.1, true, false},
-    {"Ohm", dmm::Kind::Resistance, Quantity::Resistance, "Ohm", 10600, true, false},
-    {"Continuity", dmm::Kind::Continuity, Quantity::Resistance, "Ohm", 12.3, false, false},
-    {"Diode", dmm::Kind::Diode, Quantity::Voltage, "V", 0.612, false, false},
-    {"Capacitance", dmm::Kind::Capacitance, Quantity::Capacitance, "F", 10e-9, true, false},
-    {"A DC", dmm::Kind::Dc, Quantity::Current, "A", 1.234, true, true},
-    {"mV DC", dmm::Kind::Dc, Quantity::Voltage, "V", 0.1234, true, false},
+    {"V DC", dmm::Kind::Dc, Quantity::Voltage, "V", 12.345, true, false, dmm::Function::VoltageDc},
+    {"V AC", dmm::Kind::Ac, Quantity::Voltage, "V", 230.1, true, false, dmm::Function::VoltageAc},
+    {"Ohm", dmm::Kind::Resistance, Quantity::Resistance, "Ohm", 10600, true, false, dmm::Function::Resistance},
+    {"Continuity", dmm::Kind::Continuity, Quantity::Resistance, "Ohm", 12.3, false, false, dmm::Function::Continuity},
+    {"Diode", dmm::Kind::Diode, Quantity::Voltage, "V", 0.612, false, false, dmm::Function::Diode},
+    {"Capacitance", dmm::Kind::Capacitance, Quantity::Capacitance, "F", 10e-9, true, false, dmm::Function::Capacitance},
+    {"A DC", dmm::Kind::Dc, Quantity::Current, "A", 1.234, true, true, dmm::Function::CurrentDc},
+    {"mV DC", dmm::Kind::Dc, Quantity::Voltage, "V", 0.1234, true, false, dmm::Function::MillivoltsDc},
 };
 constexpr unsigned ModeCount = sizeof Modes / sizeof *Modes;
 enum ModeIndex { VDc, VAc, Ohm, Continuity, Diode, Capacitance, ADc, MvDc };
@@ -261,25 +263,54 @@ struct Emulator {
         r.kind = m.kind;
         r.range = m.ranged ? dmm::RangeMode::Auto : dmm::RangeMode::Unknown;
         r.currentInput = m.current;
+        // A ranged function takes the range autoranging lands in from the board's own table
+        // (dmm::Ranges: 25000 counts on the ZT703S, 66000 on the ZT706S): its unit and its decimals,
+        // which is what Ranges::current matches a reading against. Above the top range: OL in it.
+        unsigned count = 0, index = 0;
+        const auto *ranges = m.ranged ? dmm::Ranges::list(m.function, count) : nullptr;
+        if (count) {
+            const bool fits = dmm::Ranges::choose(m.function, std::fabs(si), index);
+            const auto &range = ranges[fits ? index : count - 1];
+            std::snprintf(r.unit, sizeof r.unit, "%s", range.unit);
+            std::strcpy(r.rawUnit, r.unit);
+            const double factor = unitFactor(range.unit);
+            const int decimals = int(range.decimals);
+            const double shown = si / factor;
+            const double counts = std::round(std::fabs(shown) * std::pow(10, decimals));
+            if (overload || !fits || !std::isfinite(counts)) return overloaded(r, m);
+            return numeric(r, m, si, shown, decimals, counts);
+        }
+        // Diode and continuity have no range table: a fixed digit layout.
         struct Prefix { double factor; const char *text; };
-        static constexpr Prefix prefixes[] = {{1e6, "M"}, {1e3, "k"}, {1, ""}, {1e-3, "m"}, {1e-6, "u"}, {1e-9, "n"}};
-        Prefix chosen = {1, ""};
-        if (mode == MvDc) chosen = {1e-3, "m"};
-        else if (m.quantity == Quantity::Resistance) chosen = std::fabs(si) >= 1e6 ? prefixes[0] : std::fabs(si) >= 1e3 ? prefixes[1] : prefixes[2];
-        else if (m.quantity == Quantity::Capacitance)
-            for (const auto &p : prefixes) { chosen = p; if (std::fabs(si) >= p.factor) break; }
+        static constexpr Prefix prefixes[] = {{1e6, "M"}, {1e3, "k"}, {1, ""}};
+        const Prefix chosen = m.quantity != Quantity::Resistance ? prefixes[2] :
+                              std::fabs(si) >= 1e6 ? prefixes[0] : std::fabs(si) >= 1e3 ? prefixes[1] : prefixes[2];
         const double shown = si / chosen.factor;
         const double magnitude = std::fabs(shown);
-        // The ZT703S ranges end at 2.5, 25, 250 and 2500 counts of the unit: the digit layout follows them.
         const int decimals = magnitude >= 250 ? 1 : magnitude >= 25 ? 2 : magnitude >= 2.5 ? 3 : 4;
         const double counts = std::round(magnitude * std::pow(10, decimals));
         std::snprintf(r.unit, sizeof r.unit, "%s%s", chosen.text, m.baseUnit);
         std::strcpy(r.rawUnit, r.unit);
-        if (overload || !std::isfinite(counts) || counts > 99999) {
-            std::strcpy(r.mainText, "OL");
-            r.primary = {0, m.quantity, DataStatus::Overload};
-            return r;
+        if (overload || !std::isfinite(counts) || counts > 99999) return overloaded(r, m);
+        return numeric(r, m, si, shown, decimals, counts);
+    }
+    // A range table's unit as a factor of the SI unit: "kOhm" 1e3, "mV" 1e-3, "uF" 1e-6, "V" 1.
+    static double unitFactor(const char *unit) {
+        switch (unit[0]) {
+        case 'M': return 1e6;
+        case 'k': return 1e3;
+        case 'm': return 1e-3;
+        case 'u': return 1e-6;
+        case 'n': return 1e-9;
+        default: return 1;
         }
+    }
+    static dmm::Result overloaded(dmm::Result r, const Mode &m) {
+        std::strcpy(r.mainText, "OL");
+        r.primary = {0, m.quantity, DataStatus::Overload};
+        return r;
+    }
+    static dmm::Result numeric(dmm::Result r, const Mode &m, double si, double shown, int decimals, double counts) {
         std::snprintf(r.mainText, sizeof r.mainText, "%.*f", decimals, shown);
         r.decimals = uint8_t(decimals);
         r.rawMagnitude = uint32_t(counts);
