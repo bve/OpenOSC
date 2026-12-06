@@ -341,8 +341,8 @@ void test_dmm_function_memory_setting_round_trip() {
     TEST_ASSERT_FALSE(initial.valid());
 }
 
-// Settings > Display > DMM: continuity: Beep (the meter's own beeper, the default) or Beep + flash. Beep leaves multimeter.continuity_flash out (older builds never see it);
-// a non-boolean value refuses the file.
+// Settings > Display > DMM: continuity: Beep (the meter's own beeper, the default) or Beep + Flash. Beep
+// leaves multimeter.continuity_flash out (older builds never see it); a non-boolean value refuses the file.
 void test_dmm_continuity_flash_setting_round_trip() {
     using Page = ui::SettingsPage;
     using Action = ui::SettingsAction;
@@ -358,7 +358,7 @@ void test_dmm_continuity_flash_setting_round_trip() {
     TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
     TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
     TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
-    const char *names[] = {"Beep", "Beep + flash"};
+    const char *names[] = {"Beep", "Beep + Flash"};
     char name[24];
     static char json[PreferencesJson::MaxBytes + 1];
     for (unsigned option : {1u, 0u}) {
