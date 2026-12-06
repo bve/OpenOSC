@@ -6,6 +6,7 @@
 #include "openosc/platform/clocks.hpp"
 #if defined(__arm__)
 #include "openosc/companion/link.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #endif
 #include <cstdio>
 #include <cstring>
@@ -322,14 +323,17 @@ void ApplicationController::displayData(uint32_t now) {
         const double charge = meter.charge().coulombs(); // The charge remains live when the main digits are held.
         // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way).
         const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
+        // DMM continuity Beep + Flash: the probes on a closed circuit now, as the meter's beeper.
+        const bool continuity = prefs_.continuityFlash && dmm::Continuity::closed(meter.latest());
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
-            lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning) {
+            lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning ||
+            lastMeterContinuity_ != continuity) {
             const ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
                                           bool(prefs_.meter.statistics), prefs_.meter.shownFace(), prefs_.meter.shownPalette(),
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
-                                          warning, prefs_.meter.voltageWarningColor, &gauge};
+                                          warning, prefs_.meter.voltageWarningColor, &gauge, continuity};
             view_.multimeter(reading, meter.holding(), status, context);
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;
@@ -338,6 +342,7 @@ void ApplicationController::displayData(uint32_t now) {
             lastMeterHold_ = meter.holding();
             lastMeterCharge_ = charge;
             lastMeterWarning_ = warning;
+            lastMeterContinuity_ = continuity;
         } else if (std::strcmp(word, lastMeterHoldWord_))
             view_.multimeterStatus(reading, meter.holding(), status, meter.relative().matches(reading), word);
         std::snprintf(lastMeterHoldWord_, sizeof lastMeterHoldWord_, "%s", word);

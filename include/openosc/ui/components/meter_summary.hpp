@@ -79,6 +79,7 @@ public:
     lv_obj_t *rangeMode() const { return range_; } // AUTO / MANUAL (tests).
     lv_obj_t *secondary() const { return secondary_; } // The secondary reading, the AC frequency (tests).
     lv_obj_t *dbm() const { return dbm_; }
+    lv_obj_t *value(unsigned column) const { return values_[column]; } // MIN, MAX, AVG's value (tests).
     lv_obj_t *reference() const { return reference_; } // The range ("6.6 V", "Temperature") (tests).
     lv_obj_t *relativeReference() const { return relative_; } // "REL ref 1.234 V", empty without REL (tests).
     const MeterBar &barGraph() const { return bar_; } // Its numbers (tests).

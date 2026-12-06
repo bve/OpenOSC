@@ -382,6 +382,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !choice(meter, "display", output.meter.display, displays) ||
         !boolean(meter, "large_reading", output.meter.largeReading) ||
         !boolean(meter, "remember_function", output.meterRememberFunction) ||
+        !boolean(meter, "continuity_flash", output.continuityFlash) ||
         !boolean(meter, "statistics", output.meter.statistics) || !boolean(meter, "bar_graph", output.meter.bar) ||
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
@@ -558,6 +559,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     meter["display"] = displays[values.meter.display]; meter["statistics"] = bool(values.meter.statistics); meter["bar_graph"] = bool(values.meter.bar);
     meter["large_reading"] = values.meter.largeReading;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
+    if (values.continuityFlash) meter["continuity_flash"] = true; // Beep alone (the default): as older files.
     meter["bar_scale_unit"] = values.meter.barUnit;
     meter["trend_span_s"] = trendSpans[values.meter.trendSpan < MeterPreferences::TrendSpans ? values.meter.trendSpan : MeterPreferences::DefaultTrendSpan];
     meter["auto"] = bool(values.meter.automatic); meter["range_index"] = values.meter.range;

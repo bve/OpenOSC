@@ -147,6 +147,9 @@
             "short": "Размер цифр"
         },
         "settings_dmm_remember_function": "DMM: запоминать функцию",
+        "settings_dmm_continuity": "DMM: прозвонка",
+        "continuity_beep": "Звук",
+        "continuity_beep_flash": "Звук + вспышка",
         "settings_auto_key": "Клавиша AUTO",
         "settings_auto_offset": {
             "full": "Вертикальное смещение AUTO",

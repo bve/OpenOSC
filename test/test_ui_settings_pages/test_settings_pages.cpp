@@ -194,6 +194,44 @@ void test_dmm_function_memory_setting_round_trip() {
     }
 }
 
+// Settings > Display > DMM continuity, right after DMM: remember function: Beep (the meter's own beeper,
+// the default) or Beep + Flash. Beep leaves multimeter.continuity_flash out (older builds never see it);
+// a non-boolean value refuses the file.
+void test_dmm_continuity_flash_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::Display, Action::MeterContinuityFlash);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::MeterContinuityFlash), int(settings.entry(row).action));
+    TEST_ASSERT_EQUAL(int(Action::MeterRememberFunction), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(TextId::SettingsDmmContinuity), int(settings.entry(row).name));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_EQUAL_UINT(0, initial.continuityFlash);
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    const char *names[] = {"Beep", "Beep + Flash"};
+    char name[24];
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {1u, 0u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        rows.value(row, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(names[option], name);
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"continuity_flash\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT(option, decoded.continuityFlash);
+        TEST_ASSERT_TRUE(decoded.valid());
+    }
+    const char numeric[] = R"({"schema":1,"multimeter":{"continuity_flash":1}})";
+    TEST_ASSERT_FALSE(PreferencesJson::parse(numeric, sizeof numeric - 1, decoded));
+}
+
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
 // Both, Off by default. Off leaves both keys out (older builds never see them); Both writes the Scope's key
 // as older builds did, which they read as both screens; a file without the DMM's key keeps that meaning.
@@ -566,6 +604,7 @@ int main() {
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_dmm_continuity_flash_setting_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);

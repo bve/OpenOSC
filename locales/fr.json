@@ -139,6 +139,9 @@
         "settings_appearance": "Apparence",
         "settings_reading_digits_size": "Taille des chiffres",
         "settings_dmm_remember_function": "DMM : mémoriser fonction",
+        "settings_dmm_continuity": "DMM : continuité",
+        "continuity_beep": "Bip",
+        "continuity_beep_flash": "Bip + Flash",
         "settings_auto_key": "Touche AUTO",
         "settings_auto_offset": {
             "full": "Décalage vertical AUTO",

@@ -65,8 +65,12 @@ struct Preferences {
     // In the padding after generatorReference.
     bool scopeAdjustmentPopups = false, meterAdjustmentPopups = false;
     // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
-    // generatorLastOutput is that state (1 on).
-    uint32_t generatorStartup = 0, generatorLastOutput = 0;
+    // generatorLastOutput is that state (1 on). A byte each, with continuityFlash
+    // after them: the word they free holds it (the struct is at its size limit, 632).
+    uint8_t generatorStartup = 0, generatorLastOutput = 0;
+    // Settings > Display > DMM continuity: 0 beep (the meter's own, older files), 1 beep and the DMM
+    // body flashes yellow on a closed circuit (dmm::Continuity::closed, ui::MeterScreen::flash).
+    uint8_t continuityFlash = 0;
     GeneratorArrangement generatorArrangement; // The main GEN screen's blocks (default: frequency, preview, buttons).
     // Settings > Display > Swap CH1/CH2: 1 shows input CH1 as the on-screen CH2 and CH2 as CH1 in the
     // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.
@@ -88,7 +92,7 @@ struct Preferences {
                generatorDutyPermille <= generator::Capabilities::MaximumDutyPermille &&
                generatorAmplitudeMillivolts <= generator::Capabilities::amplitudeLimitMillivolts(generator::Shape(generatorShape), generatorMillihertz) &&
                (!generator::Capabilities::AmplitudeStepMillivolts || !(generatorAmplitudeMillivolts % (generator::Capabilities::AmplitudeStepMillivolts ? generator::Capabilities::AmplitudeStepMillivolts : 1))) &&
-               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
+               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && continuityFlash<2 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
                generatorMaximumCode<=4095 && scope.valid() && meter.valid() && idle.valid() &&
                scope::SamplePlan::calculate(timebaseNs,
                     scope::RecordBudget::perChannel(scope.recordPoints,scope::RecordBudget::channels(scope.enabled[0],scope.enabled[1])),
