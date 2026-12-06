@@ -71,8 +71,8 @@ class History {
 
 public:
     static constexpr unsigned Columns = 240;
-    static constexpr unsigned SpanCount = 8, DefaultSpan = 2;
-    static constexpr uint32_t SpanSeconds[SpanCount] = {10, 30, 60, 120, 300, 600, 1800, 3600};
+    static constexpr unsigned SpanCount = 12, DefaultSpan = 2;
+    static constexpr uint32_t SpanSeconds[SpanCount] = {10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400};
     struct Column : Range {
         bool overload = false;
     };
