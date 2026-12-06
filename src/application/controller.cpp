@@ -78,6 +78,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     const bool backend = data_.initialize(state_.mode, FactoryRecordPolicy(prefs_.scope.factoryRecordFormat));
     const auto applied = applyDataPreferences();
     restoreStartupOutput(applied); // After the saved settings were applied; never with refused ones.
+    restoreCompanion(); // Raise the Wireless Module back to the power and Wi-Fi mode it was left in.
     BootTiming::mark(BootTiming::Data);
     InstrumentBackend tmcBackend(*this), serialBackend(*this);
     // USB sessions: they may stage and install firmware (scpi::Engine::Transport). InstrumentUsb marks the
@@ -410,6 +411,12 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
                    events.repeat & ~events.shortPress);
 }
 void ApplicationController::changed(uint32_t) { saves_.settingsChanged(); }
+
+void ApplicationController::restoreCompanion() {
+    if (!prefs_.companionPower()) return; // The user last left the Wireless Module powered off.
+    companionRestore_ = true; // serviceCompanion raises the power once the link is ready.
+    companionRestoreMode_ = prefs_.companionWifiMode(); // 0 Off, 1 Station, 2 AccessPoint.
+}
 // The guarded profile confirmed after its stable time (BootConfirmation); no NOR write while a host is
 // active (STORE-02) or a shutdown or the Recovery handoff runs.
 void ApplicationController::serviceBootGuard(uint32_t now) {

@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/settings/preferences.hpp"
+#include "openosc/companion/wireless_glyph.hpp"
 #include "openosc/settings/tooltips.hpp"
 #include "openosc/ui/components/profile_glyph.hpp"
 #include "openosc/ui/components/bode_view.hpp"
@@ -92,6 +93,8 @@ public:
     const ui::SoftKeys &generatorKeys(const ui::GeneratorKeys &keys) { return generator_.keys(keys); }
     void generatorActive(bool enabled);
     void usbConnected(bool connected);
+    // The status bar's wireless glyph (companion::wirelessGlyph): its map, colour and place. Unchanged: nothing.
+    void wireless(companion::Wireless state);
     void battery(const power::BatteryState &state) { battery_.update(state); }
     void batteryDisplay(uint32_t mode);
     void fps(bool visible, uint32_t value);
@@ -198,7 +201,7 @@ private:
     ui::ScopeScreen scope_;
     ui::MeterScreen meter_;
     ui::GeneratorScreen generator_;
-    lv_obj_t *menu_ = nullptr, *toast_ = nullptr, *generatorIndicator_ = nullptr, *usbIndicator_ = nullptr, *fps_ = nullptr, *trigger_ = nullptr, *edge_ = nullptr, *channelTag_ = nullptr;
+    lv_obj_t *menu_ = nullptr, *toast_ = nullptr, *generatorIndicator_ = nullptr, *usbIndicator_ = nullptr, *wifiIndicator_ = nullptr, *fps_ = nullptr, *trigger_ = nullptr, *edge_ = nullptr, *channelTag_ = nullptr;
     int32_t previewMenuIndex_ = -1; // The menu's previous position while a 1:1 preview is in front.
     static constexpr unsigned NoTriggerChannel = 2;
     unsigned channelTagChannel_ = NoTriggerChannel;
@@ -208,6 +211,8 @@ private:
     ui::RecordOverview overview_;
     ui::PowerHoldOverlay powerHold_;
     void refreshIndicators();
+    void paintWireless(); // The wireless glyph's ink: muted while Idle, the accent otherwise.
+    bool wirelessShown() const { return wireless_ != companion::Wireless::Hidden; }
     void placeFps(bool force = false);
     void placeClock();
     void paintClock();
@@ -222,8 +227,9 @@ private:
 #endif
     bool bodeHeader_ = false;
     bool clockEnabled_ = false;
-    // Where the glyph and the right side are: 0 the usual places (Off, outside the Scope), 1 beside the
-    // battery icon, 2 beside a text battery with USB/GEN/overview closed up (StatusBarLayout::clock).
+    // Where the glyph and the right side are: bit 0 the battery is a text display, bit 1 the clock slot
+    // runs, bit 2 the wireless glyph shows (StatusBarLayout::clock/wifi). Readings, states and the
+    // profile never move them.
     uint8_t clockLayout_ = 0;
     uint32_t clockMode_ = RunModeCount, clockInk_ = 0; // The letter and the ink drawn.
     uint32_t toastUntil_ = 0;
@@ -235,6 +241,7 @@ private:
     Tooltip noticeKind_ = Tooltip::Critical; // The kind of the notice on show.
     uint8_t tooltipsHidden_ = 0;
     bool usbConnected_ = false;
+    companion::Wireless wireless_ = companion::Wireless::Hidden; // The wireless glyph on show (Hidden: none).
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     MenuContrast menuContrast_ = MenuContrast::Theme;
     ui::MenuPalette menuPalette_; // menuFrame's: every row, list and text of the menu on show.

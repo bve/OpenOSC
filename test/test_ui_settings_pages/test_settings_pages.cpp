@@ -194,6 +194,42 @@ void test_dmm_function_memory_setting_round_trip() {
     }
 }
 
+// Wireless Module retention: the last confirmed power and Wi-Fi mode in companion.power/wifi_mode, written
+// only when either differs from off; an unknown mode reads as off and never refuses the file.
+void test_companion_retention_round_trip() {
+    Preferences values, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_NULL(std::strstr(json, "\"companion\""));
+    values.setCompanionPower(true);
+    values.setCompanionWifiMode(2);
+    values.setCompanionInstalled(true);
+    TEST_ASSERT_EQUAL_UINT(1, values.companionPower());
+    TEST_ASSERT_EQUAL_UINT(2, values.companionWifiMode());
+    TEST_ASSERT_TRUE(values.companionInstalled());
+    bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"access_point\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(2, decoded.companionWifiMode());
+    TEST_ASSERT_TRUE(decoded.companionInstalled());
+    TEST_ASSERT_TRUE(decoded.valid());
+    // A module once fitted, power and mode off: the fitted bit alone is kept, so the glyph stays.
+    Preferences fitted, fittedDecoded;
+    fitted.setCompanionInstalled(true);
+    bytes = PreferencesJson::encode(fitted, json, sizeof json);
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, fittedDecoded));
+    TEST_ASSERT_TRUE(fittedDecoded.companionInstalled());
+    TEST_ASSERT_EQUAL_UINT(0, fittedDecoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(0, fittedDecoded.companionWifiMode());
+    const char unknown[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true,"wifi_mode":"mesh"}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(unknown, sizeof unknown - 1, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(0, decoded.companionWifiMode());
+    TEST_ASSERT_FALSE(decoded.companionInstalled()); // Absent: none fitted.
+    TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+}
+
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
 // Both, Off by default. Off leaves both keys out (older builds never see them); Both writes the Scope's key
 // as older builds did, which they read as both screens; a file without the DMM's key keeps that meaning.
@@ -566,6 +602,7 @@ int main() {
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_companion_retention_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);

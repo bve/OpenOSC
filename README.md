@@ -193,6 +193,8 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Rigol DS and OWON XDM1041 command profiles and [desktop SCPI extensions](docs/SCPI_DESKTOP.md)
 - Web and desktop clients from contributors. [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) · [zoyi_gui](https://github.com/fletto2/zoyi_gui)
 - Wi-Fi and Bluetooth LE SCPI with the optional [ESP32-C3 companion for ZT703S](src/esp32c3/README.md)
+- Wireless Module power and Wi-Fi mode restored at startup, a status bar Wi-Fi indicator and
+  automatic clock sync. [Startup and status bar](src/esp32c3/README.md#startup-and-status-bar)
 
 **Interface and files**
 
@@ -369,8 +371,9 @@ safety copy for the unlikely case that the block itself is ever damaged.
 
 In OpenOSC, open **Settings → Files & USB → Recovery USB files** and connect the USB cable.
 Copy the images from `openosc/SCREENSHOTS` on the Recovery drive, then safely eject the drive.
-The device records timestamps after **Wireless Module → Sync time**. Otherwise new screenshots
-have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
+The device records timestamps once it has the time from the Wireless Module. OpenOSC fetches it
+automatically when the module has valid time, and **Wireless Module → Sync time** fetches it on
+demand. Otherwise new screenshots have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
 
 ## Building
 

@@ -23,6 +23,9 @@ constexpr const char *batteryDisplays[] = {"icon","volts","percent"};
 // (GitHub #170) is unknown to firmware before it, which then refuses the whole file.
 constexpr const char *usbControllers[] = {"disabled","enabled","auto"};
 static_assert(sizeof usbControllers / sizeof *usbControllers == Preferences::UsbControllerCount);
+// companion.wifi_mode (Preferences::companionWifiMode()): the protocol::Mode index {Off, Station,
+// AccessPoint}; absent in older files: off.
+constexpr const char *companionWifiModes[] = {"off","station","access_point"};
 template<class T> bool number(JsonObjectConst object, const char *key, T &value) {
     if (!object.containsKey(key))
         return true;
@@ -143,6 +146,20 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         while (index < Preferences::UsbControllerCount && std::strcmp(name, usbControllers[index])) ++index;
         if (index == Preferences::UsbControllerCount) return false;
         candidate.usbController = index;
+    }
+    // companion: Wireless Module retention (power, Wi-Fi mode, whether one is fitted). Absent in older
+    // files, or a value this firmware does not know: power off, mode off, none fitted. Never a reason to
+    // refuse the file.
+    if (root.containsKey("companion")) {
+        const auto companion = root["companion"].as<JsonObjectConst>();
+        if (companion["power"].is<bool>()) candidate.setCompanionPower(companion["power"].as<bool>());
+        if (companion["installed"].is<bool>()) candidate.setCompanionInstalled(companion["installed"].as<bool>());
+        if (companion["wifi_mode"].is<const char *>()) {
+            const char *name = companion["wifi_mode"].as<const char *>();
+            unsigned index = 0;
+            while (index < 3 && std::strcmp(name, companionWifiModes[index])) ++index;
+            if (index < 3) candidate.setCompanionWifiMode(uint8_t(index)); // Unknown: off.
+        }
     }
     const auto timing = root["scope"].as<JsonObjectConst>();
     if (timing.containsKey("timebase_ns")) {
@@ -288,6 +305,13 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["power"]["battery_offset_mv"] = int(values.batteryOffsetMv);
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
+    // companion: Wireless Module retention. Written only when it differs from the defaults (power off,
+    // mode off, none fitted), so default settings and older files stay unchanged.
+    if (values.companionState) {
+        document["companion"]["power"] = values.companionPower() == 1;
+        document["companion"]["wifi_mode"] = companionWifiModes[values.companionWifiMode()];
+        document["companion"]["installed"] = values.companionInstalled();
+    }
     document["scope"]["timebase_ns"] = values.timebaseNs;
     auto channels = document["scope"].createNestedArray("millivolts_per_division");
     channels.add(values.millivolts[0]);

@@ -249,6 +249,9 @@ private:
     void bootNotice(const PreferencesResult &applied); // run(): the first notice on the built view.
     // Boot only, after applyDataPreferences: Startup output Restore last (GeneratorStartup). True: started.
     bool restoreStartupOutput(const PreferencesResult &applied);
+    // Boot only, after applyDataPreferences: raise the Wireless Module back to the power and Wi-Fi mode the
+    // user last left it in. serviceCompanion does the link.start()/mode once the link is ready.
+    void restoreCompanion();
     // A user's output ON/OFF (the key, OUTP): the one path, so Startup output keeps what the user asked
     // once the driver confirms it. True when the output is in the state asked.
     bool requestGeneratorOutput(bool on, uint32_t now);
@@ -623,6 +626,17 @@ private:
     ApplicationState state_;
     Preferences prefs_;
     GeneratorStartup startup_; // Startup output: the user's last ON/OFF request awaiting confirmation.
+    // Wireless Module retention restore (restoreCompanion at boot): companionRestore_ raises the module's
+    // power once; companionRestoreMode_ (0xFF = none) re-applies the saved Wi-Fi mode once the link is On.
+    bool companionRestore_ = false;
+    uint8_t companionRestoreMode_ = 0xFF;
+    // Auto time sync: when the last background Command::Clock went, 0 = none. While the link is On, the
+    // module reports valid time (Flag::TimeValid) and ours is unset, serviceCompanion asks every 5 s.
+    uint32_t companionSyncAt_ = 0;
+    // Module detection (Preferences::companionInstalled): whether it answered this boot, and the link's
+    // state on the previous pass, so a start that fails without an answer clears the fitted bit.
+    bool companionAnswered_ = false;
+    companion::Link::State companionLinkState_ = companion::Link::State::Off;
     bool captureHalvedNoticed_ = false; // The DAC stream's halved capture maximum was said (displayData).
     ApplicationView view_;
     screenshot::ImageCatalog images_;

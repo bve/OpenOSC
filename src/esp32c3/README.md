@@ -58,12 +58,24 @@ Build the matching STM32 firmware with `pio run -e firmware` for the ZT703S or `
 1. Open the main Settings menu by holding **MENU**. Open **Wireless Module** and select **Power** to wake the board.
 2. Select **Wi-Fi mode → Access point** to start the protected `OpenOSC-xxxxxx` network. Its suffix is the last six hexadecimal digits of the ESP32-C3 Wi-Fi MAC address. The **Network**, **IPv4 address** and **AP password** rows show the connection details. After installing the full USB image, join with password `12345678`. Updates through the web admin retain the saved AP password. Open `http://openosc.local/` if the captive portal does not open automatically. The web admin opens without a login.
 3. To join an existing 2.4 GHz network, use **Find Wi-Fi networks**, select the network, enter the password and select **Connect**. In the password editor, select **Character**, step through ASCII characters and confirm. **Add character** appends it. **Delete last** removes it. The same STA setup is available in the web admin page. In **Station** mode the module automatically retries the saved network if the connection drops.
-4. Use **Sync time** once the companion has network time. In AP mode, the admin page can set the companion clock from a browser. The instrument displays UTC and uses it for new FAT file timestamps for the current boot.
+4. Once the Wi-Fi module has valid time and the instrument's clock is unset, the instrument fetches the companion's clock automatically, retrying every 5 seconds until it succeeds. **Sync time** fetches it on demand. The companion gets network time in Station mode. In AP mode, the admin page can set the companion clock from a browser. The instrument displays UTC and uses it for new FAT file timestamps for the current boot.
 5. **Sleep when idle** offers Never, 1, 5, 15 or 30 minutes. The default is 15 minutes, and the module keeps any previously saved choice. The countdown restarts after the last client disconnects or after an action in the Wireless Module menu. Devices joined to the access point, Bluetooth LE links, and open SCPI and web administration connections keep the module awake. In Station mode, the router provides network access and the timer follows connections to the instrument. Select **Power** again to disconnect clients, turn off both radios and enter deep sleep. The instrument reports **No reply** if it cannot confirm the sleep request. With Development Mode off, the ESP waits in deep sleep for the instrument on power-up.
 
 The `openosc.local` address uses multicast DNS and works in both AP and Station modes from the same local network. If the client cannot resolve `.local` names or another instrument is using that name, open `http://192.168.4.1/` in AP mode or use the **IPv4 address** shown on the instrument in Station mode.
 
-Use **Save AP password** in the web admin to choose an 8–63 character WPA2 password. An active Access point restarts with the new password. Upgrade ESP Recovery before changing the password to keep browser updates on the same network. The AP password, Wi-Fi transmit-power limit, station credentials, Wi-Fi SCPI preference and inactivity timeout are stored on the ESP. With Development Mode off, Wi-Fi and Bluetooth start with their radios off after the STM32 wakes the companion.
+Use **Save AP password** in the web admin to choose an 8–63 character WPA2 password. An active Access point restarts with the new password. Upgrade ESP Recovery before changing the password to keep browser updates on the same network. The AP password, Wi-Fi transmit-power limit, station credentials, Wi-Fi SCPI preference and inactivity timeout are stored on the ESP. With Development Mode off, Wi-Fi and Bluetooth start with their radios off after the STM32 wakes the companion. The instrument then re-applies the remembered Wi-Fi mode, as described in [Startup and status bar](#startup-and-status-bar).
+
+### Startup and status bar
+
+The instrument remembers whether **Power** was last switched on or off in **Wireless Module**, and the last **Wi-Fi mode** chosen there. If the module was left on, the instrument wakes it at startup and re-applies that Wi-Fi mode once the link is up. If **Power** was last used to put the module to sleep, it stays off at the next startup. Idle sleep does not change the remembered setting. A Wi-Fi mode changed in the web admin is not remembered by the instrument. Bluetooth LE and the other module settings stay stored on the ESP. The instrument keeps this state in `settings.json` as `companion.power`, `companion.wifi_mode` (`off`, `station` or `access_point`) and `companion.installed`. It writes the `companion` object only when one of these differs from its default (off, off, no module).
+
+The status bar shows a Wi-Fi indicator after a module has connected. The indicator sits left of the battery, or left of the profile icon when that is shown:
+
+- **Muted:** Wi-Fi is not up. The link is off or unavailable, the Wi-Fi mode is **Off**, or Station mode has no connection.
+- **Accent dot with faint arcs:** Station mode is joining or scanning.
+- **Accent indicator:** Station mode is connected, or the Access point is running.
+
+If a start gets no answer from a module, the indicator hides until a module answers again.
 
 ### Development Mode
 

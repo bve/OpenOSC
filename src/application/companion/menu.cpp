@@ -2,6 +2,7 @@
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/companion/wifi_power.hpp"
+#include "openosc/companion/wireless_glyph.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/file_storage.hpp"
@@ -178,7 +179,12 @@ public:
     bool choose(unsigned row, unsigned index) override {
         if (index >= options(row)) return false;
         switch (mainRow(row)) {
-        case Wifi: return link().set(Command::Mode, uint8_t(WifiModes[index]));
+        case Wifi: {
+            const auto mode = uint8_t(WifiModes[index]);
+            if (!link().set(Command::Mode, mode)) return false;
+            pendingWifiMode = mode; // The controller retains it once the choice is confirmed.
+            return true;
+        }
         case Idle: return link().set(Command::Idle, companion::IdleMinutes[index]);
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
         case Tcp: return link().set(Command::Tcp, index);
@@ -200,6 +206,7 @@ public:
     unsigned rendered = 0;
     char password[companion::PasswordBytes + 1]{};
     uint8_t length = 0;
+    uint8_t pendingWifiMode = 0xFF; // The Wi-Fi mode just chosen, for the controller to retain (0xFF: none).
 
 private:
     const bool showDevelopment_ = companion::Uart::debugAllowed();
@@ -229,6 +236,11 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     link.activity();
     auto &menu = rows();
     const auto result = navigator_.keys(keys, menu);
+    if (menu.pendingWifiMode != 0xFF) { // Retain the Wi-Fi mode the user just chose (last-state retention).
+        prefs_.setCompanionWifiMode(menu.pendingWifiMode);
+        changed(now);
+        menu.pendingWifiMode = 0xFF;
+    }
     if (result == Outcome::Back) {
         menu.clearPassword();
         if (menu.page == Page::Main) {
@@ -250,7 +262,9 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                     view_.notify(Tooltip::Unavailable, tr(TextId::MsgDevelopmentModeKeepsPowerOn), now);
                     return;
                 }
-                accepted = link.active() ? link.stop() : link.start();
+                const bool wantOn = !link.active();
+                accepted = wantOn ? link.start() : link.stop();
+                if (accepted) { prefs_.setCompanionPower(wantOn); changed(now); } // Retain the last power asked.
             }
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
             if (item == Menu::Networks) {
@@ -291,6 +305,12 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
 }
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
     auto &link = companion::link();
+    if (companionRestore_) { // Boot restore: raise the Wireless Module back to the power it was left at.
+        companionRestore_ = false;
+        if (link.state() == companion::Link::State::Off) link.start();
+    }
+    // The status bar's glyph: Wi-Fi's state, once a module is known to be fitted.
+    view_.wireless(companion::wirelessGlyph(prefs_.companionInstalled(), link.state(), link.status()));
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
     companion::serviceFileStorage(now, storageReady, storageReady && !shots_.busy() &&
@@ -303,6 +323,32 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     const auto previous = link.time(menu.now);
     link.poll(now, link.engaged() && data_.companionWindow(link.state() == companion::Link::State::Stopping,
                                                          link.captureWaitStarved(now)), *usb_, engine);
+    { // Is a module fitted? On means it answered Hello: fitted. A start that ends Unavailable without any
+      // answer this boot: none (the glyph hides). Recorded only on a change, so no save per boot.
+        const auto state = link.state();
+        if (state == companion::Link::State::On) companionAnswered_ = true;
+        const bool fitted = companionAnswered_ ? true :
+            companionLinkState_ == companion::Link::State::Starting && state == companion::Link::State::Unavailable ? false :
+            prefs_.companionInstalled();
+        if (fitted != prefs_.companionInstalled()) { prefs_.setCompanionInstalled(fitted); changed(now); }
+        companionLinkState_ = state;
+    }
+    if (companionRestoreMode_ != 0xFF && link.state() == companion::Link::State::On) { // Boot restore: re-apply.
+        // A request refused (another command queued) is tried again on the next pass.
+        if (link.status().mode == Mode(companionRestoreMode_) || link.set(Command::Mode, companionRestoreMode_))
+            companionRestoreMode_ = 0xFF;
+    }
+    { // Auto time sync: once the module's own time is valid (SNTP after joining a network, or a browser's
+      // on its access point) and ours is not, ask for its clock in the background, as Sync Time does. A
+      // request refused (another command queued) goes again on the next pass; one sent, after 5 s.
+        const bool wantSync = link.state() == companion::Link::State::On &&
+            (link.status().flags & uint8_t(Flag::TimeValid)) && !link.time(now);
+        if (!wantSync) {
+            companionSyncAt_ = 0; // The next time the module's clock becomes valid, ask at once.
+        } else if ((companionSyncAt_ == 0 || uint32_t(now - companionSyncAt_) >= 5000) && link.request(Command::Clock)) {
+            companionSyncAt_ = now ? now : 1;
+        }
+    }
     const auto utc = link.time(now);
     const bool nextSecond = utc ? utc != previous :
         link.state() == companion::Link::State::On && now / 1000 != menu.now / 1000;
