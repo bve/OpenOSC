@@ -179,6 +179,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - AC/DC voltage and current, resistance, continuity, diode, capacitance and thermocouple temperature
 - Auto and manual ranging, REL, four HOLD modes, statistics, trend chart, bar graph and analog dial
 - High-voltage warning: a sign and a reading color from adjustable DC and AC thresholds
+- Optional continuity flash: with **Settings > Display > DMM: continuity** set to Beep + flash, the screen turns yellow with black text for continuity
 - On-device CSV session logging and ampere-hour counting
 
 **Signal generator**
