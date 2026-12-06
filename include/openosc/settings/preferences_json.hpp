@@ -12,6 +12,7 @@ public:
     // The slot and string budgets share one pool within the existing STM32 allocation.
     // The reference setting uses one more slot and its key from the previous string reserve, as do the
     // Scope's and the DMM's Adjustment pop-ups (GitHub #395, #418): their slots take 48 string bytes.
+    // The time zone's utc_offset_minutes takes one of the free slots: the workspace has no room for another.
     // The layout tests leave a fifth of the slots and StringReserve bytes free for strings.
     static constexpr size_t DocumentSlots = 343, StringBytes = 3360, StringReserve = 136;
     static bool parse(const char* input, size_t bytes, Preferences& output);
