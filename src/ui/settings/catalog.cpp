@@ -24,6 +24,7 @@ constexpr SettingsEntry display[] = {
     {TextId::SettingsMenuContrast, Action::MenuContrast}, // Menus black with white text (GitHub #44).
     {TextId::SettingsStatusBar, Action::None, Page::StatusBar},
     {TextId::SettingsAppearance, Action::None, Page::Appearance},
+    {TextId::SettingsDmmContinuity, Action::MeterContinuityFlash}, // The body flashes on a closed circuit, beside the beeper.
     {TextId::Back, Action::Back},
 };
 constexpr SettingsEntry statusBar[] = {

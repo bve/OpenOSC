@@ -164,6 +164,9 @@
         "settings_appearance": "Vzhľad",
         "settings_reading_digits_size": "Veľkosť číslic pri čítaní",
         "settings_dmm_remember_function": "DMM: zapamätať funkciu",
+        "settings_dmm_continuity": "DMM: kontinuita",
+        "continuity_beep": "Pípnutie",
+        "continuity_beep_flash": "Pípnutie + záblesk",
         "settings_auto_key": "AUTO klávesa",
         "settings_auto_offset": {
             "full": "AUTO vertikálny posun",

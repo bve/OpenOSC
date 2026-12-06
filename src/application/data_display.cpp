@@ -10,6 +10,7 @@
 #include "openosc/ui/fps_trials.hpp"
 #if defined(__arm__)
 #include "openosc/companion/link.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #endif
 #include <cstdio>
 #include <cstring>
@@ -401,10 +402,12 @@ void ApplicationController::displayData(uint32_t now) {
         const double charge = meter.charge().coulombs(); // The charge remains live when the main digits are held.
         // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way).
         const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
+        // DMM continuity Beep + flash: the probes on a closed circuit now, as the meter's beeper.
+        const bool continuity = prefs_.continuityFlash && dmm::Continuity::closed(meter.latest());
         const bool currentLoop = meter.currentLoop();
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
             lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning ||
-            lastMeterCurrentLoop_ != currentLoop || lastQcVerdict_ != qcVerdict_ || lastQcChecks_ != qcPasses_ + qcFails_) {
+            lastMeterContinuity_ != continuity || lastMeterCurrentLoop_ != currentLoop || lastQcVerdict_ != qcVerdict_ || lastQcChecks_ != qcPasses_ + qcFails_) {
             ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
                                           bool(prefs_.meter.statistics), prefs_.meter.shownFace(), prefs_.meter.shownPalette(),
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
@@ -412,6 +415,7 @@ void ApplicationController::displayData(uint32_t now) {
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
                                           warning, prefs_.meter.voltageWarningColor, &gauge, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
             context.dbmOhms = prefs_.meter.dbm().ohms;
+            context.continuity = continuity;
             context.qcActive = qc_.enabled;
             context.qcVerdict = qcVerdict_;
             if (qc_.directional && qcVerdict_ != dmm::QcVerdict::None) {
@@ -429,6 +433,7 @@ void ApplicationController::displayData(uint32_t now) {
             lastMeterHold_ = meter.holding();
             lastMeterCharge_ = charge;
             lastMeterWarning_ = warning;
+            lastMeterContinuity_ = continuity;
             lastMeterCurrentLoop_ = currentLoop;
         } else if (std::strcmp(word, lastMeterHoldWord_))
             view_.multimeterStatus(reading, meter.holding(), status, meter.relative().matches(reading), word);

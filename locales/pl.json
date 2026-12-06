@@ -155,6 +155,9 @@
         "settings_appearance": "Wygląd",
         "settings_reading_digits_size": "Rozmiar cyfr odczytu",
         "settings_dmm_remember_function": "DMM: pamiętaj funkcję",
+        "settings_dmm_continuity": "DMM: ciągłość",
+        "continuity_beep": "Pik",
+        "continuity_beep_flash": "Pik + błysk",
         "settings_auto_key": "Klawisz AUTO",
         "settings_auto_offset": {
             "full": "Przesunięcie pionowe AUTO",

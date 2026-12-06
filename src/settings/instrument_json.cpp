@@ -515,6 +515,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !boolean(meter, "large_reading", output.meter.largeReading) ||
         !boolean(meter, "remember_function", output.meterRememberFunction) ||
         !choice(meter, "f2_priority", output.meter.f2Priority, f2Priorities) ||
+        !boolean(meter, "continuity_flash", output.continuityFlash) ||
         !boolean(meter, "statistics", output.meter.statistics) || !boolean(meter, "bar_graph", output.meter.bar) ||
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
@@ -736,6 +737,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     if (!values.meter.f4.temperature) meter["f4_temperature"] = false;
     if (!values.meter.f4.currentLoop) meter["f4_current_loop"] = false;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
+    if (values.continuityFlash) meter["continuity_flash"] = true; // Beep alone (the default): as older files.
     if (values.meter.f2Priority && values.meter.f2Priority < MeterPreferences::F2Priorities)
         meter["f2_priority"] = f2Priorities[values.meter.f2Priority]; // Only a chosen function: Default is the key absent.
     meter["bar_scale_unit"] = values.meter.barUnit;

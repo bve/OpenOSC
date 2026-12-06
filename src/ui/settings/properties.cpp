@@ -64,6 +64,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     case Action::BacklightTimeout: case Action::BacklightIdleLevel: case Action::PowerOffTimeout: case Action::MeasurementWake:
     case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave:
     case Action::AutoKey: case Action::AutoOffset: case Action::ScaleSteps: case Action::Language:
+    case Action::MeterContinuityFlash:
         return PropertyKind::Choice;
     case Action::TooltipCritical: return PropertyKind::Info; // Nothing to choose.
     // A way into another screen's editor or the Wireless Module menu: opened as a page, Back returns here.
@@ -85,7 +86,7 @@ unsigned SettingsProperties::options(unsigned row) const {
     switch (action(row)) {
     case Action::Language: return i18n::languageCount();
     case Action::ShowFps: return 3;
-    case Action::ClockIndicator: case Action::SwapChannels: return 2;
+    case Action::ClockIndicator: case Action::SwapChannels: case Action::MeterContinuityFlash: return 2;
     case Action::AdjustmentPopups: return AdjustmentScreenCount;
     case Action::PanDirection: case Action::MenuLeftKey: case Action::KeepScopeZoom:
     case Action::InvertScaleKeys: case Action::ChannelMenuCycle: case Action::GeneratorReference:
@@ -115,6 +116,7 @@ unsigned SettingsProperties::option(unsigned row) const {
     case Action::Language: return prefs_.language;
     case Action::ShowFps: return prefs_.showFps;
     case Action::ClockIndicator: return prefs_.clockIndicator;
+    case Action::MeterContinuityFlash: return prefs_.continuityFlash;
     case Action::KeepScopeZoom: return prefs_.scope.keys.keepZoom;
     case Action::InvertScaleKeys: return prefs_.scope.keys.invertScale;
     case Action::ChannelMenuCycle: return prefs_.scope.keys.channelMenuCycle;
@@ -156,6 +158,7 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
     case Action::BatteryDisplay: text(Batteries[index % 3]); break;
     case Action::BatteryColor: utf8::copy(output, capacity, index < ColorRows::CustomOption ? ColorRows::optionName(index) : ""); break;
     case Action::ShowFps: { static constexpr TextId counters[] = {TextId::Off, TextId::CounterFps, TextId::CounterSampleRate}; text(counters[index % 3]); break; }
+    case Action::MeterContinuityFlash: text(index ? TextId::ContinuityBeepFlash : TextId::ContinuityBeep); break;
     case Action::PanDirection: text(index ? TextId::PanMoveWaveform : TextId::PanMoveView); break;
     case Action::MenuLeftKey: text(index ? TextId::LeftKeyStep : TextId::Back); break;
     case Action::AutoOffset: text(index ? TextId::AutoOffsetKeepZero : TextId::Auto); break;
@@ -289,6 +292,7 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
     case Action::Language: prefs_.language = uint8_t(index); break;
     case Action::ShowFps: prefs_.showFps = index; break;
     case Action::ClockIndicator: prefs_.clockIndicator = index; break;
+    case Action::MeterContinuityFlash: prefs_.continuityFlash = index != 0; break;
     case Action::KeepScopeZoom: prefs_.scope.keys.keepZoom = index != 0; break;
     case Action::InvertScaleKeys: prefs_.scope.keys.invertScale = index != 0; break;
     case Action::ChannelMenuCycle: prefs_.scope.keys.channelMenuCycle = index != 0; break;
