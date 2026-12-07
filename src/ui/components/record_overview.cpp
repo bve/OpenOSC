@@ -69,6 +69,7 @@ OverviewGeometry OverviewGeometry::calculate(const scope::FrameMetadata &m, cons
     g.points = m.samples * ((m.channels[0].enabled ? 1U : 0U) + (m.channels[1].enabled ? 1U : 0U));
     g.budget = uint32_t(m.budgetK) * 1024;
     g.budgetShort = m.budgetShort;
+    g.equivalentTime = m.equivalentTime;
     // Each point owns one unit of the record, so its last point still has a width.
     const int64_t length = int64_t(m.samples) << 16, last = int64_t(m.samples - 1) << 16;
     if (mode != plot::Mode::Spectrum && view.spanQ16) {
@@ -167,6 +168,12 @@ void RecordOverview::update(const plot::Model &model, const plot::ChannelView &v
 void RecordOverview::captionText(const OverviewGeometry &g, char *output, size_t capacity) {
     if (!output || !capacity) return;
     if (!g.points) { std::snprintf(output, capacity, "--"); return; } // No frame on show.
+    if (g.equivalentTime) { // Its own points: the budget is the plain records' it was folded from.
+        char points[8];
+        plot::Format::compactPoints(g.points, points, sizeof points);
+        std::snprintf(output, capacity, "ET %s", points);
+        return;
+    }
     if (!g.budget || g.points > g.budget) { plot::Format::compactPoints(g.points, output, capacity); return; }
     char total[8];
     plot::Format::compactPoints(g.budget, total, sizeof total);

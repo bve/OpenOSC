@@ -22,6 +22,8 @@ public:
     // (InterleaveConditions bits), and the ZT703S offset of the clock that runs (null: not measured).
     struct InterleaveState { uint32_t blockers = 0; bool calibrated = true; float offset = 0; bool measuring = false; };
     void interleave(const InterleaveState &state) { interleave_ = state; }
+    // Equivalent time as DataAccess reports it: what keeps the request in force from it (EquivalentTimeRule bits).
+    void equivalentTime(uint32_t blockers) { equivalentTimeBlockers_ = blockers; }
     const CalibrationDraft &calibration() const { return calibration_.draft(); }
     const char *title() const override { return menu_.title(); }
     unsigned count() const override { return menu_.count(); }
@@ -42,6 +44,7 @@ private:
     const SettingsMenu &menu_;
     Preferences prefs_;
     InterleaveState interleave_;
+    uint32_t equivalentTimeBlockers_ = 0;
     uint32_t activeRunMode_;
     CalibrationRows calibration_;
 };

@@ -145,6 +145,7 @@
         "settings_record_memory": "存储深度",
         "settings_restart_device": "重启设备",
         "settings_interleave_ch1": "CH1 交错采样",
+        "settings_equivalent_time": "等效时间",
         "settings_backlight_timeout": "背光超时",
         "settings_idle_backlight": "空闲背光",
         "settings_auto_power_off": "自动关机",

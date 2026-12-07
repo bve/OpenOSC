@@ -165,6 +165,14 @@ public:
     virtual InterleaveStatus interleave() const { return {}; }
     virtual bool interleave(bool on) { return !on; }
     virtual bool interleaveAuto() { return false; }
+    // Equivalent time (ACQ:MODE ETIMe): whether the board folds records, the choice (saved like the menu's),
+    // whether the request in force may run it now and what keeps it from it (EquivalentTimeRule bits).
+    struct EquivalentTimeStatus {
+        bool supported = false, requested = false, active = false;
+        uint32_t blockers = 0;
+    };
+    virtual EquivalentTimeStatus equivalentTime() const { return {}; }
+    virtual bool equivalentTime(bool on) { return !on; }
     // The GUI heap, read now (a pool walk); false while there is none to read.
     virtual bool memory(MemorySnapshot &) const { return false; }
     // SYST:STALl?: long main-loop passes and Auto frame gaps (StallLog::text).
