@@ -1,4 +1,5 @@
 #include "openosc/companion/uart.hpp"
+#include "openosc/board/current.hpp"
 #if defined(__arm__)
 #include "openosc/companion/uart_samples.hpp"
 #include "openosc/platform/board.hpp"
@@ -67,6 +68,7 @@ bool Uart::probeOwnsClock() const { return GPIOA->IDR & Tx; }
 bool Uart::debugAllowed() { return (FLASH->OPTSR_CUR & FLASH_OPTSR_RDP) == OB_RDP_LEVEL_0; }
 
 bool Uart::open() {
+    if constexpr (!board::Current::WirelessCompanion) return false; // GPIO DMA conflicts with the scope coupling pin.
     if (owner_ == this) return true;
     if (owner_ || (CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk)) return false;
     __HAL_RCC_GPIOA_CLK_ENABLE();

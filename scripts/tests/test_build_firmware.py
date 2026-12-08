@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -13,6 +14,42 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import build_firmware as fw
+
+
+class InstrumentRelease(unittest.TestCase):
+    def test_vc152s_factory_filename_and_default_language(self):
+        board = fw.board_config.load("vc152s")
+        name = fw.package_image.image_name(board)
+        languages = [SimpleNamespace(code=code) for code in ("en", "zh-CN", "fr")]
+
+        def build(command, *, cwd, env, check):
+            directory = Path(env["PLATFORMIO_BUILD_DIR"])
+            language = env["OPENOSC_RELEASE_LANGUAGE"]
+            app = directory / "vc152s_firmware"
+            app.mkdir(exist_ok=True)
+            (app / name).write_bytes(language.encode())
+            if language == "en":
+                self.assertIn("vc152s_recovery", command)
+                recovery = directory / "vc152s_recovery"
+                recovery.mkdir()
+                (recovery / "VC152REC.PTS").write_bytes(b"recovery")
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "build").mkdir()
+            with patch.object(fw, "ROOT", root), patch.object(fw.i18n, "load", return_value=languages), \
+                 patch.object(fw, "STM32_BUILDS", [("vc152s", "vc152s_recovery", "vc152s_firmware")]), \
+                 patch.object(fw.subprocess, "run", side_effect=build), \
+                 patch.object(fw.package_image, "unbundle", side_effect=lambda data, board: (data, [] if data == b"en" else [data])):
+                fw.build_stm32("1.2.3", root)
+            self.assertEqual((root / "VC152REC.PTS").read_bytes(), b"recovery")
+            self.assertEqual((root / "OpenOSC-Firmware-VC152S-v1.2.3.OSC").read_bytes(), b"zh-CN")
+            with ZipFile(root / "OpenOSC-Localized-Firmware-v1.2.3.zip") as archive:
+                self.assertEqual({n: archive.read(n) for n in archive.namelist()}, {
+                    "OpenOSC-Firmware-VC152S-v1.2.3-en.OSC": b"en",
+                    "OpenOSC-Firmware-VC152S-v1.2.3-en-zh-CN.OSC": b"zh-CN",
+                    "OpenOSC-Firmware-VC152S-v1.2.3-en-fr.OSC": b"fr",
+                })
 
 
 class PanelBundle(unittest.TestCase):
