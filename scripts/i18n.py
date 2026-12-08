@@ -345,8 +345,11 @@ def render(locales):
     for kind, locale in tables:
         data, offsets = blob(locale, english, keys, orders)
         ident = re.sub(r"[^A-Za-z0-9]", "_", locale.code)
-        width = "uint16_t" if len(data) < 65536 else "uint32_t"
-        sizes[locale.code] = (len(data), len(offsets) * (2 if width == "uint16_t" else 4))
+        width = "uint16_t" if len(data) < 65536 and len(keys) < 65536 else "uint32_t"
+        full = offsets[0::3]
+        variants = [(i, offsets[3 * i + 1], offsets[3 * i + 2]) for i in range(len(keys))
+                    if offsets[3 * i + 1] != full[i] or offsets[3 * i + 2] != full[i]]
+        sizes[locale.code] = (len(data), (len(full) + 3 * len(variants)) * (2 if width == "uint16_t" else 4))
         if kind:
             body.append("#if defined(OPENOSC_I18N_PSEUDO)")
         body.append(f"// {locale.english}: {len(data)} bytes of text.")
@@ -354,17 +357,24 @@ def render(locales):
         for line in chunks(data):
             body.append(f"    \"{line}\"")
         body[-1] += ";"
-        body.append(f"constexpr {width} Offsets_{ident}[TextCount * VariantCount] = {{")
-        for i in range(0, len(offsets), 24):
-            body.append("    " + ", ".join(map(str, offsets[i:i + 24])) + ",")
+        body.append(f"constexpr {width} Offsets_{ident}[TextCount] = {{")
+        for i in range(0, len(full), 24):
+            body.append("    " + ", ".join(map(str, full[i:i + 24])) + ",")
         body.append("};")
+        body.append(f"constexpr {width} Variants_{ident}[{max(1, len(variants))} * VariantCount] = {{")
+        for row in variants:
+            body.append("    " + ", ".join(map(str, row)) + ",")
+        if not variants:
+            body.append("    0, 0, 0,")
+        body.append("};")
+        body.append(f"constexpr uint16_t VariantRows_{ident} = {len(variants)};")
         if kind:
             body.append("#endif")
     body += ["} // namespace", "", "const Catalog Catalogs[] = {"]
     for kind, locale in tables:
         ident = re.sub(r"[^A-Za-z0-9]", "_", locale.code)
         line = (f"    {{\"{c_string(locale.code)}\", \"{c_string(locale.name)}\", Text_{ident}, sizeof Text_{ident}, "
-                f"Offsets_{ident}, sizeof Offsets_{ident}[0]}},")
+                f"Offsets_{ident}, Variants_{ident}, VariantRows_{ident}, sizeof Offsets_{ident}[0]}},")
         if kind:
             body += ["#if defined(OPENOSC_I18N_PSEUDO)", line, "#endif"]
         else:

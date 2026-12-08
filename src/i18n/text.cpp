@@ -53,9 +53,21 @@ uint32_t revision() { return changes; }
 const char *tr(uint8_t language, TextId id, Variant variant) {
     const auto &c = catalog(language);
     if (id >= TextId::Count) return "";
-    const unsigned slot = unsigned(id) * VariantCount + unsigned(variant);
-    const uint32_t offset = c.offsetBytes == 2 ? static_cast<const uint16_t *>(c.offsets)[slot]
-                                               : static_cast<const uint32_t *>(c.offsets)[slot];
+    const auto at = [&c](const void *table, unsigned i) -> uint32_t {
+        return c.offsetBytes == 2 ? static_cast<const uint16_t *>(table)[i] : static_cast<const uint32_t *>(table)[i];
+    };
+    const unsigned key = unsigned(id);
+    uint32_t offset = at(c.offsets, key);
+    if (variant != Variant::Full) { // The rows are ordered by id.
+        unsigned low = 0, high = c.variantCount;
+        while (low < high) {
+            const unsigned middle = (low + high) / 2;
+            if (at(c.variants, middle * VariantCount) < key) low = middle + 1;
+            else high = middle;
+        }
+        if (low < c.variantCount && at(c.variants, low * VariantCount) == key)
+            offset = at(c.variants, low * VariantCount + unsigned(variant));
+    }
     return offset < c.textBytes ? c.text + offset : "";
 }
 const char *tr(TextId id, Variant variant) { return tr(current, id, variant); }
