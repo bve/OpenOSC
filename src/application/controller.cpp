@@ -258,7 +258,9 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
                                    data_.scopeRequest().trigger.mode == scope::TriggerMode::Auto && !menuPause;
             const uint8_t held = (data_.captureQuieted() ? StallLog::Quiet : 0) | (data_.capturePaused() ? StallLog::Paused : 0);
             const auto &m = data_.scopeMetadata();
-            const uint32_t recordMs = m.samplesPerSecond.valid() ? uint32_t(std::min(60000.0, m.samples * 1000.0 / m.samplesPerSecond.value())) : 0;
+            // float: the FPU divides it, every pass; double is a software division on a Cortex-M4F.
+            const uint32_t recordMs = m.samplesPerSecond.valid() ? uint32_t(std::min(60000.0f, float(m.samples) * 1000.0f *
+                float(m.samplesPerSecond.denominator) / float(m.samplesPerSecond.numerator))) : 0;
             stalls_.frame(data_.scopeFrameSequence(), expecting, held, end, recordMs);
             stalls_.pass(passStart, end);
         }
