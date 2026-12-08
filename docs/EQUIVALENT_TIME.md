@@ -45,11 +45,11 @@ or one Auto showed without a trigger, is not folded.
 - The points are the ADC's own samples, not averaged: noise shows as it is, on a finer grid. The analog
   bandwidth is unchanged; what goes away is the interpolation between few samples.
 - A change of the time base's rate, the trigger's level, slope or position starts the fold over.
-- ZT-702S: the trigger's edge must be the only one of its slope within 1.9 µs either side, so that the
-  measured phase and the record's trigger are the same edge: nothing above about 500 kHz is folded. In
-  Auto, from about 200 kHz up, few records pass Auto's own check of the edge and the plain records stay;
-  Normal folds there, more slowly the faster the signal. With the generator's square, Auto folded up to
-  100 kHz and Normal up to 500 kHz.
+- ZT-702S: it folds at the three fastest sample rates (26.7 to 34.3 MS/s), which the time bases it runs at
+  use. Where a record's samples go comes from one hardware count of the trigger's edge, not from the data, so
+  other edges near the trigger's do no harm and the signal may be fast: an 8 MHz square folds, in Auto and
+  in Normal. The edge of a logic output takes one or two points: there the grid is the limit, not the
+  input.
 
 ## SCPI
 
