@@ -1,5 +1,8 @@
 #pragma once
+#include "boot.hpp"
 #include "esp_http_server.h"
+#include "esp_ota_ops.h"
+#include <cstdio>
 #include "target.hpp"
 
 namespace openosc::companion::ota {
@@ -104,8 +107,15 @@ inline esp_err_t updateStatus(httpd_req_t *req, const char *stage) {
 }
 
 inline esp_err_t updateControls(httpd_req_t *req, bool canUpdateRecovery) {
+    esp_app_desc_t app{}, rec{};
+    const auto version = [](const esp_partition_t *partition, esp_app_desc_t &desc) {
+        return partition && esp_ota_get_partition_description(partition, &desc) == ESP_OK ? desc.version : "none";
+    };
+    char installed[128];
+    std::snprintf(installed, sizeof installed, "<p class=\"hint\">Installed: application %s, Recovery %s</p>",
+                  version(companion(), app), version(recovery(), rec));
     // The panel closes after the progress and status line at the start of UpdateScript.
-    if (httpd_resp_sendstr_chunk(req, "<div class=\"panel\">") != ESP_OK ||
+    if (httpd_resp_sendstr_chunk(req, "<div class=\"panel\">") != ESP_OK || httpd_resp_sendstr_chunk(req, installed) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, AppForm) != ESP_OK ||
         (canUpdateRecovery && httpd_resp_sendstr_chunk(req, RecoveryForm) != ESP_OK)) return ESP_FAIL;
     return httpd_resp_sendstr_chunk(req, UpdateScript);
