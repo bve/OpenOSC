@@ -45,8 +45,10 @@ struct MeterContext {
     const char *qcLimits = nullptr, *qcCounts = nullptr;
     const char *qcTag = nullptr; // "QC ±5%" or "QC Min-Max": the pill after LIVE / HOLD on every DMM view (ScreenHost::qc).
     unsigned dbmOhms = dmm::DbmReference::Default; // What an AC voltage's dBm is referred to (GitHub #747).
-    // Settings > Display > DMM: continuity, Beep + flash: the probes read a closed circuit now
-    // (dmm::Continuity::closed on the latest reading, also under HOLD): the body flashes yellow.
+    // Settings > Display > DMM: continuity, a flash mode: the probes read a closed circuit now
+    // (dmm::Continuity::closed on the latest reading, also under HOLD): the screen flashes as the mode
+    // (dmm::Continuity::FlashMode) says.
     bool continuity = false;
+    uint8_t continuityFlashMode = 0;
 };
 } // namespace openosc::ui

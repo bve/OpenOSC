@@ -47,6 +47,20 @@ constexpr const char *displays[] = {"primary", "statistics", "trend", "analog"};
 constexpr const char *faces[] = {"ibm", "mono", "segment"}, *palettes[] = {"dark", "amber", "paper"};
 constexpr const char *f2Priorities[] = {"default", "resistance", "continuity", "diode", "capacitance"};
 static_assert(sizeof f2Priorities / sizeof *f2Priorities == MeterPreferences::F2Priorities, "a key per F2 priority");
+// multimeter.continuity_flash (Preferences::continuityFlash): the DMM continuity flash mode.
+// Older files carried it as a boolean (false: Beep, true: Beep + Yellow Flash), still read. Any other
+// value (a mode a newer build added, a number) is Beep: the file is kept, only the flash is off.
+constexpr const char *continuityFlashes[] = {"beep", "yellow", "white", "top"};
+static_assert(sizeof continuityFlashes / sizeof *continuityFlashes == Preferences::ContinuityFlashModes, "a key per flash mode");
+void continuityFlash(JsonObjectConst object, uint8_t &value) {
+    if (!object.containsKey("continuity_flash")) return;
+    const JsonVariantConst key = object["continuity_flash"];
+    if (key.is<bool>()) { value = uint8_t(key.as<bool>()); return; }
+    value = 0;
+    if (!key.is<const char *>()) return;
+    for (unsigned i = 0; i < Preferences::ContinuityFlashModes; ++i)
+        if (!std::strcmp(key.as<const char *>(), continuityFlashes[i])) { value = uint8_t(i); return; }
+}
 constexpr uint32_t trendSpans[] = {10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400}; // dmm::History::SpanSeconds.
 static_assert(sizeof trendSpans / sizeof *trendSpans == MeterPreferences::TrendSpans, "a span per trend window");
 // The trendSpans index in [from, to) of `seconds`; `to` when none.
@@ -515,11 +529,11 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !boolean(meter, "large_reading", output.meter.largeReading) ||
         !boolean(meter, "remember_function", output.meterRememberFunction) ||
         !choice(meter, "f2_priority", output.meter.f2Priority, f2Priorities) ||
-        !boolean(meter, "continuity_flash", output.continuityFlash) ||
         !boolean(meter, "statistics", output.meter.statistics) || !boolean(meter, "bar_graph", output.meter.bar) ||
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
         !choice(meter, "palette", output.meter.palette, palettes) || !choice(meter, "appearance_preset", output.meter.preset, presets)) return false;
+    continuityFlash(meter, output.continuityFlash); // Never refuses the file: an unknown mode is Beep.
     // meter.face is one of the LegacyFaces: builds before the gas-discharge faces refuse the file for any other
     // value. A tube face is written there as Segment and in the optional meter.tube, which they ignore:
     // 1 Panaplex, 2 Nixie. The number keeps the longest file within MaxBytes. The key counts only with the
@@ -737,7 +751,9 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     if (!values.meter.f4.temperature) meter["f4_temperature"] = false;
     if (!values.meter.f4.currentLoop) meter["f4_current_loop"] = false;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
-    if (values.continuityFlash) meter["continuity_flash"] = true; // Beep alone (the default): as older files.
+    // Beep alone (the default) leaves the key out, as older files.
+    if (values.continuityFlash && values.continuityFlash < Preferences::ContinuityFlashModes)
+        meter["continuity_flash"] = continuityFlashes[values.continuityFlash];
     if (values.meter.f2Priority && values.meter.f2Priority < MeterPreferences::F2Priorities)
         meter["f2_priority"] = f2Priorities[values.meter.f2Priority]; // Only a chosen function: Default is the key absent.
     meter["bar_scale_unit"] = values.meter.barUnit;

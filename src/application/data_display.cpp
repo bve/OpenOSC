@@ -402,7 +402,7 @@ void ApplicationController::displayData(uint32_t now) {
         const double charge = meter.charge().coulombs(); // The charge remains live when the main digits are held.
         // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way).
         const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
-        // DMM continuity Beep + flash: the probes on a closed circuit now, as the meter's beeper.
+        // DMM continuity, a flash mode: the probes on a closed circuit now, as the meter's beeper.
         const bool continuity = prefs_.continuityFlash && dmm::Continuity::closed(meter.latest());
         const bool currentLoop = meter.currentLoop();
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
@@ -416,6 +416,7 @@ void ApplicationController::displayData(uint32_t now) {
                                           warning, prefs_.meter.voltageWarningColor, &gauge, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
             context.dbmOhms = prefs_.meter.dbm().ohms;
             context.continuity = continuity;
+            context.continuityFlashMode = prefs_.continuityFlash;
             context.qcActive = qc_.enabled;
             context.qcVerdict = qcVerdict_;
             if (qc_.directional && qcVerdict_ != dmm::QcVerdict::None) {

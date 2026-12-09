@@ -86,7 +86,8 @@ unsigned SettingsProperties::options(unsigned row) const {
     switch (action(row)) {
     case Action::Language: return i18n::languageCount();
     case Action::ShowFps: return 3;
-    case Action::ClockIndicator: case Action::SwapChannels: case Action::MeterContinuityFlash: return 2;
+    case Action::ClockIndicator: case Action::SwapChannels: return 2;
+    case Action::MeterContinuityFlash: return Preferences::ContinuityFlashModes;
     case Action::AdjustmentPopups: return AdjustmentScreenCount;
     case Action::PanDirection: case Action::MenuLeftKey: case Action::KeepScopeZoom:
     case Action::InvertScaleKeys: case Action::ChannelMenuCycle: case Action::GeneratorReference:
@@ -158,7 +159,13 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
     case Action::BatteryDisplay: text(Batteries[index % 3]); break;
     case Action::BatteryColor: utf8::copy(output, capacity, index < ColorRows::CustomOption ? ColorRows::optionName(index) : ""); break;
     case Action::ShowFps: { static constexpr TextId counters[] = {TextId::Off, TextId::CounterFps, TextId::CounterSampleRate}; text(counters[index % 3]); break; }
-    case Action::MeterContinuityFlash: text(index ? TextId::ContinuityBeepFlash : TextId::ContinuityBeep); break;
+    case Action::MeterContinuityFlash: { // In dmm::Continuity::FlashMode's order.
+        static constexpr TextId names[] = {TextId::ContinuityBeep, TextId::ContinuityBeepFlash,
+                                           TextId::ContinuityBeepWhiteFlash, TextId::ContinuityBeepTopFlash};
+        static_assert(sizeof names / sizeof *names == Preferences::ContinuityFlashModes);
+        text(names[index % Preferences::ContinuityFlashModes]);
+        break;
+    }
     case Action::PanDirection: text(index ? TextId::PanMoveWaveform : TextId::PanMoveView); break;
     case Action::MenuLeftKey: text(index ? TextId::LeftKeyStep : TextId::Back); break;
     case Action::AutoOffset: text(index ? TextId::AutoOffsetKeepZero : TextId::Auto); break;
@@ -292,7 +299,7 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
     case Action::Language: prefs_.language = uint8_t(index); break;
     case Action::ShowFps: prefs_.showFps = index; break;
     case Action::ClockIndicator: prefs_.clockIndicator = index; break;
-    case Action::MeterContinuityFlash: prefs_.continuityFlash = index != 0; break;
+    case Action::MeterContinuityFlash: prefs_.continuityFlash = uint8_t(index); break;
     case Action::KeepScopeZoom: prefs_.scope.keys.keepZoom = index != 0; break;
     case Action::InvertScaleKeys: prefs_.scope.keys.invertScale = index != 0; break;
     case Action::ChannelMenuCycle: prefs_.scope.keys.channelMenuCycle = index != 0; break;

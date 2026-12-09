@@ -56,10 +56,11 @@ struct Preferences {
     // Inherit keeps the current screen's text color. The low-battery warning always takes priority.
     uint8_t batteryColor = ColorValue::Inherit;
     static constexpr bool batteryColorValid(uint8_t color) { return color < ColorCatalog::Swatches || color == ColorValue::Inherit; }
-    // Settings > Display > DMM: continuity: 0 beep (the meter's own, older files), 1 beep and the DMM
-    // body flashes yellow on a closed circuit (dmm::Continuity::closed, ui::MeterScreen::flash). The
-    // same padding.
+    // Settings > Display > DMM: continuity (dmm::Continuity::FlashMode): 0 beep only (the meter's own,
+    // older files), 1 beep and the DMM body flashes yellow on a closed circuit, 2 beep and white flash,
+    // 3 beep and top flash only (dmm::Continuity::closed, ui::MeterScreen::flash). The same padding.
     uint8_t continuityFlash = 0;
+    static constexpr uint8_t ContinuityFlashModes = 4;
     uint32_t generatorArbitraryRate = 1024000;
     bool menuLeftStep = false; // Settings > Display > Left key in menus. Uses the padding before generatorMillihertz.
     MenuContrast menuContrast = MenuContrast::Theme; // Settings > Display > Menu contrast (GitHub #44). The same padding.
@@ -129,7 +130,7 @@ struct Preferences {
                generatorDutyPermille <= generator::Capabilities::MaximumDutyPermille &&
                generatorAmplitudeMillivolts <= generator::Capabilities::amplitudeLimitMillivolts(generator::Shape(generatorShape), generatorMillihertz) &&
                (!generator::Capabilities::AmplitudeStepMillivolts || !(generatorAmplitudeMillivolts % (generator::Capabilities::AmplitudeStepMillivolts ? generator::Capabilities::AmplitudeStepMillivolts : 1))) &&
-               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && continuityFlash<2 && companionWifiMode()<3 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
+               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && continuityFlash<ContinuityFlashModes && companionWifiMode()<3 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
                generatorMaximumCode<=4095 && scope.valid() && meter.valid() && idle.valid() &&
                scope::SamplePlan::calculate(timebaseNs,
                     scope::RecordBudget::perChannel(scope.recordPoints,scope::RecordBudget::channels(scope.enabled[0],scope.enabled[1])),

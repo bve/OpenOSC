@@ -42,7 +42,7 @@ enum class SettingsAction : uint8_t {
     GuideMenu, GuideMenuHold, GuideHold, GuideHoldHold, GuideRel, GuideRelHold, GuideAuto, GuideAutoHold, GuideHoldMode,
     ClearCsvLogs, ClearSessions, ChannelMenuCycle,
     BatteryColor, // Settings > Display > Battery color (GitHub #502): Default or a named colour.
-    MeterContinuityFlash // Settings > Display > DMM: continuity: Beep, or Beep + Flash (Preferences::continuityFlash).
+    MeterContinuityFlash // Settings > Display > DMM: continuity: Beep, or Beep and a flash mode (Preferences::continuityFlash).
 };
 struct SettingsEntry {
     TextId name;

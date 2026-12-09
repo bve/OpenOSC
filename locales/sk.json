@@ -166,7 +166,9 @@
         "settings_dmm_remember_function": "DMM: zapamätať funkciu",
         "settings_dmm_continuity": "DMM: kontinuita",
         "continuity_beep": "Pípnutie",
-        "continuity_beep_flash": "Pípnutie + záblesk",
+        "continuity_beep_flash": "Pípnutie + žltý záblesk",
+        "continuity_beep_white_flash": "Pípnutie + biely záblesk",
+        "continuity_beep_top_flash": "Pípnutie + horný záblesk",
         "settings_auto_key": "AUTO klávesa",
         "settings_auto_offset": {
             "full": "AUTO vertikálny posun",

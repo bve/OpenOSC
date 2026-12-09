@@ -101,18 +101,31 @@ void MeterScreen::style(unsigned face, unsigned palette, const MeterAppearance &
         lv_obj_set_style_text_font(line, base_.text(MeterRole::Details, details), 0);
     paint();
 }
-// The body's colours: the base look, or under a continuity flash the yellow body with every text and
-// mark on it in black (readable on yellow). Only colours: nothing is placed, shown or hidden (a menu
-// may be open). The cards are style()'s.
+// The body's colours: the base look, or under a Yellow or White continuity flash that body with every
+// text and mark on it black. A Top flash (digital) makes the body's top a yellow band under the status
+// bar (band()) with the sign row's texts and marks on it black: the sign, the jacks, the meta group and
+// a large reading's unit; the rest keeps the base look. The status bar is the view's
+// (ApplicationView::paintStatusIndicators). Only colours and the band: nothing else is placed, shown
+// or hidden (a menu may be open). The cards are style()'s.
 void MeterScreen::paint() {
+    using Mode = dmm::Continuity::FlashMode;
     look_ = base_;
-    if (flashing_) {
+    if (banded()) {
+        for (MeterRole role : {MeterRole::Function, MeterRole::Details, MeterRole::Mode, MeterRole::Range})
+            look_.colors[unsigned(role)] = dmm::Continuity::FlashInk;
+        // Large reading: the unit in the sign row (on a closed circuit never OL, which has no unit).
+        if (largeReading_) look_.colors[unsigned(MeterRole::Unit)] = dmm::Continuity::FlashInk;
+    } else if (flashing_ && (flashMode_ == uint8_t(Mode::YellowFlash) || flashMode_ == uint8_t(Mode::WhiteFlash))) {
+        const bool white = flashMode_ == uint8_t(Mode::WhiteFlash);
+        const uint32_t background = white ? dmm::Continuity::WhiteFlashColor : dmm::Continuity::YellowFlashColor;
+        const uint32_t ink = white ? dmm::Continuity::WhiteFlashInk : dmm::Continuity::FlashInk;
         auto &p = look_.palette;
-        p.background = dmm::Continuity::FlashColor;
-        p.ink = p.muted = p.accent = p.needle = p.alert = dmm::Continuity::FlashInk;
-        p.line = dmm::Continuity::FlashLine; // Separators and unlit segments: still told from lit ones.
-        for (unsigned role = 0; role < unsigned(MeterRole::CardActive); ++role) look_.colors[role] = dmm::Continuity::FlashInk;
-        look_.colors[unsigned(MeterRole::Background)] = dmm::Continuity::FlashColor;
+        p.background = background;
+        p.ink = p.muted = p.accent = p.needle = p.alert = ink;
+        // Separators and unlit segments: still told from lit ones.
+        p.line = white ? dmm::Continuity::WhiteFlashLine : dmm::Continuity::FlashLine;
+        for (unsigned role = 0; role < unsigned(MeterRole::CardActive); ++role) look_.colors[role] = ink;
+        look_.colors[unsigned(MeterRole::Background)] = background;
     }
     auto &elements = host_.elements();
     lv_obj_set_style_bg_color(host_.meterPanel(), lv_color_hex(look_.color(MeterRole::Background)), 0);
@@ -125,12 +138,30 @@ void MeterScreen::paint() {
     host_.meterSummary().palette(look_);
     host_.meterTrend().palette(look_);
     host_.dial().palette(look_);
+    band();
 }
-void MeterScreen::flash(bool on) {
-    if (on == flashing_) return;
+// DMM continuity Top Flash, digital: the body from under the status bar to BandFoot below the sign row
+// (the sign, the jacks, the meta group, a large reading's unit badge: all FunctionIcon::Height from
+// signY_) in yellow, one band with the status bar. Not analog: the dial's face covers its sign row.
+bool MeterScreen::banded() const { return topFlash() && !analog_; }
+void MeterScreen::band() {
+    auto *band = host_.meterBand();
+    if (!band) return;
+    const bool on = banded();
+    if (on) {
+        lv_obj_set_pos(band, 0, 0); // The panel's top: ScreenLayout::Top, right under the status bar.
+        lv_obj_set_size(band, StatusBarLayout::Width, signY_ + FunctionIcon::Height + BandFoot - ScreenLayout::Top);
+        lv_obj_set_style_bg_color(band, lv_color_hex(dmm::Continuity::YellowFlashColor), 0);
+    }
+    if (lv_obj_is_hidden(band) == on) lv_obj_set_hidden(band, !on);
+}
+void MeterScreen::flash(bool on, uint8_t mode) {
+    if (on == flashing_ && mode == flashMode_) return;
     flashing_ = on;
+    flashMode_ = mode;
     paint();
 }
+bool MeterScreen::topFlash() const { return flashing_ && flashMode_ == uint8_t(dmm::Continuity::FlashMode::TopFlash); }
 // Digital (ScreenLayout::digital): the reading block is the sign row (function sign, jacks) over
 // the 64..80 px digits with their unit beside or above them at the right edge, the measurements block
 // the summary (MIN/MAX/AVG, bar; its meta group at the sign row's right) or the trend. Analog (ScreenLayout::analog): the dial
@@ -244,6 +275,7 @@ void MeterScreen::layout(bool analog) {
     char shown[64]; // Its own copy: the label's text changes with the font.
     utf8::copy(shown, sizeof shown, MeterReading::text(value));
     this->reading(shown, shownState_, standalone_); // The row in its new box (an order changes no reading).
+    if (topFlash()) paint(); // The band follows the sign row (digital), or goes with its ink (analog).
 }
 // The sign row's texts: the jacks SideGap after the sign's own ink (DC, AC, a symbol: its width), the
 // meta group (AUTO/MANUAL, range) at the right, against the reading's right edge, or SideGap left of
@@ -407,7 +439,7 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     recording_ = context.recording;
     if (host_.overlayActive()) {
         this->status(result, held, status, context.relative && context.relative->matches(result), context.hold);
-        flash(false); // Never a stale flash under the menu: the next reading after it sets it again.
+        flash(false, flashMode_); // Never a stale flash under the menu: the next reading after it sets it again.
         return;
     }
     auto &elements = host_.elements();
@@ -417,7 +449,7 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     currentLoop_ = loopActive;
     loopSettings_ = context.loopSettings;
     style(context.face, context.palette, context.appearance ? *context.appearance : MeterAppearance());
-    flash(context.continuity);
+    flash(context.continuity, context.continuityFlashMode);
     // The measurements block's rows: MIN/MAX/AVG when shown (Statistics On, the statistics page) or
     // the trend; without them it shrinks (digital) or is absent (analog) and the rest closes up.
     const bool statisticsRows = context.display == 2 || context.showStatistics || context.display == 1;

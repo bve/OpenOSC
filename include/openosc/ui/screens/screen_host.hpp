@@ -82,6 +82,8 @@ public:
     MeterCards &meterCards() { return meterCards_; }
     AnalogDial &dial() { return dial_; }
     lv_obj_t *meterPanel() const { return meterPanel_; } // The DMM body's background, behind every element.
+    // On the panel, behind everything on it: the DMM continuity Top Flash's band (MeterScreen places it).
+    lv_obj_t *meterBand() const { return meterBand_; }
     void chromeBackground(uint32_t color);
     bool overlayActive() const { return overlay_; }
     // The protocol decoder's view on the Scope (plan §4.1, §4.2): Split and Decoder only take the
@@ -103,7 +105,7 @@ private:
     void placeScope(); // The Scope's blocks at their spans for scopeOrder_.
     void placeGenerator(); // The generator's blocks at their spans for generatorOrder_.
     void paintScope(); // The Scope's colours from theme(): waveform, footer, chrome.
-    lv_obj_t *root_ = nullptr, *chrome_ = nullptr, *meterPanel_ = nullptr;
+    lv_obj_t *root_ = nullptr, *chrome_ = nullptr, *meterPanel_ = nullptr, *meterBand_ = nullptr;
     lv_obj_t *qc_ = nullptr; // The QC pill (qc()), in the chrome after the state pill.
     char qcText_[24] = "";
     uint32_t qcBackground_ = 0, qcInk_ = 0;
