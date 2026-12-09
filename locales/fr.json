@@ -1581,6 +1581,7 @@
         "decoder_parity": "Parité",
         "decoder_stop_bits": "Bits stop",
         "decoder_bit_order": "Ordre bits",
+        "decoder_data_as": "Données en",
         "decoder_dshot_bidirectional": "Bidirectionnel",
         "decoder_dshot_normal": "Unidirectionnel",
         "decoder_idle_level": "Niveau repos",

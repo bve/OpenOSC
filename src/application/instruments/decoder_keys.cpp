@@ -293,7 +293,8 @@ void ApplicationController::showDecoder(uint32_t now) {
     ui::DecodeTable::Content table;
     table.set = shown; table.sets = &results; table.revision = results.revision(); table.selected = decoderRow_;
     table.empty = tr(decoding::TableText::empty(shown, decoder_.running()));
-    table.settings = &decoder_.settings(); table.detail = decoderDetail_; table.detailLine = decoderLine_;
+    table.settings = &decoder_.settings(); table.ascii = decoder_.settings().uart.ascii;
+    table.detail = decoderDetail_; table.detailLine = decoderLine_;
     view_.decoderResults(table, info, view_.traceDrawn() ? shown : nullptr);
 }
 } // namespace openosc

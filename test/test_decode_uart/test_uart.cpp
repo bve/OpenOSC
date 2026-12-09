@@ -1,6 +1,9 @@
 // UART decoder (src/decode/protocols/uart.cpp) on synthetic lines: 1 MS/s, 100 kBd, 10 points a bit.
 #include "openosc/decode/protocols/uart.hpp"
+#include "openosc/decode/settings.hpp"
+#include "openosc/decode/table_text.hpp"
 #include <unity.h>
+#include <cstring>
 #include <vector>
 
 using namespace openosc;
@@ -141,6 +144,68 @@ void test_uart_payload_can_reclaim_timing_storage() {
     }
     TEST_ASSERT_EQUAL_UINT(ResultSet::Pool, stored);
     TEST_ASSERT_EQUAL_UINT(0, result.lost());
+}
+
+// GitHub #477: with Data as ASCII the table shows a row's bytes as characters, Detail's rule (printable
+// 32..126 as they are, any other byte '.'), cut with '~' when they do not fit; HEX stays the default.
+void test_table_row_shows_ascii() {
+    Line line;
+    line.hold(1, 30);
+    for (uint8_t c : {uint8_t('H'), uint8_t('i'), uint8_t('!'), uint8_t(0x0D), uint8_t(0x0A)}) { line.character(c, 8, -1, 1); line.hold(1, 1); }
+    line.hold(1, 40);
+    decode(line, options8N1());
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    TableText::Line text;
+    TableText::row(result, 0, TableText::unit(result), false, text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(std::strstr(text, "48 69 21 0D 0A"), text);
+    TableText::row(result, 0, TableText::unit(result), false, text, true);
+    TEST_ASSERT_NOT_NULL_MESSAGE(std::strstr(text, " Hi!.. "), text);
+    TEST_ASSERT_NULL_MESSAGE(std::strstr(text, "48 69"), text);
+    TEST_ASSERT_EQUAL_UINT(TableText::Columns, std::strlen(text));
+}
+
+void test_table_row_ascii_is_cut_with_tilde() {
+    Line line;
+    line.hold(1, 30);
+    for (unsigned i = 0; i < 40; ++i) { line.character(uint8_t('a' + i % 26), 8, -1, 1); line.hold(1, 1); }
+    line.hold(1, 40);
+    decode(line, options8N1());
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    TableText::Line text;
+    TableText::row(result, 0, TableText::unit(result), false, text, true);
+    TEST_ASSERT_NOT_NULL_MESSAGE(std::strstr(text, "abcdefghij"), text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(std::strchr(text, '~'), text);
+    TEST_ASSERT_EQUAL_UINT(TableText::Columns, std::strlen(text));
+}
+
+void test_table_row_nine_bit_stays_hex() { // A 9-bit character is no ASCII: the row keeps its HEX.
+    Line line;
+    line.hold(1, 30);
+    line.character(0x141, 9, -1, 1);
+    line.hold(1, 40);
+    auto options = options8N1();
+    options.format.dataBits = 9;
+    decode(line, options);
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    TableText::Line text;
+    TableText::row(result, 0, TableText::unit(result), false, text, true);
+    TEST_ASSERT_NOT_NULL_MESSAGE(std::strstr(text, "141"), text);
+}
+
+// The setting is display only: it is saved (Settings differ) but the result's hash is the same, so
+// DecodeJob::configure keeps the result on show when HEX / ASCII is switched (in HOLD too).
+void test_ascii_setting_keeps_the_result() {
+    Settings hex;
+    hex.enabled = 1;
+    hex.protocol = Protocol::Rs485;
+    Settings ascii = hex;
+    ascii.uart.ascii = 1;
+    TEST_ASSERT_TRUE(hex.valid());
+    TEST_ASSERT_TRUE(ascii.valid());
+    TEST_ASSERT_TRUE(hex != ascii);
+    TEST_ASSERT_EQUAL_HEX32(hex.hash(), ascii.hash());
+    ascii.uart.ascii = 2;
+    TEST_ASSERT_FALSE(ascii.valid());
 }
 
 void test_stop_bit_at_space_is_framing_error() {
@@ -311,6 +376,10 @@ int main() {
     RUN_TEST(test_byte_0x55_8n1);
     RUN_TEST(test_close_characters_form_one_event);
     RUN_TEST(test_grouped_nine_bit_characters_keep_their_own_intervals);
+    RUN_TEST(test_table_row_shows_ascii);
+    RUN_TEST(test_table_row_ascii_is_cut_with_tilde);
+    RUN_TEST(test_table_row_nine_bit_stays_hex);
+    RUN_TEST(test_ascii_setting_keeps_the_result);
     RUN_TEST(test_uart_payload_can_reclaim_timing_storage);
     RUN_TEST(test_stop_bit_at_space_is_framing_error);
     RUN_TEST(test_wrong_even_parity_is_flagged);
