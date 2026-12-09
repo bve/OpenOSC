@@ -363,7 +363,6 @@ void test_companion_retention_round_trip() {
     TEST_ASSERT_FALSE(decoded.companionInstalled()); // Absent: none fitted.
     TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
 }
-}
 
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
 // Both, Off by default. Off leaves both keys out (older builds never see them); Both writes the Scope's key
