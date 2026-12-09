@@ -33,6 +33,7 @@ reference with the intended USB connection in place before attaching the probes.
 | RO line | CH1, CH2 | Receiver source only |
 | Baud, Data bits, Parity, Stop bits, Bit order | as UART | RS-485 only; DMX512 is fixed at 250 kbaud 8N2, LSB first |
 | Detect baud | in HOLD | RS-485 only; works on CH1 − CH2 too |
+| Data as | `HEX` (default), `ASCII` | RS-485 only; the table shows a row's bytes as characters, a byte outside 32..126 as `.` |
 | Polarity | `Normal (idle high)`, `Inverted (idle low)` | Normal: the line idles (MARK) where CH1 − CH2, or RO, is high |
 | CH1-CH2 thr | default 0 V | The centre of the decision band for CH1 − CH2 |
 | Hysteresis | Auto, Manual | The total width of the band around the threshold |
