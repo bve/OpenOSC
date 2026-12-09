@@ -155,7 +155,9 @@
         "settings_dmm_remember_function": "DMM: памʼятати функцію",
         "settings_dmm_continuity": "DMM: продзвонка",
         "continuity_beep": "Звук",
-        "continuity_beep_flash": "Звук + спалах",
+        "continuity_beep_flash": "Звук + жовтий спалах",
+        "continuity_beep_white_flash": "Звук + білий спалах",
+        "continuity_beep_top_flash": "Звук + верхній спалах",
         "settings_auto_key": "Клавіша AUTO",
         "settings_auto_offset": {
             "full": "Вертикальне зміщення AUTO",

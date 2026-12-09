@@ -161,9 +161,11 @@
         "settings_appearance": "Appearance",
         "settings_reading_digits_size": "Reading digits size",
         "settings_dmm_remember_function": "DMM: remember function",
-        "settings_dmm_continuity": {"full": "DMM: continuity", "note": "Settings > Display choice: what the DMM does on a closed circuit in the continuity function (continuity_beep or continuity_beep_flash)"},
+        "settings_dmm_continuity": {"full": "DMM: continuity", "note": "Settings > Display choice: what the DMM does on a closed circuit in the continuity function (continuity_beep, continuity_beep_flash, continuity_beep_white_flash, or continuity_beep_top_flash)"},
         "continuity_beep": "Beep",
-        "continuity_beep_flash": "Beep + Flash",
+        "continuity_beep_flash": "Beep + Yellow Flash",
+        "continuity_beep_white_flash": "Beep + White Flash",
+        "continuity_beep_top_flash": "Beep + Top Flash",
         "settings_auto_key": "AUTO key",
         "settings_auto_offset": {
             "full": "AUTO vertical offset",

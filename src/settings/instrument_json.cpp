@@ -39,6 +39,20 @@ static_assert(sizeof thermocoupleTypes / sizeof *thermocoupleTypes == unsigned(d
 constexpr const char *factoryRecordFormats[] = {"auto", "long", "compact", "mkr"}; // FactoryRecordPolicy.
 constexpr const char *displays[] = {"primary", "statistics", "trend", "analog"};
 constexpr const char *faces[] = {"ibm", "mono", "segment"}, *palettes[] = {"dark", "amber", "paper"};
+// multimeter.continuity_flash (Preferences::continuityFlash): the DMM continuity flash mode.
+// Older files carried it as a boolean (false: Beep, true: Beep + Yellow Flash), still read. Any other
+// value (a mode a newer build added, a number) is Beep: the file is kept, only the flash is off.
+constexpr const char *continuityFlashes[] = {"beep", "yellow", "white", "top"};
+static_assert(sizeof continuityFlashes / sizeof *continuityFlashes == Preferences::ContinuityFlashModes);
+void continuityFlash(JsonObjectConst object, uint8_t &value) {
+    if (!object.containsKey("continuity_flash")) return;
+    const JsonVariantConst key = object["continuity_flash"];
+    if (key.is<bool>()) { value = uint8_t(key.as<bool>()); return; }
+    value = 0;
+    if (!key.is<const char *>()) return;
+    for (unsigned i = 0; i < Preferences::ContinuityFlashModes; ++i)
+        if (!std::strcmp(key.as<const char *>(), continuityFlashes[i])) { value = uint8_t(i); return; }
+}
 constexpr uint32_t trendSpans[] = {10, 30, 60, 120, 300, 600, 1800, 3600}; // dmm::History::SpanSeconds.
 constexpr const char *presets[] = {"custom", "hybrid"}; // meter.appearance_preset (MeterPreferences::preset).
 // scope.keys (ScopeKeys): AUTO and the F2/F4 holds, in the order of their enums.
@@ -385,11 +399,11 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !choice(meter, "display", output.meter.display, displays) ||
         !boolean(meter, "large_reading", output.meter.largeReading) ||
         !boolean(meter, "remember_function", output.meterRememberFunction) ||
-        !boolean(meter, "continuity_flash", output.continuityFlash) ||
         !boolean(meter, "statistics", output.meter.statistics) || !boolean(meter, "bar_graph", output.meter.bar) ||
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
         !choice(meter, "palette", output.meter.palette, palettes) || !choice(meter, "appearance_preset", output.meter.preset, presets)) return false;
+    continuityFlash(meter, output.continuityFlash); // Never refuses the file: an unknown mode is Beep.
     // A Statistics display saved with the statistics on (no longer offered) opens as Primary.
     if (!MeterPreferences::displayOffered(output.meter.display, output.meter.statistics)) output.meter.display = 0;
     if (meter["appearance"].is<JsonObjectConst>()) appearance(meter["appearance"].as<JsonObjectConst>(), output.meter.appearance);
@@ -564,7 +578,9 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     meter["display"] = displays[values.meter.display]; meter["statistics"] = bool(values.meter.statistics); meter["bar_graph"] = bool(values.meter.bar);
     meter["large_reading"] = values.meter.largeReading;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
-    if (values.continuityFlash) meter["continuity_flash"] = true; // Beep alone (the default): as older files.
+    // Beep alone (the default) leaves the key out, as older files.
+    if (values.continuityFlash && values.continuityFlash < Preferences::ContinuityFlashModes)
+        meter["continuity_flash"] = continuityFlashes[values.continuityFlash];
     meter["bar_scale_unit"] = values.meter.barUnit;
     meter["trend_span_s"] = trendSpans[values.meter.trendSpan < MeterPreferences::TrendSpans ? values.meter.trendSpan : MeterPreferences::DefaultTrendSpan];
     meter["auto"] = bool(values.meter.automatic); meter["range_index"] = values.meter.range;

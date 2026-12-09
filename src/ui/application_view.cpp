@@ -1,6 +1,7 @@
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/scope_styles.hpp"
 #include "openosc/acquisition/trigger_level.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #include <cstdio>
 #include <cstring>
 #include "openosc/ui/scope/format.hpp"
@@ -168,7 +169,7 @@ void ApplicationView::placeClock() {
 void ApplicationView::paintClock() {
     if (!clock_) return;
     const auto &t = shown();
-    const uint32_t ink = ui::ProfileGlyph::color(clockMode_, t.background, t.muted);
+    const uint32_t ink = flashingBar() ? dmm::Continuity::FlashInk : ui::ProfileGlyph::color(clockMode_, t.background, t.muted);
     if (ink == clockInk_) return;
     clockInk_ = ink;
     lv_obj_invalidate(clock_);
@@ -282,9 +283,15 @@ void ApplicationView::counter(bool visible, const char *text) {
 }
 void ApplicationView::multimeter(const dmm::Result &result, bool held, DataStatus status, const ui::MeterContext &context) {
     const auto previous = meter_.paletteScheme();
+    const bool topFlash = meter_.topFlash();
     meter_.update(result, held, status, context);
-    if (meter_.paletteScheme() != previous) paintStatusIndicators();
+    if (meter_.paletteScheme() != previous || meter_.topFlash() != topFlash) {
+        paintStatusIndicators();
+        paintClock();
+    }
 }
+// DMM continuity Beep + Top Flash on now: the status bar yellow with its marks black.
+bool ApplicationView::flashingBar() const { return mode_ == MeasurementMode::Multimeter && meter_.topFlash(); }
 void ApplicationView::scopeAppearance(const ScopeAppearance &appearance) {
     if (!appearance.valid() || appearance == scopeAppearance_) return;
     dismissAdjustment();
@@ -311,7 +318,12 @@ void ApplicationView::paintShell() {
 void ApplicationView::paintStatusIndicators() {
     const auto &theme = shown();
     uint32_t muted = theme.muted, usb = theme.accent, generator = theme.generator;
-    if (mode_ == MeasurementMode::Multimeter && ui::MeterStyles::colorsShell(meter_.paletteScheme())) {
+    if (flashingBar()) {
+        constexpr uint32_t ink = dmm::Continuity::FlashInk;
+        host_.chromeBackground(dmm::Continuity::YellowFlashColor);
+        muted = usb = generator = ink;
+        battery_.colors(ink, ink);
+    } else if (mode_ == MeasurementMode::Multimeter && ui::MeterStyles::colorsShell(meter_.paletteScheme())) {
         const auto &palette = meter_.look().palette;
         host_.chromeBackground(palette.background);
         muted = palette.muted;
@@ -393,7 +405,8 @@ void ApplicationView::paintWireless() {
     const auto &theme = shown();
     const bool shell = mode_ == MeasurementMode::Multimeter && ui::MeterStyles::colorsShell(meter_.paletteScheme());
     const bool idle = wireless_ == companion::Wireless::Idle;
-    const uint32_t ink = shell ? (idle ? meter_.look().palette.muted : meter_.look().palette.accent)
+    const uint32_t ink = flashingBar() ? dmm::Continuity::FlashInk
+                       : shell ? (idle ? meter_.look().palette.muted : meter_.look().palette.accent)
                                : (idle ? theme.muted : theme.accent);
     lv_obj_set_style_image_recolor(wifiIndicator_, lv_color_hex(ink), 0);
 }

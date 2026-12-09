@@ -197,7 +197,9 @@
         "settings_dmm_remember_function": "DMM: recordar función",
         "settings_dmm_continuity": "DMM: continuidad",
         "continuity_beep": "Pitido",
-        "continuity_beep_flash": "Pitido + destello",
+        "continuity_beep_flash": "Pitido + destello amarillo",
+        "continuity_beep_white_flash": "Pitido + destello blanco",
+        "continuity_beep_top_flash": "Pitido + destello superior",
         "settings_auto_key": "Tecla AUTO",
         "settings_auto_offset": {
             "full": "Desplazamiento vertical AUTO",

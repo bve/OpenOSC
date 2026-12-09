@@ -9,6 +9,7 @@
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
 #include "openosc/generator/waveform.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
@@ -685,6 +686,7 @@ int main(int argc, char **argv) {
         ui::MeterContext flashContext;
         flashContext.statistics = &contacts;
         flashContext.continuity = true;
+        flashContext.continuityFlashMode = uint8_t(dmm::Continuity::FlashMode::YellowFlash);
         const auto digitsInk = [&] { return lv_obj_get_style_text_color(view.element(ElementId::Reading), LV_PART_MAIN); };
         // MIN/MAX/AVG keep their Ω on a closed circuit as on OL: it does not come and go with each contact.
         const auto statisticUnits = [&](const char *when) {
@@ -712,6 +714,28 @@ int main(int argc, char **argv) {
             flashContext.continuity = false;
             view.multimeter(open, false, DataStatus::Ok, flashContext);
             statisticUnits("on OL");
+        }
+        // Beep + White Flash: the body light grey, its digits black as on yellow. Beep + Top Flash: the
+        // status bar and the body's top through the sign row flash (the jacks black on yellow), the
+        // digits keep their look.
+        for (const auto mode : {dmm::Continuity::FlashMode::WhiteFlash, dmm::Continuity::FlashMode::TopFlash}) {
+            const bool top = mode == dmm::Continuity::FlashMode::TopFlash;
+            begin(top ? "dmm-continuity-top" : "dmm-continuity-white");
+            flashContext.display = 0;
+            flashContext.continuity = true;
+            flashContext.continuityFlashMode = uint8_t(mode);
+            view.multimeter(closed, false, DataStatus::Ok, flashContext);
+            shot(display);
+            if (lv_color_eq(digitsInk(), lv_color_hex(0)) == top) {
+                std::printf("%s: %s: the digits are %sblack on the continuity flash\n", language.c_str(), screen.c_str(), top ? "" : "not ");
+                ++failed;
+            }
+            if (!lv_color_eq(lv_obj_get_style_text_color(view.element(ElementId::Details), LV_PART_MAIN), lv_color_hex(0))) {
+                std::printf("%s: %s: the jacks are not black on the continuity flash\n", language.c_str(), screen.c_str());
+                ++failed;
+            }
+            flashContext.continuity = false;
+            view.multimeter(closed, false, DataStatus::Ok, flashContext);
         }
         view.multimeter(closed, false, DataStatus::Ok, ui::MeterContext{});
         if (lv_color_eq(digitsInk(), lv_color_hex(0))) {

@@ -327,7 +327,7 @@ void ApplicationController::displayData(uint32_t now) {
         // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way).
         const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
         // DMM continuity Beep + Flash: the probes on a closed circuit now, as the meter's beeper.
-        const bool continuity = prefs_.continuityFlash && dmm::Continuity::closed(meter.latest());
+        const bool continuity = prefs_.continuityFlash > 0 && dmm::Continuity::closed(meter.latest());
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
             lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning ||
             lastMeterContinuity_ != continuity) {
@@ -336,7 +336,7 @@ void ApplicationController::displayData(uint32_t now) {
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
-                                          warning, prefs_.meter.voltageWarningColor, &gauge, continuity};
+                                          warning, prefs_.meter.voltageWarningColor, &gauge, continuity, prefs_.continuityFlash};
             view_.multimeter(reading, meter.holding(), status, context);
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;

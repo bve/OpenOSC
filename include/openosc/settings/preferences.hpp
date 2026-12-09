@@ -73,9 +73,11 @@ struct Preferences {
     // generatorLastOutput is that state (1 on). A byte each, with continuityFlash and companionState
     // after them: the word they free holds it (the struct is at its size limit, 632).
     uint8_t generatorStartup = 0, generatorLastOutput = 0;
-    // Settings > Display > DMM continuity: 0 beep (the meter's own, older files), 1 beep and the DMM
-    // body flashes yellow on a closed circuit (dmm::Continuity::closed, ui::MeterScreen::flash).
+    // Settings > Display > DMM continuity: 0 beep only (the meter's own, older files), 1 beep and the DMM
+    // body flashes yellow on a closed circuit, 2 beep and white flash, 3 beep and top flash only.
+    // (dmm::Continuity::closed, ui::MeterScreen::flash).
     uint8_t continuityFlash = 0;
+    static constexpr uint8_t ContinuityFlashModes = 4;
     // Wireless Module retention: bit 0 = the last user-confirmed link power (0 off, 1 on); bits 1-2 = the
     // last confirmed Wi-Fi mode (protocol::Mode: 0 Off, 1 Station, 2 AccessPoint). At startup
     // serviceCompanion restores the power and re-applies the mode when the power bit is 1. Bit 3 = a
@@ -109,7 +111,7 @@ struct Preferences {
                generatorDutyPermille <= generator::Capabilities::MaximumDutyPermille &&
                generatorAmplitudeMillivolts <= generator::Capabilities::amplitudeLimitMillivolts(generator::Shape(generatorShape), generatorMillihertz) &&
                (!generator::Capabilities::AmplitudeStepMillivolts || !(generatorAmplitudeMillivolts % (generator::Capabilities::AmplitudeStepMillivolts ? generator::Capabilities::AmplitudeStepMillivolts : 1))) &&
-               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && continuityFlash<2 && companionWifiMode()<3 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
+               generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && continuityFlash<ContinuityFlashModes && companionWifiMode()<3 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
                generatorMaximumCode<=4095 && scope.valid() && meter.valid() && idle.valid() &&
                scope::SamplePlan::calculate(timebaseNs,
                     scope::RecordBudget::perChannel(scope.recordPoints,scope::RecordBudget::channels(scope.enabled[0],scope.enabled[1])),
