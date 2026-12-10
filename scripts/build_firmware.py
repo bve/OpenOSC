@@ -68,6 +68,7 @@ ESP_TARGETS = (ESP32C3, ESP32S3)
 PANEL_ASSET = "openosc-panel.html.gz"
 PANEL_RELEASES = "https://github.com/Fyfar/openosc-panel/releases"
 PANEL_SIZE_LIMIT = 218_000  # The upstream CI limit for the companion bundle.
+PANEL_LOCAL_SIZE_LIMIT = 400_000  # A bundle built from panel/ (more languages); the companion slot has room.
 STM32_BUILDS = (
     ("zt703s", "recovery", "firmware"),
     ("zt706s", "zt706s_recovery", "zt706s_firmware"),
@@ -85,8 +86,16 @@ def download_panel(output, tag=None):
         if error.code == 404:
             raise ValueError(f"No {PANEL_ASSET} found at {url}. Panel releases include it starting with v0.31.0.") from error
         raise
-    if len(data) > PANEL_SIZE_LIMIT:
-        raise ValueError(f"OpenOSC Panel bundle exceeds {PANEL_SIZE_LIMIT:,} bytes")
+    check_panel(data, PANEL_SIZE_LIMIT)
+    stage_panel(output, data)
+    print(f"OpenOSC Panel from {url} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
+    return data
+
+
+def check_panel(data, limit):
+    """Reject a Panel bundle that is too large, not gzip or not HTML."""
+    if len(data) > limit:
+        raise ValueError(f"OpenOSC Panel bundle exceeds {limit:,} bytes")
     try:
         with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
             start = stream.read(512).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
@@ -97,8 +106,13 @@ def download_panel(output, tag=None):
     except (OSError, EOFError, zlib.error) as error:
         raise ValueError(f"Invalid OpenOSC Panel gzip bundle: {error}") from error
 
+
+def local_panel(output, path):
+    """Use a Panel bundle built from this repository's panel/ folder (npm run bundle there)."""
+    data = Path(path).read_bytes()
+    check_panel(data, PANEL_LOCAL_SIZE_LIMIT)
     stage_panel(output, data)
-    print(f"OpenOSC Panel from {url} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
+    print(f"OpenOSC Panel from {path} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
     return data
 
 
@@ -283,6 +297,8 @@ def main():
                         help="Build only the Wireless Module images. Add --release-dir to stage both ZIPs.")
     parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the Wireless Module images")
     parser.add_argument("--panel-tag", help="Fetch a specific OpenOSC Panel release tag instead of latest")
+    parser.add_argument("--panel-file", type=Path,
+                        help="Use this openosc-panel.html.gz (built from panel/) instead of downloading a release")
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
     options = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
@@ -293,10 +309,18 @@ def main():
             parser.error("--panel-tag requires --panel")
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", options.panel_tag):
             parser.error("--panel-tag must be a release tag such as v0.31.0")
+    if options.panel_file is not None:
+        if not options.panel:
+            parser.error("--panel-file requires --panel")
+        if options.panel_tag is not None:
+            parser.error("--panel-file and --panel-tag cannot be combined")
     panel = None
     if options.panel:
         try:
-            panel = download_panel(ESP_TARGETS[0].output(panel=True), options.panel_tag)
+            if options.panel_file is not None:
+                panel = local_panel(ESP_TARGETS[0].output(panel=True), options.panel_file)
+            else:
+                panel = download_panel(ESP_TARGETS[0].output(panel=True), options.panel_tag)
         except (OSError, HTTPException, ValueError) as error:
             parser.error(f"Cannot prepare the OpenOSC Panel release bundle. {error}")
         for target in ESP_TARGETS[1:]:

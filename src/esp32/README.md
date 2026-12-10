@@ -126,6 +126,9 @@ root. The script uses the standard Python library to download the official
 <https://github.com/Fyfar/openosc-panel/releases/latest/download/openosc-panel.html.gz> and stages it as
 `build/esp32c3/panel/openosc-panel.html.gz` and `build/esp32s3/panel/openosc-panel.html.gz`. Panel releases have included this asset since v0.31.0.
 Add `--panel-tag v0.31.0` to embed a specific release.
+To embed the Panel from this repository's `panel/` folder (it has the interface languages), build its bundle
+with `cd panel && npm ci && npm run build:bundle` and add
+`--panel-file panel/dist/bundle/openosc-panel.html.gz`; see `panel/FORK-NOTES.md`.
 The build needs no Node.js, npm or local Panel checkout. The images are written under
 `build/esp32c3/panel/` and `build/esp32s3/panel/`, and both release ZIPs contain the Panel build.
 Omit `--esp32-only` to stage a full release. The `esp32c3-supermini-panel` and
@@ -212,6 +215,28 @@ After detaching a standalone probe, the ESP returns to deep sleep until the inst
 The two-wire connection supports software reset through SWD. For hardware reset or connect-under-reset, wire **GPIO6** on the SuperMini to **NRST** on the target. GPIO6 is open drain. With the wire installed, add `-c 'reset_config srst_only srst_nogate connect_assert_srst'` to the OpenOCD command.
 
 [Arm CMSIS-DAP commands](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Commands__gr.html) · [OpenOCD debug adapter configuration](https://openocd.org/doc/html/Debug-Adapter-Configuration.html)
+
+## Web interface language
+
+The module's web pages are English. They translate themselves in the browser into the language chosen with the
+selector in the page header, or into the language of the browser until a language has been chosen. The module
+keeps the choice in its flash (NVS), so it applies in every browser and survives a restart. Pages that Recovery serves
+stay English.
+
+The [OpenOSC Panel](#built-in-openosc-panel) that the module serves has no language button of its own: it reads
+`GET /language.json` (`{"language":"de"}`, or `""` while none has been chosen) when it starts and shows the language
+set on the module's overview page. A Panel opened elsewhere (downloaded file, another host) uses the browser language.
+
+Available: English, Deutsch, Español, Français, Italiano, Русский, Українська and 简体中文 (`zh-CN`). A browser that asks for any
+Chinese (`zh`, also `zh-TW`) gets the Simplified Chinese pages.
+
+Each language is a dictionary in `main/i18n_<lang>.hpp`. A key is the English text of the page, a value is its
+translation, and `{name}` marks a value that the page inserts. `{chip}` stands for the chip name (ESP32-C3 or ESP32-S3). A text without an entry stays English.
+Texts of files and folders on the instrument are never translated.
+
+To add a language, copy `main/i18n_de.hpp` to `main/i18n_<lang>.hpp`, translate the values and add the language
+to `Languages` in `main/i18n.hpp`. `python3 check_web_i18n.py` reports keys that no longer occur in the sources, entries whose
+placeholders differ from their key and page texts that have no entry.
 
 ## Update the module over Wi-Fi
 
