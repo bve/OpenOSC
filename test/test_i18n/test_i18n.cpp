@@ -90,6 +90,14 @@ void test_missing_variants_resolve_within_the_language() {
         }
 }
 
+// The table holds only the variants that differ: each one is still found.
+void test_each_variant_is_found() {
+    const uint8_t en = i18n::find("en");
+    TEST_ASSERT_EQUAL_STRING("Peak {0}, largest free block {1}", tr(en, TextId::MemoryHeapDetail, Variant::Full));
+    TEST_ASSERT_EQUAL_STRING("Peak {0}, largest block {1}", tr(en, TextId::MemoryHeapDetail, Variant::Short));
+    TEST_ASSERT_EQUAL_STRING("Peak {0}, block {1}", tr(en, TextId::MemoryHeapDetail, Variant::Compact));
+}
+
 void test_templates_reorder_arguments() {
     char out[32];
     const char *two[] = {"A", "B"};
@@ -145,6 +153,7 @@ int main(int, char **) {
     RUN_TEST(test_language_switching_changes_texts_and_revision);
     RUN_TEST(test_every_text_of_every_language_is_valid_utf8_and_not_empty);
     RUN_TEST(test_missing_variants_resolve_within_the_language);
+    RUN_TEST(test_each_variant_is_found);
     RUN_TEST(test_templates_reorder_arguments);
     RUN_TEST(test_templates_truncate_on_a_code_point);
     RUN_TEST(test_utf8_boundaries);
