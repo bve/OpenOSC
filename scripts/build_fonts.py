@@ -38,7 +38,12 @@ def download(url, path, digest):
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(url, timeout=60) as response:
-            path.write_bytes(response.read())
+            data = response.read()
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != digest:
+            raise SystemExit(f"{path.name}: SHA-256 {actual}, expected {digest}")
+        path.write_bytes(data)
+        return
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != digest:
         raise SystemExit(f"{path.name}: SHA-256 {actual}, expected {digest}")
@@ -65,10 +70,10 @@ def prepare(m):
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
             axes = {"wght": instance["wght"]}
-            font = TTFont(variable)
-            if any(a.axisTag == "wdth" for a in font["fvar"].axes):
-                axes["wdth"] = instance.get("wdth", 100)
-            instantiateVariableFont(font, axes, inplace=True).save(path)
+            with TTFont(variable) as font:
+                if any(a.axisTag == "wdth" for a in font["fvar"].axes):
+                    axes["wdth"] = instance.get("wdth", 100)
+                instantiateVariableFont(font, axes, inplace=True).save(path)
     icons = CACHE / "sources/tabler-icons.ttf"
     if not icons.exists():
         import io
@@ -77,8 +82,16 @@ def prepare(m):
             data = response.read()
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             member = next(x for x in archive.getmembers() if x.name.endswith("/tabler-icons.ttf"))
-            icons.write_bytes(archive.extractfile(member).read())
-    if hashlib.sha256(icons.read_bytes()).hexdigest() != m["icons"]["sha256"]:
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                raise SystemExit("Tabler icon font missing from archive")
+            with extracted:
+                icon_bytes = extracted.read()
+        if hashlib.sha256(icon_bytes).hexdigest() != m["icons"]["sha256"]:
+            raise SystemExit("Tabler icon font hash mismatch")
+        icons.parent.mkdir(parents=True, exist_ok=True)
+        icons.write_bytes(icon_bytes)
+    elif hashlib.sha256(icons.read_bytes()).hexdigest() != m["icons"]["sha256"]:
         raise SystemExit("Tabler icon font hash mismatch")
     return icons
 
@@ -110,7 +123,8 @@ def plan(m):
     static = {name: {int(c, 16) for c in item["codepoints"]} for name, item in localized.get("static", {}).items()}
     for face in localized["faces"]:
         source, instance = find(m, face)
-        cmap = TTFont(instance_path(source, instance)).getBestCmap()
+        with TTFont(instance_path(source, instance)) as font:
+            cmap = font.getBestCmap()
         fallback = localized["fallback"][face]
         kept = static.get(fallback, set()) # Drawn by a static font in the chain: not generated here.
         own = sorted((set(c for c in used if c in cmap) | set(map(ord, m["converter"]["default_symbols"]))) - kept)
