@@ -161,8 +161,8 @@ FileStorage::Status FileStorage::finishUpload() {
     if (!upload_ || left_) return Status::Invalid;
     if (!mayModify_) return Status::Busy;
     const auto closed = f_close(&file_);
-    if (closed != FR_OK) return status(closed);
     upload_ = false;
+    if (closed != FR_OK) return status(closed);
     const auto result = f_rename(Stage, path_[0]);
     if (result == FR_OK) staged_ = false;
     return status(result);
