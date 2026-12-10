@@ -135,6 +135,11 @@ class Validation(unittest.TestCase):
     def test_unknown_variant_field(self):
         refused(self, {"en": {**ENGLISH, "bad": {"full": "x", "tiny": "y"}}}, "unknown field(s) tiny")
 
+    def test_non_string_note_refused(self):
+        for bad_note in (None, 0, False, [], {}):
+            with self.subTest(note=bad_note):
+                refused(self, {"en": {**ENGLISH, "bad": {"full": "x", "note": bad_note}}}, ".note: a string is required")
+
     def test_file_encoding(self):
         english = json.dumps({"schema": 1, "language": {"code": "en", "name": "English", "english": "English"},
                               "strings": ENGLISH}).encode()
