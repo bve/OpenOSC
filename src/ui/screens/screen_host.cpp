@@ -78,6 +78,11 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
     lv_obj_remove_style_all(meterPanel_);
     lv_obj_set_scrollable(meterPanel_, false);
     lv_obj_set_style_bg_opa(meterPanel_, LV_OPA_COVER, 0);
+    // The panel's first child: under its meta group (created after it) and every element on the screen.
+    meterBand_ = lv_obj_create(meterPanel_);
+    lv_obj_remove_style_all(meterBand_);
+    lv_obj_set_style_bg_opa(meterBand_, LV_OPA_COVER, 0);
+    lv_obj_set_hidden(meterBand_, true);
     for (unsigned i = 0; i < ElementCount; ++i) {
         const auto id = static_cast<ElementId>(i);
         lv_obj_t *object;

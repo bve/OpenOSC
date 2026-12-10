@@ -26,6 +26,7 @@ public:
     // Digital without statistics or without the bar: the free rows split into equal gaps (above the
     // reading, between it and the measurements, below them), each at least MinGap for the larger digits.
     static constexpr int MinGap = 6;
+    static constexpr int BandFoot = 2; // DMM continuity Top Flash: the band's rows below the sign row.
     using InstrumentScreen::InstrumentScreen;
     void activate(const ApplicationState &state) override;
     void update(const dmm::Result &result, bool held, DataStatus status, const MeterContext &context);
@@ -43,8 +44,13 @@ public:
     const BlockSpan &digitalSpan(DigitalBlock block) const { return digitalSpans_[unsigned(block)]; }
     const BlockSpan &analogSpan(AnalogBlock block) const { return analogSpans_[unsigned(block)]; }
 
-    const MeterLook &look() const { return look_; } // What is applied (tests).
+    // The look the settings resolve to (tests, the status bar's shell colours): a continuity flash's
+    // body (paint) never reaches the status bar.
+    const MeterLook &look() const { return base_; }
     unsigned paletteScheme() const { return palette_; }
+    // DMM continuity Beep + Top Flash on now: the status bar flashes (ApplicationView::paintStatusIndicators),
+    // and on the digital body its top through the sign row (band()); the rest keeps its look.
+    bool topFlash() const;
     const lv_area_t &readingBox() const { return readingBox_; } // The reading row's box (tests).
 
 private:
@@ -58,9 +64,20 @@ private:
     void centre(); // Digital: the digits (and the AC frequency) centred under the sign row.
     void meta(); // Digital: the meta group left of the unit above the digits (or at the edge), the jacks clear of it.
     void cards(dmm::Function function, bool beeper, bool currentInput, unsigned focus, const char *unit);
+    // DMM continuity flash (MeterContext::continuity, the mode dmm::Continuity::FlashMode): Yellow or
+    // White, the body in that colour with its text and marks black while on, its look again at once
+    // when off; Top, the status bar (the view's) and, digital, the body's top through the sign row.
+    // style() keeps it over a change of look.
+    void flash(bool on, uint8_t mode);
+    bool banded() const; // Top Flash on the digital body: the yellow band under the status bar.
+    void band();         // The band placed and shown while banded(), hidden otherwise.
+    void paint(); // The body's colours from base_, flashed or not, into look_.
+    bool flashing_ = false;
+    uint8_t flashMode_ = 0;
     unsigned face_ = 0, palette_ = 0;
     MeterAppearance appearance_;
-    MeterLook look_;
+    MeterLook base_; // The resolved look (style); the cards always use it.
+    MeterLook look_; // The body's look in force: base_, or the flash's black on yellow.
     bool analog_ = false, held_ = false, styled_ = false;
     bool statistics_ = true; // The measurements block has its statistics' rows (or the trend).
     bool recording_ = false;

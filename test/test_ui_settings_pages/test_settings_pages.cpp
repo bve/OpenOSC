@@ -290,6 +290,58 @@ void test_dmm_function_memory_setting_round_trip() {
     }
 }
 
+// Settings > Display > DMM continuity, right after DMM: remember function: Beep (the meter's own beeper,
+// the default), Beep + Yellow Flash, Beep + White Flash or Beep + Top Flash. Beep leaves
+// multimeter.continuity_flash out (older builds never see it); a value no mode has reads as Beep.
+void test_dmm_continuity_flash_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::Display, Action::MeterContinuityFlash);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::MeterContinuityFlash), int(settings.entry(row).action));
+    TEST_ASSERT_EQUAL(int(Action::MeterRememberFunction), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(TextId::SettingsDmmContinuity), int(settings.entry(row).name));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_EQUAL_UINT(0, initial.continuityFlash);
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(Preferences::ContinuityFlashModes, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    const char *names[] = {"Beep", "Beep + Yellow Flash", "Beep + White Flash", "Beep + Top Flash"};
+    char name[32];
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {1u, 2u, 3u, 0u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        rows.value(row, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(names[option], name);
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"continuity_flash\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT(option, decoded.continuityFlash);
+        TEST_ASSERT_TRUE(decoded.valid());
+    }
+    // An older file's boolean still reads: false Beep, true Beep + Yellow Flash.
+    const char legacyOn[] = R"({"schema":1,"multimeter":{"continuity_flash":true}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(legacyOn, sizeof legacyOn - 1, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.continuityFlash);
+    const char legacyOff[] = R"({"schema":1,"multimeter":{"continuity_flash":false}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(legacyOff, sizeof legacyOff - 1, decoded));
+    TEST_ASSERT_EQUAL_UINT(0, decoded.continuityFlash);
+    // Any other value (a mode a newer build added, a number) keeps the file and reads as Beep.
+    const char unknown[] = R"({"schema":1,"multimeter":{"continuity_flash":"blue"}})";
+    const char numeric[] = R"({"schema":1,"multimeter":{"continuity_flash":2}})";
+    for (const char *text : {unknown, numeric}) {
+        decoded.continuityFlash = 3;
+        TEST_ASSERT_TRUE(PreferencesJson::parse(text, std::strlen(text), decoded));
+        TEST_ASSERT_EQUAL_UINT(0, decoded.continuityFlash);
+        TEST_ASSERT_TRUE(decoded.valid());
+    }
+}
+
 // Wireless Module retention: the last confirmed power and Wi-Fi mode in companion.power/wifi_mode, written
 // only when either differs from off; an unknown mode reads as off and never refuses the file.
 void test_companion_retention_round_trip() {
@@ -727,6 +779,7 @@ int main() {
     RUN_TEST(test_memory_page_accounting);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_dmm_continuity_flash_setting_round_trip);
     RUN_TEST(test_companion_retention_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);

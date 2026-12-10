@@ -9,6 +9,7 @@
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
 #include "openosc/generator/waveform.hpp"
+#include "openosc/measurement/dmm/continuity.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
@@ -673,6 +674,74 @@ int main(int argc, char **argv) {
         warningContext.display = 3;
         view.multimeter(mains, false, DataStatus::Ok, warningContext);
         shot(display);
+        // Continuity Beep + Flash on a closed circuit: the body yellow, every text and mark on it black
+        // (readable on yellow), digital and analog; the digits take their own colour back after it.
+        auto closed = result;
+        closed.kind = dmm::Kind::Continuity; closed.trueRms = false;
+        closed.primary = {0.4, Quantity::Resistance, DataStatus::Ok};
+        std::strcpy(closed.mainText, "000.4"); closed.rawMagnitude = 4; closed.decimals = 1; std::strcpy(closed.unit, "Ohm");
+        dmm::Statistics contacts;
+        contacts.push({0.6, Quantity::Resistance, DataStatus::Ok});
+        contacts.push(closed.primary);
+        ui::MeterContext flashContext;
+        flashContext.statistics = &contacts;
+        flashContext.continuity = true;
+        flashContext.continuityFlashMode = uint8_t(dmm::Continuity::FlashMode::YellowFlash);
+        const auto digitsInk = [&] { return lv_obj_get_style_text_color(view.element(ElementId::Reading), LV_PART_MAIN); };
+        // MIN/MAX/AVG keep their Ω on a closed circuit as on OL: it does not come and go with each contact.
+        const auto statisticUnits = [&](const char *when) {
+            for (unsigned c = 0; c < unsigned(ui::MeterSummary::Columns); ++c) {
+                const char *text = lv_label_get_text(view.meterSummary().value(c));
+                if (std::strstr(text, "\xce\xa9")) continue;
+                std::printf("%s: %s: statistic %u \"%s\" has no unit %s\n", language.c_str(), screen.c_str(), c, text, when);
+                ++failed;
+            }
+        };
+        for (const unsigned layout : {0u, 3u}) { // Digital, analog.
+            begin(layout ? "dmm-continuity-analog" : "dmm-continuity");
+            flashContext.display = layout;
+            flashContext.continuity = true;
+            view.multimeter(closed, false, DataStatus::Ok, flashContext);
+            shot(display);
+            if (!lv_color_eq(digitsInk(), lv_color_hex(0))) {
+                std::printf("%s: %s: the digits are not black on the continuity flash\n", language.c_str(), screen.c_str());
+                ++failed;
+            }
+            statisticUnits("on a closed circuit");
+            auto open = closed;
+            open.primary = {0, Quantity::Resistance, DataStatus::Overload};
+            std::strcpy(open.mainText, "OL");
+            flashContext.continuity = false;
+            view.multimeter(open, false, DataStatus::Ok, flashContext);
+            statisticUnits("on OL");
+        }
+        // Beep + White Flash: the body light grey, its digits black as on yellow. Beep + Top Flash: the
+        // status bar and the body's top through the sign row flash (the jacks black on yellow), the
+        // digits keep their look.
+        for (const auto mode : {dmm::Continuity::FlashMode::WhiteFlash, dmm::Continuity::FlashMode::TopFlash}) {
+            const bool top = mode == dmm::Continuity::FlashMode::TopFlash;
+            begin(top ? "dmm-continuity-top" : "dmm-continuity-white");
+            flashContext.display = 0;
+            flashContext.continuity = true;
+            flashContext.continuityFlashMode = uint8_t(mode);
+            view.multimeter(closed, false, DataStatus::Ok, flashContext);
+            shot(display);
+            if (lv_color_eq(digitsInk(), lv_color_hex(0)) == top) {
+                std::printf("%s: %s: the digits are %sblack on the continuity flash\n", language.c_str(), screen.c_str(), top ? "" : "not ");
+                ++failed;
+            }
+            if (!lv_color_eq(lv_obj_get_style_text_color(view.element(ElementId::Details), LV_PART_MAIN), lv_color_hex(0))) {
+                std::printf("%s: %s: the jacks are not black on the continuity flash\n", language.c_str(), screen.c_str());
+                ++failed;
+            }
+            flashContext.continuity = false;
+            view.multimeter(closed, false, DataStatus::Ok, flashContext);
+        }
+        view.multimeter(closed, false, DataStatus::Ok, ui::MeterContext{});
+        if (lv_color_eq(digitsInk(), lv_color_hex(0))) {
+            std::printf("%s: the digits stay black after the continuity flash\n", language.c_str());
+            ++failed;
+        }
         begin("dmm-trend");
         dmm::History trend;
         const auto interval = trend.spanUs() / dmm::History::Columns;

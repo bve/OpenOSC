@@ -197,6 +197,7 @@ private:
     const Theme &shown() const { return mode_ == MeasurementMode::Oscilloscope ? scopeTheme_ : *theme_; }
     void paintShell(); // The status shell, menu frame and toast in shown()'s colours.
     void paintStatusIndicators();
+    bool flashingBar() const; // DMM continuity Top Flash on now: the status bar yellow, its marks black.
     ui::ScreenHost host_;
     ui::BatteryIndicator battery_;
     ui::ImageBrowserView imageBrowser_;
