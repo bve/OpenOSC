@@ -84,6 +84,11 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.bidirectional = s.dshotBidirectional;
         return emplace<DshotDecoder>().configure(o, fs);
     }
+    case Protocol::Sdi12: { // 1200 Bd 7E1; the data line idles low (inverted), the IdleLevel row flips it.
+        Sdi12Options o;
+        o.inverted = !s.sdi12Normal;
+        return emplace<Sdi12Decoder>().configure(o, fs);
+    }
     default: decoder_ = nullptr; return false;
     }
 }
@@ -105,6 +110,7 @@ uint32_t ProtocolMachine::dropped() const {
     case Protocol::Sbus: return as<SbusDecoder>().dropped();
     case Protocol::Crsf: return as<CrsfDecoder>().dropped();
     case Protocol::Dshot: return as<DshotDecoder>().dropped();
+    case Protocol::Sdi12: return as<Sdi12Decoder>().dropped();
     case Protocol::I2c: return as<I2cDecoder>().dropped();
     case Protocol::Spi: return as<SpiDecoder>().dropped();
     case Protocol::Lin: return as<LinDecoder>().dropped();
