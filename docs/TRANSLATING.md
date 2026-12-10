@@ -1,7 +1,7 @@
 # Translating OpenOSC
 
 The instrument's interface is available in English (the default and the fallback), German, Simplified Chinese,
-Russian, Spanish, Ukrainian and French. Choose the language in **Settings → Language**. The list shows each
+Russian, Spanish, Ukrainian, French and Persian. Choose the language in **Settings → Language**. The list shows each
 language in its own name, the change applies at once without a restart, and the choice is saved with
 the other settings.
 
@@ -14,7 +14,7 @@ before a build.
 | --- | --- |
 | `locales/languages.json` | The languages in menu order. English is first. `complete: true` makes a missing text an error. |
 | `locales/en.json` | Every text identifier and its English text: the reference for placeholders. |
-| `locales/<code>.json` | One language (`de`, `zh-CN`, `ru`, `es`, `uk`, `fr`). The file name is the language code. |
+| `locales/<code>.json` | One language (`de`, `zh-CN`, `ru`, `es`, `uk`, `fr`, `fa`). The file name is the language code. |
 | `scripts/i18n.py` | Validates the locales and generates the firmware tables. |
 | `include/openosc/i18n/text_id.hpp`, `src/i18n/catalog.cpp` | Generated tables (checked in, never edited by hand). |
 | `config/fonts.json`, `scripts/build_fonts.py` | Font sources, the characters each font carries, and the coverage check. |
@@ -39,6 +39,9 @@ A locale file:
 - Identifiers are `lower_snake_case`. Texts are UTF-8 in Unicode NFC form, with no byte order mark,
   no leading or trailing spaces, and no control characters except `\n` for a second line in a notice.
 - Ukrainian text uses `ʼ` (U+02BC) as its apostrophe.
+- Persian text joins its letters with zero-width non-joiners (ZWNJ, U+200C) where orthography
+  requires them, and keeps Latin digits: the firmware formats readings and times as ASCII digits,
+  and mixing Persian digits with them on one screen looks broken.
 - Placeholders are named: `{value}`, `{time}`. A translation uses the same names as English, in any
   order. Write `{{` and `}}` for literal braces. A text has at most four placeholders.
 - In `en.json`, a text with two or more placeholders lists them under `args` in the order the firmware
@@ -155,6 +158,6 @@ and the bitmaps of ASCII, the default symbols, every character of the English te
 language's own name, so English and **Settings → Language** never depend on the pack. The other
 bitmaps, unchanged, form the font pack of the `.OSC` file. Recovery publishes it as
 `/openosc/FONTS/LNG-XXXXXXXX.FNT`, named by its CRC-32, and the firmware uses the pack it was built with.
-A refresh reads those glyphs through a small cache. German, Chinese, Russian, Spanish, Ukrainian and French need the
-pack. While it is unavailable, the firmware uses English. The host tests (`pio test -e native_ui`)
+A refresh reads those glyphs through a small cache. German, Chinese, Russian, Spanish, Ukrainian, French and Persian need
+the pack. While it is unavailable, the firmware uses English. The host tests (`pio test -e native_ui`)
 exercise the checked-in fonts and the glyph cache.

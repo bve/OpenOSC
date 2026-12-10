@@ -101,7 +101,7 @@ class Generated(unittest.TestCase):
         header = (self.output / "font_pack.hpp").read_text(encoding="utf-8")
         self.assertIn(f"PackCrc = 0x{zlib.crc32(self.data):08X}U;", header)
         self.assertIn(f"PackBytes = {len(self.data)}U;", header)
-        self.assertEqual(re.findall(r'\{"([\w-]+)", \{', header), ["de", "zh-CN", "ru", "es", "uk", "fr"]) # English needs no pack.
+        self.assertEqual(re.findall(r'\{"([\w-]+)", \{', header), ["de", "zh-CN", "ru", "es", "uk", "fr", "fa"]) # English needs no pack.
 
     def test_release_packs_hold_only_the_selected_glyphs(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -173,9 +173,10 @@ class Generated(unittest.TestCase):
 
     def test_rejects_a_font_it_cannot_split(self):
         source = (ROOT / "src/ui/fonts/cjk_12.c").read_text(encoding="utf-8")
+        first_index = re.search(r"\.bitmap_index = (\d+),", source).group(1)
         for broken in (source.replace("glyph_bitmap[] = {", "glyphs[] = {", 1),
                        source.replace(".glyph_bitmap = glyph_bitmap,", ".glyph_bitmap = NULL,", 1),
-                       source.replace(".bitmap_index = 10,", ".bitmap_index = 999999,", 1)):
+                       source.replace(f".bitmap_index = {first_index},", ".bitmap_index = 999999,", 1)):
             with self.assertRaises(font_pack.PackError):
                 font_pack.parse("cjk_12", broken)
 

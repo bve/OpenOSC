@@ -46,6 +46,9 @@ void openosc_dma2d_reset(void);
 #define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(openosc_ui_12)
 #define LV_FONT_DEFAULT &openosc_ui_12
 #define LV_USE_FONT_COMPRESSED 1 // openosc_cjk_24 only (config/fonts.json): RLE-packed ideographs.
+// Persian: bidi reordering of mixed-direction runs and the Arabic/Persian contextual forms.
+#define LV_USE_BIDI 1
+#define LV_USE_ARABIC_PERSIAN_CHARS 1
 #define LV_USE_BMP 1
 #define LV_USE_FS_FATFS 1
 #define LV_FS_FATFS_LETTER 'S'

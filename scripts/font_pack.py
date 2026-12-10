@@ -27,6 +27,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import i18n  # noqa: E402
+import arabic_shaper  # noqa: E402
 
 FONTS = ROOT / "src/ui/fonts"
 MANIFEST = ROOT / "config/fonts.json"
@@ -124,7 +125,7 @@ def resident_characters(locales=None):
     english = next(locale for locale in locales if locale.code == "en")
     symbols = manifest()["converter"]["default_symbols"]
     return set(range(0x20, 0x7f)) | set(map(ord, symbols)) | used_characters(english) | \
-        {ord(c) for locale in locales for c in locale.name}
+        {ord(c) for locale in locales for c in locale.name} | set(arabic_shaper.used(locales))
 
 
 def parse(name, text):
@@ -331,7 +332,7 @@ def generate(output, names=None, folder=FONTS, locales=None):
     for name, text in files.items():
         path = output / name
         if not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")
     pack_path = output / "font_pack.bin"
     if not pack_path.exists() or pack_path.read_bytes() != data:
         pack_path.write_bytes(data)

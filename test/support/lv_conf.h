@@ -18,6 +18,9 @@
 #define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(openosc_ui_12)
 #define LV_FONT_DEFAULT &openosc_ui_12
 #define LV_USE_FONT_COMPRESSED 1
+// Persian: bidi reordering of mixed-direction runs and the Arabic/Persian contextual forms.
+#define LV_USE_BIDI 1
+#define LV_USE_ARABIC_PERSIAN_CHARS 1
 #define LV_USE_FS_FATFS 0
 #define LV_USE_BMP 0
 #define LV_USE_SYSMON 0

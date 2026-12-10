@@ -138,6 +138,22 @@
           "compress": true
         }
       ]
+    },
+    {
+      "family": "Vazirmatn",
+      "role": "arabic",
+      "source_url": "https://raw.githubusercontent.com/google/fonts/86aced91de05cd4f96a06838124cca45be337b2b/ofl/vazirmatn/Vazirmatn%5Bwght%5D.ttf",
+      "sha256": "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca",
+      "license": "SIL OFL 1.1",
+      "license_file": "Vazirmatn-OFL.txt",
+      "license_sha256": "17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31",
+      "instances": [
+        {
+          "name": "vazir",
+          "size": 24,
+          "wght": 500
+        }
+      ]
     }
   ],
   "icons": {
@@ -218,6 +234,10 @@
         "note": "The menus' down arrow as drawn since the first release (hand-made, not from a source font)."
       }
     },
-    "compression_note": "4 bpp everywhere (small ideographs stay legible). RLE only for cjk_24: -35 % flash for text that themes rarely draw at 24 px; 12 and 14 px (every menu) stay uncompressed for speed (-12/-16 % only)."
+    "compression_note": "4 bpp everywhere (small ideographs stay legible). RLE only for cjk_24: -35 % flash for text that themes rarely draw at 24 px; 12 and 14 px (every menu) stay uncompressed for speed (-12/-16 % only).",
+    "arabic": {
+      "instance": "vazir",
+      "note": "Merged into each CJK subset build (scripts/build_fonts.py): a source font whose cmap has the Arabic script and the presentation forms LV_USE_ARABIC_PERSIAN_CHARS emits (scripts/arabic_shaper.py). Every localized face reaches it over its existing fallback chain; nothing changes for English or CJK."
+    }
   }
 }

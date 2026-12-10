@@ -12,6 +12,7 @@
 #include "../misc/lv_area_private.h"
 #include "lv_draw_vector_private.h"
 #include "../misc/lv_bidi_private.h"
+#include "../misc/lv_text_ap.h"
 #include "../misc/lv_text_private.h"
 #include "../core/lv_global.h"
 #include "../font/lv_font_private.h"
@@ -82,7 +83,10 @@ void lv_draw_label_dsc_init(lv_draw_label_dsc_t * dsc)
     dsc->sel_end = LV_DRAW_LABEL_NO_TXT_SEL;
     dsc->sel_color = lv_color_black();
     dsc->sel_bg_color = lv_palette_main(LV_PALETTE_BLUE);
-    dsc->bidi_dir = LV_BASE_DIR_LTR;
+    /*AUTO: text drawn through lv_draw_label directly (charts, meters, notices) has no widget
+     *to detect its direction, so it is detected here from the text itself. For Latin, Cyrillic
+     *and CJK texts this resolves to LTR exactly as the previous hard-coded LTR did.*/
+    dsc->bidi_dir = LV_BASE_DIR_AUTO;
     dsc->base.dsc_size = sizeof(lv_draw_label_dsc_t);
 }
 
@@ -119,28 +123,59 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_label(lv_layer_t * layer, const lv_draw_label
     }
     LV_PROFILER_DRAW_BEGIN;
 
-    if(dsc->base.drop_shadow_opa) {
-        lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
+#if LV_USE_ARABIC_PERSIAN_CHARS
+    /*Labels shape Arabic-script text when it is set (lv_label), but text drawn through
+     *lv_draw_label directly - trends, meters, decoders - never was, so it drew as isolated
+     *letters. Shaping is idempotent (it maps presentation forms back to base letters
+     *first), so shaping here also re-shapes label text to the same bytes. The shaped copy
+     *is freed after the task has made its own (text_local = 1).*/
+    lv_draw_label_dsc_t ap_dsc;
+    bool ap_shaped = false;
+    uint32_t ap_i = 0, ap_letter;
+    while((ap_letter = lv_text_encoded_next(dsc->text, &ap_i)) != 0) {
+        if((ap_letter >= 0x600 && ap_letter <= 0x6FF) || (ap_letter >= 0xFB50 && ap_letter <= 0xFDFF) ||
+           (ap_letter >= 0xFE70 && ap_letter <= 0xFEFF)) {
+            char * ap_text = lv_malloc(lv_text_ap_strlen(dsc->text) + 1);
+            LV_ASSERT_MALLOC(ap_text);
+            lv_text_ap_proc(dsc->text, ap_text);
+            ap_dsc = *dsc;
+            ap_dsc.text = ap_text;
+            ap_dsc.text_local = 1;
+            ap_shaped = true;
+            break;
+        }
+    }
+    const lv_draw_label_dsc_t * draw_dsc = ap_shaped ? &ap_dsc : dsc;
+#else
+    const lv_draw_label_dsc_t * draw_dsc = dsc;
+#endif
+
+    if(draw_dsc->base.drop_shadow_opa) {
+        lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &draw_dsc->base, coords);
         LV_ASSERT_NULL(ds_layer);
-        lv_draw_label_dsc_t ds_dsc = *dsc;
+        lv_draw_label_dsc_t ds_dsc = *draw_dsc;
         ds_dsc.base.drop_shadow_opa = 0; /*Disable drop shadow so rendering below will render plain label*/
         lv_draw_label(ds_layer, &ds_dsc, coords);
-        lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
+        lv_draw_layer_finish_drop_shadow(ds_layer, &draw_dsc->base);
     }
 
 
     lv_draw_task_t * t = lv_draw_add_task(layer, coords, LV_DRAW_TASK_TYPE_LABEL);
 
-    lv_memcpy(t->draw_dsc, dsc, sizeof(*dsc));
+    lv_memcpy(t->draw_dsc, draw_dsc, sizeof(*dsc));
 
     /*The text is stored in a local variable so malloc memory for it*/
-    if(dsc->text_local) {
+    if(draw_dsc->text_local) {
         lv_draw_label_dsc_t * new_dsc = t->draw_dsc;
-        new_dsc->text = lv_strndup(dsc->text, dsc->text_length);
+        new_dsc->text = lv_strndup(draw_dsc->text, draw_dsc->text_length);
         LV_ASSERT_MALLOC(new_dsc->text);
     }
 
     lv_draw_finalize_task_creation(layer, t);
+
+#if LV_USE_ARABIC_PERSIAN_CHARS
+    if(ap_shaped) lv_free(ap_dsc.text);
+#endif
     LV_PROFILER_DRAW_END;
 }
 

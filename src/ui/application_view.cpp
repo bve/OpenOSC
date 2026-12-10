@@ -476,14 +476,16 @@ bool ApplicationView::showAdjustment(const char *title, const char *value, uint3
         ui::Elements::textColor(adjustmentValue_, shown().foreground);
     }
     constexpr int Padding = 14;
-    const int titleWidth = ui::Elements::textWidth(title, 12), valueWidth = ui::Elements::textWidth(value, 24);
+    // The value in 14, not 24: Vazirmatn's pe rasterizes its middle dot at half intensity at 24
+    // (the user reads Milli-amper as Milli-ya), while the 14px face keeps the three dots apart.
+    const int titleWidth = ui::Elements::textWidth(title, 12), valueWidth = ui::Elements::textWidth(value, 14);
     const int width = std::clamp(std::max(titleWidth, valueWidth) + Padding, AdjustmentWidth,
                                  std::min<int>(lv_area_get_width(&area), 236));
     lv_obj_set_size(adjustment_, width, AdjustmentHeight);
     lv_obj_set_width(adjustmentTitle_, width - Padding);
     lv_obj_set_width(adjustmentValue_, width - Padding);
-    unsigned valueSize = 24;
-    if (valueWidth > width - Padding) valueSize = ui::Elements::textWidth(value, 14) > width - Padding ? 12 : 14;
+    unsigned valueSize = 14;
+    if (valueWidth > width - Padding) valueSize = 12;
     const auto *face = font(valueSize);
     if (lv_obj_get_style_text_font(adjustmentValue_, LV_PART_MAIN) != face)
         lv_obj_set_style_text_font(adjustmentValue_, face, 0);

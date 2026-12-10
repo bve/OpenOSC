@@ -497,6 +497,12 @@ lv_style_value_t lv_style_prop_get_default(lv_style_prop_t prop)
                 .num = 1
             };
 #endif
+#if LV_USE_BIDI
+        case LV_STYLE_BASE_DIR:
+            return (lv_style_value_t) {
+                .num = LV_BASE_DIR_AUTO /* The documented default; without a theme it fell through to LTR. */
+            };
+#endif
 
         default:
             return (lv_style_value_t) {

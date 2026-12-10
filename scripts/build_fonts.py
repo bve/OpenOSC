@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -24,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import i18n  # noqa: E402
+import arabic_shaper  # noqa: E402
 
 MANIFEST = ROOT / "config/fonts.json"
 OUTPUT = ROOT / "src/ui/fonts"
@@ -86,7 +88,8 @@ def prepare(m):
 def converter(m):
     if os.environ.get("LV_FONT_CONV"):
         return [os.environ["LV_FONT_CONV"]]
-    return ["npx", "--yes", f"{m['converter']['package']}@{m['converter']['version']}"]
+    npx = shutil.which("npx") or "npx" # Windows: CreateProcess needs the .cmd's full path.
+    return [npx, "--yes", f"{m['converter']['package']}@{m['converter']['version']}"]
 
 
 def find(m, name):
@@ -105,6 +108,7 @@ def plan(m):
     """The characters of each localized face and of each CJK subset."""
     from fontTools.ttLib import TTFont
     used = [c for c in i18n.characters() if c > 0x7E]
+    used += arabic_shaper.used(i18n.load()) # The shaper draws Arabic script as presentation forms.
     localized = m["localized"]
     faces, cjk = {}, {name: set() for name in localized["cjk"]}
     static = {name: {int(c, 16) for c in item["codepoints"]} for name, item in localized.get("static", {}).items()}
@@ -132,7 +136,9 @@ def pin(path, line_height, base_line):
     """The face's line height and baseline as its ASCII set has them: English layouts stay as they were
     (lv_font_conv takes them from the tallest included glyph: Cyrillic capitals would grow them)."""
     text = path.read_text(encoding="utf-8")
-    path.write_text(LINE.sub(lambda m: f"{m.group(1)}{line_height}{m.group(3)}{base_line}", text, count=1), encoding="utf-8")
+    # newline: keep LF on every platform, like the checked-in fonts (text mode on Windows writes CRLF).
+    path.write_text(LINE.sub(lambda m: f"{m.group(1)}{line_height}{m.group(3)}{base_line}", text, count=1),
+                    encoding="utf-8", newline="\n")
 
 
 def run(command):
@@ -146,23 +152,44 @@ def generate(m, everything):
     options = ["--bpp", str(settings["bpp"]), "--format", "lvgl", "--no-compress", "--no-kerning", "--lv-include", "lvgl.h"]
     faces, cjk = plan(m)
     localized = m["localized"]
+    from fontTools.ttLib import TTFont
     for name, chars in cjk.items(): # The subsets first: each face's file names its fallback.
         source, instance = find(m, name)
         out = OUTPUT / f"{name}.c"
         packed = [o for o in options if o != "--no-compress"] if instance.get("compress") else options # RLE (LV_USE_FONT_COMPRESSED).
-        run([*conv, "--size", instance["size"], *packed, "--font", instance_path(source, instance).relative_to(ROOT),
-             "--symbols", symbols(chars), "--lv-font-name", f"openosc_{name}", "-o", out.relative_to(ROOT)])
-        print(f"{name}: {len(chars)} glyphs")
+        # Each source font gets the characters its cmap has (the main font first): lv_font_conv
+        # takes every selection right after its --font. A character of neither font is a bug.
+        fonts = [(instance_path(source, instance).relative_to(ROOT), chars)]
+        extra = m["localized"].get("arabic") # The second source carries the Arabic script (see the note there).
+        if extra:
+            extra_source, extra_instance = find(m, extra["instance"])
+            main_cmap = TTFont(instance_path(source, instance)).getBestCmap()
+            extra_cmap = TTFont(instance_path(extra_source, extra_instance)).getBestCmap()
+            orphaned = [c for c in chars if c not in main_cmap and c not in extra_cmap]
+            if orphaned:
+                raise SystemExit(f"{name}: no source font has " + " ".join(f"U+{c:04X}" for c in orphaned))
+            fonts = [(instance_path(source, instance).relative_to(ROOT), [c for c in chars if c in main_cmap]),
+                     (instance_path(extra_source, extra_instance).relative_to(ROOT), [c for c in chars if c not in main_cmap])]
+        selection = []
+        for path, own in fonts:
+            if own:
+                selection += ["--font", path.as_posix(), "--symbols", symbols(own)]
+        previous = metrics(out) if out.exists() else None # The support font's tall glyphs must not
+        run([*conv, "--size", instance["size"], *packed, *selection,    # move the face's line metrics.
+             "--lv-font-name", f"openosc_{name}", "-o", out.relative_to(ROOT).as_posix()])
+        if previous:
+            pin(out, *previous)
+        print(f"{name}: {len(chars)} glyphs, line {metrics(out)}")
     for face, chars in faces.items():
         source, instance = find(m, face)
         out = OUTPUT / f"{face}.c"
-        font = ["--font", instance_path(source, instance).relative_to(ROOT)]
+        font = ["--font", instance_path(source, instance).relative_to(ROOT).as_posix()]
         reference = CACHE / "reference" / f"{face}.c" # ASCII and the default symbols: the face's line metrics.
         reference.parent.mkdir(parents=True, exist_ok=True)
         run([*conv, "--size", instance["size"], *options, *font, "-r", settings["default_range"],
-             "--symbols", settings["default_symbols"], "--lv-font-name", f"openosc_{face}", "-o", reference.relative_to(ROOT)])
+             "--symbols", settings["default_symbols"], "--lv-font-name", f"openosc_{face}", "-o", reference.relative_to(ROOT).as_posix()])
         run([*conv, "--size", instance["size"], *options, *font, "-r", settings["default_range"], "--symbols", symbols(chars),
-             "--lv-font-name", f"openosc_{face}", "--lv-fallback", f"openosc_{localized['fallback'][face]}", "-o", out.relative_to(ROOT)])
+             "--lv-font-name", f"openosc_{face}", "--lv-fallback", f"openosc_{localized['fallback'][face]}", "-o", out.relative_to(ROOT).as_posix()])
         pin(out, *metrics(reference))
         print(f"{face}: ASCII + {len(chars)} glyphs, fallback {localized['fallback'][face]}, line {metrics(out)}")
     if everything: # The other faces exactly as the manifest defines them (digits and their symbols).
@@ -171,14 +198,16 @@ def generate(m, everything):
                 name = instance["name"]
                 if name in faces or name in cjk:
                     continue
+                if localized.get("arabic", {}).get("instance") == name:
+                    continue # A support font merged into the CJK subsets, not a face of its own.
                 selection = ["--symbols", instance["symbols"]] if "symbols" in instance else \
                     ["-r", settings["default_range"], "--symbols", settings["default_symbols"]]
-                run([*conv, "--size", instance["size"], *options, "--font", instance_path(source, instance).relative_to(ROOT),
-                     *selection, "--lv-font-name", f"openosc_{name}", "-o", (OUTPUT / f"{name}.c").relative_to(ROOT)])
+                run([*conv, "--size", instance["size"], *options, "--font", instance_path(source, instance).relative_to(ROOT).as_posix(),
+                     *selection, "--lv-font-name", f"openosc_{name}", "-o", (OUTPUT / f"{name}.c").relative_to(ROOT).as_posix()])
         for size in m["icons"]["firmware"]["sizes"]:
             ranges = ",".join(hex(m["icons"]["selected"][g]) for g in m["icons"]["firmware"]["glyphs"])
-            run([*conv, "--size", size, *options, "--font", icons.relative_to(ROOT), "-r", ranges,
-                 "--lv-font-name", f"openosc_icons_{size}", "-o", (OUTPUT / f"icons_{size}.c").relative_to(ROOT)])
+            run([*conv, "--size", size, *options, "--font", icons.relative_to(ROOT).as_posix(), "-r", ranges,
+                 "--lv-font-name", f"openosc_icons_{size}", "-o", (OUTPUT / f"icons_{size}.c").relative_to(ROOT).as_posix()])
 
 
 RANGE = re.compile(r"\.range_start = (\d+), \.range_length = (\d+), \.glyph_id_start = \d+,\s*"
@@ -204,6 +233,7 @@ def check(m):
     """Every character of every locale (and the pseudo-locale) drawn by each localized face or a font
     of its fallback chain (LVGL follows .fallback recursively)."""
     used = set(i18n.characters())
+    used |= set(arabic_shaper.used(i18n.load())) # The shaper draws Arabic script as presentation forms.
     problems = []
     for face in m["localized"]["faces"]:
         expected = m["localized"]["fallback"][face]

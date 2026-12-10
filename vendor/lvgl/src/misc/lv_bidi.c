@@ -521,7 +521,10 @@ static void rtl_reverse(char * dest, const char * src, uint32_t len, uint16_t * 
 
                 /*Finish on non-weak char*/
                 /*but treat number and currency related chars as weak*/
-                if(lv_bidi_letter_is_weak(letter) == false && letter != '.' && letter != ',' && letter != '$' && letter != '%') {
+                /*':' and '/' too: a time "12:34:56" or a date "1/3" is one number and stays
+                 *LTR inside an RTL run instead of its groups being laid out right to left*/
+                if(lv_bidi_letter_is_weak(letter) == false && letter != '.' && letter != ',' && letter != '$' &&
+                   letter != '%' && letter != ':' && letter != '/') {
                     lv_text_encoded_next(src, &i);   /*Rewind one letter*/
                     pos_conv_i++;
                     first_weak = i;
