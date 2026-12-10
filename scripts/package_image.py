@@ -35,8 +35,9 @@ def read_trailer(image):
     """Return (board_id, program_bytes) of a valid trailer, or None for an unmarked image."""
     if len(image) < TRAILER.size:
         return None
-    magic, board_id, load, program_bytes, _program_crc, crc = TRAILER.unpack_from(image, len(image) - TRAILER.size)
-    if magic != TRAILER_MAGIC or crc != zlib.crc32(image[-TRAILER.size:-4]) or load != LOAD_ADDRESS:
+    magic, board_id, load, program_bytes, program_crc, crc = TRAILER.unpack_from(image, len(image) - TRAILER.size)
+    if (magic != TRAILER_MAGIC or crc != zlib.crc32(image[-TRAILER.size:-4]) or load != LOAD_ADDRESS
+            or program_bytes != len(image) - TRAILER.size or program_crc != zlib.crc32(image[:program_bytes])):
         return None
     return board_id, program_bytes
 

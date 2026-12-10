@@ -123,6 +123,15 @@ class Bundle(unittest.TestCase):
         self.assertNotEqual(self.data[:8], b"OPENOSC1")
         self.assertIsNone(pi.read_trailer(self.data))
 
+    def test_read_trailer_checks_program_crc_and_length(self):
+        raw = program()
+        marked = pi.add_trailer(raw, self.board)
+        self.assertEqual(pi.read_trailer(marked), (self.board.image_board_id, len(raw)))
+        tampered = bytes([marked[0] ^ 1]) + marked[1:]
+        self.assertIsNone(pi.read_trailer(tampered))
+        padded = b"\x00" + marked
+        self.assertIsNone(pi.read_trailer(padded))
+
 
 if __name__ == "__main__":
     unittest.main()
