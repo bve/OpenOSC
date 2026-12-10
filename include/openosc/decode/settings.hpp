@@ -6,7 +6,7 @@ namespace openosc::decoding {
 // Scope is as it was. It is switched on by Analyze > Decoder > Protocol. `enabled` and `protocol` apart:
 // F4 Scope leaves the decoder (enabled 0) and keeps the protocol, view and parameters for the next time.
 // New protocols are appended: the IDs of the others never change.
-enum class Protocol : uint8_t { Off, Uart, I2c, Spi, Lin, Can, Rs232, Rs485, Dmx512, OneWire, Modbus, Ws2812, Ir, Mdio, Mavlink, Sbus, Crsf, Dshot, Count };
+enum class Protocol : uint8_t { Off, Uart, I2c, Spi, Lin, Can, Rs232, Rs485, Dmx512, OneWire, Modbus, Ws2812, Ir, Mdio, Mavlink, Sbus, Crsf, Dshot, Sdi12, Count };
 enum class View : uint8_t { Annotations, Split, Table, Count };
 // Complete: the record shown is decoded whole (the capture waits for it). Live: a bit snapshot, then
 // the record released; only once its spike and memory owner are accepted (Protocols::liveAvailable).
@@ -95,6 +95,7 @@ struct Settings {
     Hysteresis hysteresis = Hysteresis::Auto;
     uint8_t sbusNormal = 0; // Standard SBUS is inverted (idle low).
     uint8_t dshotBidirectional = 0;
+    uint8_t sdi12Normal = 0; // The SDI-12 data line idles low (inverted).
     int32_t thresholdMv[2] = {1650, 1650}; // At the probe tip, per channel.
     uint32_t hysteresisMv = 200;        // Manual: the total width around the threshold.
     uint32_t minPulseNs = 0;            // Anti-glitch: 0 off everywhere (plan §6.2).
@@ -128,8 +129,9 @@ struct Protocols {
     static bool available(Protocol protocol) { return protocol != Protocol::Off && protocol < Protocol::Count; }
     // The protocols framed by UartSettings (baud, data bits, parity, stop bits, bit order) and UartDecoder.
     static bool uartFraming(Protocol protocol) { return protocol == Protocol::Uart || protocol == Protocol::Rs232 || protocol == Protocol::Rs485; }
-    // The event family of a protocol, as in protocols::protocolOf. UART, RS-232 and RS-485 share 1.
-    // Other active protocols have distinct families; 0 is Off.
+    // The event family of a protocol, as in protocols::protocolOf. UART, RS-232, RS-485 and SDI-12 share
+    // 1 (SDI-12 with kinds of its own: the 16 families are all taken). Other active protocols have
+    // distinct families; 0 is Off.
     static unsigned family(Protocol protocol);
     static bool liveAvailable() { return false; } // Until the snapshot spike and its owner are accepted.
     static const char *name(Protocol protocol);
