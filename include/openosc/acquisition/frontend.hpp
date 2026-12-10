@@ -15,6 +15,9 @@ struct FrontendSettings {
     // The factory's interleave range correction (0804F3F0, only while interleaved): CH1's relays and
     // offset at the next range index (at most 10) while `range` stays the user's setting.
     bool rangeBoost = false;
+    // This capture's records may be folded into an equivalent-time record (EquivalentTimeRule: none of its
+    // blockers). Nothing of the analog path depends on it.
+    bool equivalentTime = false;
 #ifdef OPENOSC_INTERLEAVE_PROBE
     // Diagnostic probe only (InterleaveProbe SharedInput): the selector bits 8/11 with both channels and
     // in-phase ADC clocks; the capture's layout and clocks follow `interleave` alone.

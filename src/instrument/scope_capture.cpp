@@ -188,6 +188,15 @@ uint32_t DataAccess::interleaveBlockers(const ScopeRequest &r, uint32_t timerHz)
     return scope::InterleaveRule::blockers(board::Current::Features, mode, interleaveInputs(r, timerHz));
 }
 bool DataAccess::interleaving(const ScopeRequest &r) const { return !interleaveBlockers(r); }
+uint32_t DataAccess::equivalentTimeBlockers(const ScopeRequest &r) const {
+    return scope::EquivalentTimeRule::blockers(board::Current::Features, equivalentTimeMode_,
+                                               {r.timebaseNs, r.rolling(), internalCapture(), r.trigger.type == scope::TriggerType::Edge});
+}
+bool DataAccess::selectEquivalentTime(scope::EquivalentTimeMode mode) {
+    if (!board::Current::Features.equivalentTime()) return mode == scope::EquivalentTimeMode::Off;
+    equivalentTimeMode_ = mode; // Nothing of the request changes: the next capture's records take it.
+    return true;
+}
 // The choice (Settings > Device > Performance > Interleave CH1) takes effect as any setting
 // does: an ordinary forced reconfigure of the same request, or in HOLD the Next plan (the held record
 // keeps its own). Refused during a calibration, an AutoSetup or a recording; a refused reconfigure
@@ -299,6 +308,7 @@ void DataAccess::finishInterleaveOffset() {
 scope::FrontendSettings DataAccess::appliedFrontend(const ScopeRequest &r) const {
     auto settings=r.frontend;
     settings.interleave=interleaving(r);
+    settings.equivalentTime = !equivalentTimeBlockers(r);
     settings.rangeBoost=settings.interleave && !r.rolling() && !interleaveMeasure_.active() &&
         (factoryInterleave() ? interleave_.boost() : interleaveHeadroom_);
 #ifdef OPENOSC_INTERLEAVE_PROBE

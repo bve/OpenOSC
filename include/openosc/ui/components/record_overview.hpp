@@ -16,13 +16,14 @@ struct OverviewGeometry {
     uint32_t points = 0; // Points of every channel the frame holds: its record memory in use.
     uint32_t budget = 0; // The record budget the frame was captured for (FrameMetadata::budgetK); 0: none.
     bool budgetShort = false; // Its plan shorter than the budget (FrameMetadata::budgetShort).
+    bool equivalentTime = false; // An equivalent-time record (FrameMetadata::equivalentTime): the caption says ET.
     int window = None, windowWidth = 0, analyzed = None, analyzedWidth = 0, trigger = None;
     bool before = false, after = false; // The view lies wholly before the record's start or past its end.
     static OverviewGeometry calculate(const scope::FrameMetadata &metadata, const plot::Viewport &viewport, plot::Mode mode,
                                       uint32_t analyzedPoints, int inside, uint32_t analyzedFirst = 0);
     static OverviewGeometry calculate(const plot::Model &model, int inside);
     bool operator==(const OverviewGeometry &o) const {
-        return points == o.points && budget == o.budget && budgetShort == o.budgetShort && window == o.window && windowWidth == o.windowWidth && analyzed == o.analyzed &&
+        return points == o.points && budget == o.budget && budgetShort == o.budgetShort && equivalentTime == o.equivalentTime && window == o.window && windowWidth == o.windowWidth && analyzed == o.analyzed &&
                analyzedWidth == o.analyzedWidth && trigger == o.trigger && before == o.before && after == o.after;
     }
     bool operator!=(const OverviewGeometry &o) const { return !(*this == o); }

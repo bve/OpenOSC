@@ -141,6 +141,18 @@ bool Engine::scopeCommand(const Command &c) {
             if (value && !state.supported) error(-241);
             else if (!backend_.interleave(value)) error(-221); // A calibration, an AutoSetup or a recording runs.
         } }
+    } else if (match("ACQuire:ETIMe:STATe")) { // What runs: the request may fold (0/1), the blockers.
+        if (!c.query || *c.argument) error(-108, c.query);
+        else { const auto s = backend_.equivalentTime(); reply("%u,%lu", unsigned(s.active), (unsigned long)s.blockers); }
+    } else if (match("ACQuire:MODE")) { // Rigol DS1000E: real-time or equivalent-time sampling.
+        const auto state = backend_.equivalentTime();
+        if (c.query) { if (*c.argument) error(-108, true); else reply(state.requested ? "ETIM" : "RTIM"); }
+        else {
+            const bool equivalent = Header::word(c.argument, "ETIMe");
+            if (!equivalent && !Header::word(c.argument, "RTIMe")) error(-224);
+            else if (equivalent && !state.supported) error(-241);
+            else if (!backend_.equivalentTime(equivalent)) error(-221);
+        }
     } else if (match("ACQuire:SRATe")) {
         if (!c.query) error(-108);
         else { const auto *m = backend_.configuration(); if (m) number(m->samplesPerSecond.value()); else error(-230, true); }

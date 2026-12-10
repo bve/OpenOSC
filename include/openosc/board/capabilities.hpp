@@ -21,6 +21,12 @@ struct Capabilities {
     bool selectableInterleave;
     // ZT703S: Measurement > Diode tones (GitHub #49) through the buzzer of a connected Wireless Module.
     bool diodeTones;
+    // Equivalent time (EquivalentTimeRule): a repetitive signal's record on a grid finer than the ADC's
+    // samples, folded from many triggered records by the trigger edge's measured place within its sample
+    // period. The time such a record spans, 0 where the board has none. ZT-702S: 2048 points of the
+    // 240 MHz timer's 4.17 ns, where the ADC samples at 34.3 MS/s.
+    uint32_t equivalentTimeNs = 0;
     constexpr bool interleaveControl() const { return adcInterleave || selectableInterleave; }
+    constexpr bool equivalentTime() const { return equivalentTimeNs != 0; }
 };
 } // namespace openosc::board

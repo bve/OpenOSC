@@ -71,6 +71,8 @@ public:
     bool generatorStartup(bool restore) override;
     InterleaveStatus interleave() const override;
     bool interleaveAuto() override;
+    EquivalentTimeStatus equivalentTime() const override;
+    bool equivalentTime(bool on) override;
     bool interleave(bool on) override;
     bool remote() const override;
     bool remote(bool) override;

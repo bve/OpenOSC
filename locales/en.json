@@ -201,6 +201,7 @@
         "settings_record_memory": "Record memory",
         "settings_restart_device": "Restart device",
         "settings_interleave_ch1": "Interleave CH1",
+        "settings_equivalent_time": "Equivalent time",
         "settings_backlight_timeout": "Backlight timeout",
         "settings_idle_backlight": "Idle backlight",
         "settings_auto_power_off": "Auto power off",
