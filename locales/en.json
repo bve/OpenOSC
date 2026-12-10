@@ -160,6 +160,8 @@
         "settings_menu_contrast": "Menu contrast",
         "settings_appearance": "Appearance",
         "settings_reading_digits_size": "Reading digits size",
+        "settings_dmm_f1_default_function": "F1 default function",
+        "settings_dmm_f2_default_function": "F2 default function",
         "settings_dmm_remember_function": "DMM: remember function",
         "settings_auto_key": "AUTO key",
         "settings_auto_offset": {

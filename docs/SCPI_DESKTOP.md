@@ -64,6 +64,16 @@ for settings saved before this option was added. The instrument saves the choice
 shutdown or restart. Set `SYST:SET "generator.reference_output",OFF` to disable it. `OUTP ON` still
 drives the waveform selected in the generator.
 
+**Settings > Display > F1 default function** selects DC voltage (default) or AC voltage when
+entering the multimeter's F1 group. **F2 default function** selects Resistance (default), Continuity,
+Diode, or Capacitance when entering F2. Further presses follow each key's normal cycle.
+With **Remember function** enabled, the last-used function takes precedence; the configured default
+is used before one is remembered. The settings are saved as `multimeter.f1_default_function`
+(`"voltage_dc"` or `"voltage_ac"`) and `multimeter.f2_default_function` (`"resistance"`, `"continuity"`,
+`"diode"`, or `"capacitance"`). The earlier `f2_first_function` key is also read, with the new key
+preferred if both are present. For example, `SYST:SET "multimeter.f1_default_function","voltage_ac"`
+selects AC voltage as the F1 entry function.
+
 Changing `display.language` is available from the measurement screen or
 Settings. It returns `-221` while an instrument panel such as Channel is open.
 Changes to capture settings also return `-221` while a field is being edited

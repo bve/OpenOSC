@@ -75,7 +75,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     case Action::BatteryDisplay: case Action::RunProfile: case Action::BufferSize:
     case Action::BacklightTimeout: case Action::BacklightIdleLevel: case Action::PowerOffTimeout: case Action::MeasurementWake:
     case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave:
-    case Action::AutoKey: case Action::AutoOffset: case Action::ResetHold: case Action::ShortcutHold: case Action::MeterReadingSize: case Action::Language:
+    case Action::AutoKey: case Action::AutoOffset: case Action::ResetHold: case Action::ShortcutHold: case Action::MeterReadingSize: case Action::MeterF1DefaultFunction: case Action::MeterF2DefaultFunction: case Action::Language:
         return PropertyKind::Choice;
     case Action::TooltipCritical: return PropertyKind::Info; // Always on: nothing to choose.
     default: return tooltipRow(entry.action) ? PropertyKind::Choice : PropertyKind::Action;
@@ -86,6 +86,8 @@ unsigned SettingsProperties::options(unsigned row) const {
     if (CalibrationRows::handles(action(row))) return calibration_.options(action(row));
     switch (action(row)) {
     case Action::Language: return i18n::languageCount();
+    case Action::MeterF1DefaultFunction: return MeterPreferences::F1Functions;
+    case Action::MeterF2DefaultFunction: return MeterPreferences::F2Functions;
     case Action::ShowFps: return 3;
     case Action::ClockIndicator: case Action::SwapChannels: case Action::MeterReadingSize:
     case Action::MeterRememberFunction: return 2;
@@ -118,6 +120,8 @@ unsigned SettingsProperties::option(unsigned row) const {
     case Action::ClockIndicator: return prefs_.clockIndicator;
     case Action::MeterReadingSize: return prefs_.meter.largeReading;
     case Action::MeterRememberFunction: return prefs_.meterRememberFunction;
+    case Action::MeterF1DefaultFunction: return prefs_.meter.f1DefaultFunction;
+    case Action::MeterF2DefaultFunction: return prefs_.meter.f2DefaultFunction;
     case Action::KeepScopeZoom: return prefs_.scope.keys.keepZoom;
     case Action::InvertScaleKeys: return prefs_.scope.keys.invertScale;
     case Action::AutoOffset: return prefs_.scope.keys.keepOffset;
@@ -149,6 +153,17 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
     const auto text = [&](TextId id) { i18n::copy(output, capacity, id); };
     switch (action(row)) {
     case Action::Language: utf8::copy(output, capacity, i18n::nativeName(uint8_t(index))); break; // Each in its own name.
+    case Action::MeterF1DefaultFunction: {
+        static constexpr TextId names[] = {TextId::FunctionVoltageDc, TextId::FunctionVoltageAc};
+        static_assert(sizeof names / sizeof *names == MeterPreferences::F1Functions);
+        text(names[index % MeterPreferences::F1Functions]); break;
+    }
+    case Action::MeterF2DefaultFunction: {
+        static constexpr TextId names[] = {TextId::FunctionResistance, TextId::FunctionContinuity,
+                                           TextId::FunctionDiode, TextId::FunctionCapacitance};
+        static_assert(sizeof names / sizeof *names == MeterPreferences::F2Functions);
+        text(names[index % MeterPreferences::F2Functions]); break;
+    }
     case Action::BatteryDisplay: text(Batteries[index % 3]); break;
     case Action::ShowFps: { static constexpr TextId counters[] = {TextId::Off, TextId::CounterFps, TextId::CounterSampleRate}; text(counters[index % 3]); break; }
     case Action::PanDirection: text(index ? TextId::PanMoveWaveform : TextId::PanMoveView); break;
@@ -285,6 +300,8 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
     case Action::ClockIndicator: prefs_.clockIndicator = index; break;
     case Action::MeterReadingSize: prefs_.meter.largeReading = index != 0; break;
     case Action::MeterRememberFunction: prefs_.meterRememberFunction = index != 0; break;
+    case Action::MeterF1DefaultFunction: prefs_.meter.f1DefaultFunction = uint8_t(index); break;
+    case Action::MeterF2DefaultFunction: prefs_.meter.f2DefaultFunction = uint8_t(index); break;
     case Action::KeepScopeZoom: prefs_.scope.keys.keepZoom = index != 0; break;
     case Action::InvertScaleKeys: prefs_.scope.keys.invertScale = index != 0; break;
     case Action::AutoOffset: prefs_.scope.keys.keepOffset = index != 0; break;

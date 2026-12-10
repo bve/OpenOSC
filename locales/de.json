@@ -111,6 +111,8 @@
     "settings_menu_contrast": "Menükontrast",
     "settings_appearance": "Darstellung",
     "settings_reading_digits_size": "Größe der Messwertziffern",
+    "settings_dmm_f1_default_function": "F1 Standardfunktion",
+    "settings_dmm_f2_default_function": "F2 Standardfunktion",
     "settings_dmm_remember_function": "DMM: Funktion merken",
     "settings_auto_key": "AUTO-Taste",
     "settings_auto_offset": "AUTO-Vertikaloffset",

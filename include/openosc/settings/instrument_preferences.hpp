@@ -63,6 +63,10 @@ struct MeterPreferences {
     // Measurement > Diode tones (GitHub #49, dmm::DiodeTones): off by default; boards without the
     // capability always keep it off. In the word `bar` had to itself, so Preferences does not grow.
     bool diodeTones = false;
+    // Settings > Display > F1/F2 default function: DC/AC voltage and resistance/continuity/diode/capacitance.
+    // Use the two spare bytes before face, preserving Preferences' stack size.
+    static constexpr unsigned F1Functions = 2, F2Functions = 4;
+    uint8_t f1DefaultFunction = 0, f2DefaultFunction = 0;
     // The Statistics display is offered only with the `statistics` setting off: with it on, Primary
     // already shows MIN/MAX/AVG.
     static constexpr uint32_t StatisticsDisplay = 1;
@@ -125,7 +129,7 @@ struct MeterPreferences {
         appearance = MeterAppearanceCatalog::hybrid(); preset = CustomPreset;
     }
     bool valid() const {
-        return display < Displays && statistics <= 1 && bar <= 1 && automatic <= 1 && range < 8 && face < Faces && palette < Palettes && preset < Presets &&
+        return f1DefaultFunction < F1Functions && f2DefaultFunction < F2Functions && display < Displays && statistics <= 1 && bar <= 1 && automatic <= 1 && range < 8 && face < Faces && palette < Palettes && preset < Presets &&
                rangeFunction <= MeterFunctionCount && trendSpan < TrendSpans && appearance.valid() && digitalArrangement.valid() && analogArrangement.valid() &&
                hold.valid() && temperature.valid() && log.valid() && voltageWarning.valid() && warningColorValid(voltageWarningColor) &&
                (board::Current::Features.diodeTones || !diodeTones);

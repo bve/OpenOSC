@@ -194,6 +194,8 @@
             "full": "Tamaño de dígitos de lectura",
             "short": "Tamaño de dígitos"
         },
+        "settings_dmm_f1_default_function": "Función predeterminada F1",
+        "settings_dmm_f2_default_function": "Función predeterminada F2",
         "settings_dmm_remember_function": "DMM: recordar función",
         "settings_auto_key": "Tecla AUTO",
         "settings_auto_offset": {

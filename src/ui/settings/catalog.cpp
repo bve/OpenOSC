@@ -32,6 +32,8 @@ constexpr SettingsEntry display[] = {
     {TextId::SettingsAppearance, Action::None, Page::Appearance},
     {TextId::SettingsReadingDigitsSize, Action::MeterReadingSize},
     {TextId::SettingsDmmRememberFunction, Action::MeterRememberFunction},
+    {TextId::SettingsDmmF1DefaultFunction, Action::MeterF1DefaultFunction},
+    {TextId::SettingsDmmF2DefaultFunction, Action::MeterF2DefaultFunction},
     {TextId::Back, Action::Back},
 };
 // AUTO and the F2/F4 holds on the Scope waveform screen (ScopeKeys, issue #96).

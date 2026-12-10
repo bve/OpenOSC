@@ -152,6 +152,8 @@
             "full": "Розмір цифр показів",
             "short": "Розмір цифр"
         },
+        "settings_dmm_f1_default_function": "Типова функція F1",
+        "settings_dmm_f2_default_function": "Типова функція F2",
         "settings_dmm_remember_function": "DMM: памʼятати функцію",
         "settings_auto_key": "Клавіша AUTO",
         "settings_auto_offset": {

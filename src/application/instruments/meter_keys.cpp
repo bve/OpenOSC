@@ -56,7 +56,9 @@ void ApplicationController::meterKeys(uint32_t keys, uint32_t now) {
     }
     // Hold off deciding whether to recall or step until the current group is known. The UART
     // can finish sending a group key before the DMM sends a reading for its new function.
-    if (prefs_.meterRememberFunction && data_.dmmFunctionPending()) {
+    const bool configuredEntry = ((keys & Keypad::F1) && prefs_.meter.f1DefaultFunction) ||
+                                 ((keys & Keypad::F2) && prefs_.meter.f2DefaultFunction);
+    if ((prefs_.meterRememberFunction || configuredEntry) && data_.dmmFunctionPending()) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgMeasurementCommandBusy), now);
         return;
     }
@@ -68,14 +70,18 @@ void ApplicationController::meterKeys(uint32_t keys, uint32_t now) {
     if (keys & Keypad::F3) group = dmm::CommandGroup::Current;
     if (keys & Keypad::F4)
         group = meter.latest().currentInput ? dmm::CommandGroup::Milliamps : dmm::CommandGroup::Millivolts;
-    // With Remember function on, entering another key's group returns to the function last used there (GitHub #228).
-    if (prefs_.meterRememberFunction && current != F::Unknown && dmm::Functions::group(current) != group) {
-        // Confirm the switch even when returning to the first function. A raw group key only
-        // confirms transmission, and a later packet can still report the previous group.
-        static constexpr F first[] = {F::VoltageDc, F::Resistance, F::CurrentDc, F::MillivoltsDc, F::MilliampsDc};
+    // A configured F1/F2 entry is selected explicitly; within a group the raw key keeps the
+    // controller's normal cycle. Remember function takes precedence once that group has a history.
+    const F first[] = {F(unsigned(F::VoltageDc) + prefs_.meter.f1DefaultFunction),
+                       F(unsigned(F::Resistance) + prefs_.meter.f2DefaultFunction),
+                       F::CurrentDc, F::MillivoltsDc, F::MilliampsDc};
+    const bool entering = current == F::Unknown || dmm::Functions::group(current) != group;
+    if (entering && (configuredEntry || (prefs_.meterRememberFunction && current != F::Unknown))) {
+        // Confirm even a switch to the first function: transmission alone does not confirm the DMM.
         const F last = meterGroupLast_[unsigned(group)];
-        const bool usable = last != F::Unknown && (last != F::Temperature || prefs_.meter.temperature.configured());
-        if (!meterFunctionChosen(data_.selectDmmFunction(usable ? last : first[unsigned(group)]), origin, now))
+        const bool recall = prefs_.meterRememberFunction && current != F::Unknown && last != F::Unknown &&
+                            (last != F::Temperature || prefs_.meter.temperature.configured());
+        if (!meterFunctionChosen(data_.selectDmmFunction(recall ? last : first[unsigned(group)]), origin, now))
             view_.notify(Tooltip::Unavailable, tr(TextId::MsgMeasurementCommandBusy), now);
         return;
     }

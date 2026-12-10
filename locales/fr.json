@@ -138,6 +138,8 @@
         "settings_menu_contrast": "Contraste menu",
         "settings_appearance": "Apparence",
         "settings_reading_digits_size": "Taille des chiffres",
+        "settings_dmm_f1_default_function": "Fonction par défaut F1",
+        "settings_dmm_f2_default_function": "Fonction par défaut F2",
         "settings_dmm_remember_function": "DMM : mémoriser fonction",
         "settings_auto_key": "Touche AUTO",
         "settings_auto_offset": {

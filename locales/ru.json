@@ -146,6 +146,8 @@
             "full": "Размер цифр показаний",
             "short": "Размер цифр"
         },
+        "settings_dmm_f1_default_function": "Функция F1 по умолчанию",
+        "settings_dmm_f2_default_function": "Функция F2 по умолчанию",
         "settings_dmm_remember_function": "DMM: запоминать функцию",
         "settings_auto_key": "Клавиша AUTO",
         "settings_auto_offset": {

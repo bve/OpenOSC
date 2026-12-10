@@ -7,6 +7,7 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/settings/preferences_json.hpp"
+#include "openosc/settings/setting_paths.hpp"
 #include "openosc/ui/components/menu_palette.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
@@ -288,6 +289,115 @@ void test_dmm_function_memory_setting_round_trip() {
         TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
         TEST_ASSERT_EQUAL(option != 0, decoded.meterRememberFunction);
     }
+}
+
+void test_dmm_f1_default_function_setting_round_trip() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Display, ui::SettingsAction::MeterF1DefaultFunction);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(ui::SettingsAction::MeterF1DefaultFunction), int(settings.entry(row).action));
+    Preferences initial, decoded;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    const auto *path = SettingPaths::find("multimeter.f1_default_function");
+    TEST_ASSERT_NOT_NULL(path);
+    static char json[PreferencesJson::MaxBytes + 1];
+    const char *const keys[] = {"voltage_dc", "voltage_ac"};
+    const TextId names[] = {TextId::FunctionVoltageDc, TextId::FunctionVoltageAc};
+    for (unsigned option : {1u, 0u}) {
+        char name[48], value[32];
+        rows.optionName(row, option, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(tr(names[option]), name);
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"f1_default_function\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT(option, decoded.meter.f1DefaultFunction);
+        TEST_ASSERT_EQUAL(int(SettingPaths::Status::Ok), int(SettingPaths::read(decoded, *path, value, sizeof value)));
+        char expected[32];
+        std::snprintf(expected, sizeof expected, "\"%s\"", keys[option]);
+        TEST_ASSERT_EQUAL_STRING(expected, value);
+    }
+    TEST_ASSERT_FALSE(rows.choose(row, 2));
+    TEST_ASSERT_TRUE(PreferencesJson::parse("{\"schema\":1}", 12, decoded));
+    TEST_ASSERT_EQUAL_UINT(0, decoded.meter.f1DefaultFunction);
+    const char *invalid = "{\"schema\":1,\"multimeter\":{\"f1_default_function\":\"resistance\"}}";
+    TEST_ASSERT_FALSE(PreferencesJson::parse(invalid, std::strlen(invalid), decoded));
+    invalid = "{\"schema\":1,\"multimeter\":{\"f1_default_function\":4}}";
+    TEST_ASSERT_FALSE(PreferencesJson::parse(invalid, std::strlen(invalid), decoded));
+    decoded.meter.f1DefaultFunction = 2;
+    TEST_ASSERT_FALSE(decoded.valid());
+}
+
+void test_dmm_f2_default_function_setting_round_trip() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Display, ui::SettingsAction::MeterF2DefaultFunction);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(ui::SettingsAction::MeterF2DefaultFunction), int(settings.entry(row).action));
+    Preferences initial, decoded;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(4, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    const auto *path = SettingPaths::find("multimeter.f2_default_function");
+    TEST_ASSERT_NOT_NULL(path);
+    static char json[PreferencesJson::MaxBytes + 1];
+    const char *const keys[] = {"resistance", "continuity", "diode", "capacitance"};
+    const TextId names[] = {TextId::FunctionResistance, TextId::FunctionContinuity, TextId::FunctionDiode, TextId::FunctionCapacitance};
+    for (unsigned option : {1u, 2u, 3u, 0u}) {
+        char name[48], value[32];
+        rows.optionName(row, option, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(tr(names[option]), name);
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"f2_default_function\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT(option, decoded.meter.f2DefaultFunction);
+        TEST_ASSERT_EQUAL(int(SettingPaths::Status::Ok), int(SettingPaths::read(decoded, *path, value, sizeof value)));
+        char expected[32];
+        std::snprintf(expected, sizeof expected, "\"%s\"", keys[option]);
+        TEST_ASSERT_EQUAL_STRING(expected, value);
+    }
+    TEST_ASSERT_FALSE(rows.choose(row, 4));
+    TEST_ASSERT_TRUE(PreferencesJson::parse("{\"schema\":1}", 12, decoded));
+    TEST_ASSERT_EQUAL_UINT(0, decoded.meter.f2DefaultFunction);
+    const char *invalid = "{\"schema\":1,\"multimeter\":{\"f2_default_function\":\"voltage_dc\"}}";
+    TEST_ASSERT_FALSE(PreferencesJson::parse(invalid, std::strlen(invalid), decoded));
+    invalid = "{\"schema\":1,\"multimeter\":{\"f2_default_function\":4}}";
+    TEST_ASSERT_FALSE(PreferencesJson::parse(invalid, std::strlen(invalid), decoded));
+    decoded.meter.f2DefaultFunction = 4;
+    TEST_ASSERT_FALSE(decoded.valid());
+}
+
+void test_dmm_default_functions_migration_and_combined_settings() {
+    Preferences decoded;
+    const char *legacy = "{\"schema\":1,\"multimeter\":{\"f2_first_function\":\"diode\"}}";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(legacy, std::strlen(legacy), decoded));
+    TEST_ASSERT_EQUAL_UINT(2, decoded.meter.f2DefaultFunction);
+    const char *both = "{\"schema\":1,\"multimeter\":{\"f1_default_function\":\"voltage_ac\",\"f2_default_function\":\"continuity\",\"f2_first_function\":\"diode\",\"remember_function\":true}}";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(both, std::strlen(both), decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.meter.f1DefaultFunction);
+    TEST_ASSERT_EQUAL_UINT(1, decoded.meter.f2DefaultFunction);
+    TEST_ASSERT_TRUE(decoded.meterRememberFunction);
+    const auto *path = SettingPaths::find("multimeter.f1_default_function");
+    TEST_ASSERT_NOT_NULL(path);
+    Preferences chosen;
+    bool changes = false;
+    TEST_ASSERT_EQUAL(int(SettingPaths::Status::Ok), int(SettingPaths::choose(decoded, *path, "\"voltage_dc\"", chosen, changes)));
+    TEST_ASSERT_TRUE(changes);
+    TEST_ASSERT_EQUAL_UINT(0, chosen.meter.f1DefaultFunction);
+    TEST_ASSERT_EQUAL_UINT(1, chosen.meter.f2DefaultFunction);
+    TEST_ASSERT_TRUE(chosen.meterRememberFunction);
+    static char json[PreferencesJson::MaxBytes + 1];
+    const size_t bytes = PreferencesJson::encode(chosen, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NULL(std::strstr(json, "\"f2_first_function\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.meter.f2DefaultFunction);
 }
 
 // Wireless Module retention: the last confirmed power and Wi-Fi mode in companion.power/wifi_mode, written
@@ -727,6 +837,9 @@ int main() {
     RUN_TEST(test_memory_page_accounting);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_dmm_f1_default_function_setting_round_trip);
+    RUN_TEST(test_dmm_f2_default_function_setting_round_trip);
+    RUN_TEST(test_dmm_default_functions_migration_and_combined_settings);
     RUN_TEST(test_companion_retention_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
