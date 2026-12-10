@@ -16,6 +16,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -39,11 +40,15 @@ def compile_one(command, source):
     depends, stamp = output.with_suffix(".d"), output.with_suffix(".cmd")
     digest = hashlib.sha256("\0".join(command).encode()).hexdigest()
     if output.exists() and depends.exists() and stamp.exists() and stamp.read_text() == digest:
-        built = output.stat().st_mtime
-        inputs = depends.read_text().replace("\\\n", " ").split(":", 1)[1].split()
-        if all((ROOT / i).exists() and (ROOT / i).stat().st_mtime <= built for i in inputs):
-            return output
+        built = output.stat().st_mtime_ns
+        dep_text = depends.read_text().replace("\\\n", " ")
+        if ":" in dep_text:
+            raw_inputs = re.findall(r"(?:\\.|[^\s\\])+", dep_text.split(":", 1)[1])
+            inputs = [re.sub(r"\\(.)", r"\1", name).replace("$$", "$") for name in raw_inputs]
+            if all((ROOT / i).exists() and (ROOT / i).stat().st_mtime_ns <= built for i in inputs):
+                return output
     output.parent.mkdir(parents=True, exist_ok=True)
+    stamp.unlink(missing_ok=True)
     subprocess.run([*command, "-MMD", "-MF", str(depends), "-c", str(source), "-o", str(output)], cwd=ROOT, check=True)
     stamp.write_text(digest)
     return output
