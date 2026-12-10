@@ -92,6 +92,7 @@ void DecoderProperties::layout() {
     case Protocol::Uart: case Protocol::Rs232:
         for (R r : {R::Line, R::UartBaud, R::DetectBaud, R::DataBits, R::Parity, R::StopBits, R::BitOrder}) add(r);
         if (s.protocol == Protocol::Uart) add(R::IdleLevel);
+        add(R::DataAs);
         break;
     case Protocol::I2c: add(R::Sda); break;
     case Protocol::Spi:
@@ -111,7 +112,7 @@ void DecoderProperties::layout() {
     case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus:
         add(R::Rs485Source);
         if (s.rs485.source == Rs485Source::Receiver) add(R::Line);
-        if (s.protocol == Protocol::Rs485) for (R r : {R::UartBaud, R::DetectBaud, R::DataBits, R::Parity, R::StopBits, R::BitOrder}) add(r);
+        if (s.protocol == Protocol::Rs485) for (R r : {R::UartBaud, R::DetectBaud, R::DataBits, R::Parity, R::StopBits, R::BitOrder, R::DataAs}) add(r);
         if (s.protocol == Protocol::Modbus) for (R r : {R::UartBaud, R::Parity, R::StopBits}) add(r); // Eight data bits, LSB first.
         add(R::Polarity);
         break;
@@ -172,6 +173,7 @@ TextId DecoderProperties::nameId(unsigned i) const {
     case R::Parity: return T::DecoderParity;
     case R::StopBits: return T::DecoderStopBits;
     case R::BitOrder: case R::SpiOrder: return T::DecoderBitOrder;
+    case R::DataAs: return T::DecoderDataAs;
     case R::IdleLevel: return settings_.protocol == Protocol::Dshot ? T::Mode : T::DecoderIdleLevel;
     case R::Sda: return T::DecoderSdaScl;
     case R::Sclk: return T::DecoderSclkData;
@@ -244,7 +246,7 @@ unsigned DecoderProperties::options(unsigned i) const {
     case R::Protocol: return unsigned(Protocol::Count);
     case R::View: return unsigned(decoding::View::Count);
     case R::Update: return unsigned(decoding::Update::Count);
-    case R::Line: case R::Sda: case R::Sclk: case R::BitOrder: case R::SpiOrder: case R::IdleLevel: case R::WordStart:
+    case R::Line: case R::Sda: case R::Sclk: case R::BitOrder: case R::SpiOrder: case R::IdleLevel: case R::WordStart: case R::DataAs:
     case R::LinChecksum: case R::HysteresisMode: case R::Polarity: return 2;
     case R::Rs485Source: return unsigned(Rs485Source::Count);
     case R::DataBits: case R::Parity: return 5;
@@ -267,6 +269,7 @@ unsigned DecoderProperties::option(unsigned i) const {
     case R::Parity: return s.uart.parity;
     case R::StopBits: return s.uart.stopHalfBits - 2u;
     case R::BitOrder: return s.uart.msbFirst;
+    case R::DataAs: return s.uart.ascii;
     case R::IdleLevel:
         if (s.protocol == Protocol::Sbus) return s.sbusNormal;
         if (s.protocol == Protocol::Dshot) return s.dshotBidirectional;
@@ -304,6 +307,7 @@ void DecoderProperties::optionName(unsigned i, unsigned index, char *output, siz
     case R::Parity: text(index < 5 ? parities[index] : T::Count); break;
     case R::StopBits: std::snprintf(output, capacity, "%s", index < 3 ? stops[index] : ""); break;
     case R::BitOrder: case R::SpiOrder: text(index ? T::DecoderMsbFirst : T::DecoderLsbFirst); break;
+    case R::DataAs: utf8::copy(output, capacity, index ? "ASCII" : "HEX"); break;
     case R::IdleLevel: // SBUS defaults to inverted (idle low, standard) at index 0; index 1 is a non-inverted tap.
         if (settings_.protocol == Protocol::Sbus) text(index ? T::DecoderNormalIdleHigh : T::DecoderInvertedIdleLow);
         else if (settings_.protocol == Protocol::Dshot) text(index ? T::DecoderDshotBidirectional : T::DecoderDshotNormal);
@@ -356,6 +360,7 @@ bool DecoderProperties::choose(unsigned i, unsigned index) {
     case R::Parity: s.uart.parity = uint8_t(index); break;
     case R::StopBits: s.uart.stopHalfBits = uint8_t(index + 2); break;
     case R::BitOrder: s.uart.msbFirst = uint8_t(index); break;
+    case R::DataAs: s.uart.ascii = uint8_t(index); break;
     case R::IdleLevel:
         if (s.protocol == Protocol::Sbus) s.sbusNormal = uint8_t(index);
         else if (s.protocol == Protocol::Dshot) s.dshotBidirectional = uint8_t(index);

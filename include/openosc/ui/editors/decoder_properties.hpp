@@ -22,6 +22,7 @@ public:
     enum class Row : uint8_t {
         Protocol, View, Update,
         Line, UartBaud, DetectBaud, DataBits, Parity, StopBits, BitOrder, IdleLevel, // UART and shared line selection.
+        DataAs,                                                                  // UART, RS-232, RS-485: the table's HEX or ASCII
         Sda,                                                                     // I2C
         Sclk, SpiMode, WordBits, SpiOrder, WordStart, PauseNs, ManualStart,      // SPI
         LinBaud, LinChecksum, LinId, LinLength,                                  // LIN

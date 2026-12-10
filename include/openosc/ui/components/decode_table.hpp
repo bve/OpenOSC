@@ -24,6 +24,7 @@ public:
         unsigned selected = 0;
         const char *empty = "";                   // A static text: why there is no event.
         const decoding::Settings *settings = nullptr; // Detail's thresholds and formats (the job's, in force).
+        bool ascii = false;                       // UART rows as characters (UartSettings::ascii).
         bool detail = false;
         unsigned detailLine = 0;                  // Detail: its first line shown.
     };

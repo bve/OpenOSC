@@ -126,11 +126,21 @@ void dshotEdtLabel(const DecodeEvent &e, char *out, unsigned cap) {
 }
 // ID and DATA of event `index`, by its protocol and kind. CAN frames are read through CanFdView (the one
 // reader of Classical and FD frames the table, Detail and the CSV share); one it refuses shows "bad".
-void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, char *data, unsigned dataWidth) {
+// A UART row's bytes as characters, as Detail's ASCII column has them: printable 32..126 as they are,
+// any other byte '.'. Cut with '~' as the HEX form is.
+void characters(const ResultSet &set, const DecodeEvent &e, Writer &w) {
+    for (unsigned i = 0; i < e.count; ++i) {
+        if (w.used + 1 + (i + 1 < e.count ? 1 : 0) > w.width) { w.add("~"); return; }
+        const unsigned c = element(set, e, i);
+        w.add("%c", c >= 32 && c < 127 ? char(c) : '.');
+    }
+}
+void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, char *data, unsigned dataWidth, bool ascii = false) {
     const auto &e = set.event(index);
     std::snprintf(id, idSize, "--");
     Writer w(data, dataWidth);
     if (e.flags & DecodeEvent::Continued) w.add("+");
+    if (ascii && e.kind == UartData && payload(e) && digits(e) <= 2) { characters(set, e, w); return; } // Up to 8 data bits.
     switch (e.kind) {
     case UartBreak: case DmxBreak: w.add("BREAK"); return;
     case UartFragment: case I2cFragment: case LinFragment: case CanFragment: case DmxFragment: case OneWireFragment: case ModbusFragment: case Ws2812Fragment: case IrFragment: case MdioFragment: case MavlinkFragment: case SbusFragment: case CrsfFragment: case DshotFragment:
@@ -742,7 +752,7 @@ void TableText::label(const ResultSet &set, unsigned index, char *out, unsigned 
                                                e.kind == CanFragment || e.kind == DmxFragment || e.kind == OneWireFragment || e.kind == ModbusFragment || e.kind == Ws2812Fragment || e.kind == IrFragment || e.kind == MdioFragment || e.kind == MavlinkFragment || e.kind == SbusFragment || e.kind == CrsfFragment || e.kind == DshotFragment ? ".." : data);
     }
 }
-void TableText::row(const ResultSet &set, unsigned index, const Unit &unit, bool selected, Line &out) {
+void TableText::row(const ResultSet &set, unsigned index, const Unit &unit, bool selected, Line &out, bool ascii) {
     std::memset(out, ' ', Columns);
     out[Columns] = 0;
     if (index >= set.count()) return;
@@ -754,7 +764,7 @@ void TableText::row(const ResultSet &set, unsigned index, const Unit &unit, bool
         const double value = seconds(set, int64_t(e.first) - int64_t(set.timeOrigin())) * scale(unit.exponent) * 100;
         if (std::fabs(value) <= TimeLimit) hundredths(long(std::lround(value)), time, sizeof time);
     }
-    describe(set, index, id, sizeof id, data, dataW);
+    describe(set, index, id, sizeof id, data, dataW, ascii);
     char right[40];
     std::snprintf(right, sizeof right, "%9s", time); // Right-aligned: the decimal points line up.
     cell(out + 1, right, Time);

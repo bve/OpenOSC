@@ -32,7 +32,8 @@ public:
     // its time origin, fit Time characters with two decimals.
     static Unit unit(const ResultSet &set);
     static void header(const ResultSet *set, const Unit &unit, Line &out);
-    static void row(const ResultSet &set, unsigned index, const Unit &unit, bool selected, Line &out);
+    // ascii: a UART row (8 data bits or fewer) shows its bytes as characters, as in Detail (GitHub #477).
+    static void row(const ResultSet &set, unsigned index, const Unit &unit, bool selected, Line &out, bool ascii = false);
     // Detail of event `index`, line `line` (false past its last line).
     static bool detail(const ResultSet &set, unsigned index, const Settings &settings, unsigned line, Line &out);
     // The status code of an event (plan §4.3), at most Status characters: from its descriptor alone.

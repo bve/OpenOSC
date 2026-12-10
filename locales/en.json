@@ -1832,6 +1832,10 @@
         "decoder_parity": "Parity",
         "decoder_stop_bits": "Stop bits",
         "decoder_bit_order": "Bit order",
+        "decoder_data_as": {
+            "full": "Data as",
+            "note": "UART, RS-232, RS-485: the table shows a row's bytes as HEX or as ASCII characters"
+        },
         "decoder_dshot_bidirectional": "Bidirectional",
         "decoder_dshot_normal": "Unidirectional",
         "decoder_idle_level": "Idle level",

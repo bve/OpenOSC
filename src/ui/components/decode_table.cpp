@@ -30,7 +30,7 @@ void fill(lv_layer_t *layer, const lv_area_t &area, uint32_t color) {
 }
 bool same(const DecodeTable::Content &a, const DecodeTable::Content &b) {
     return a.set == b.set && a.sets == b.sets && a.revision == b.revision && a.selected == b.selected && a.empty == b.empty &&
-           a.settings == b.settings && a.detail == b.detail && a.detailLine == b.detailLine;
+           a.settings == b.settings && a.ascii == b.ascii && a.detail == b.detail && a.detailLine == b.detailLine;
 }
 } // namespace
 void DecodeTable::create(lv_obj_t *parent) {
@@ -124,7 +124,7 @@ void DecodeTable::draw(lv_event_t *event) {
         const auto &e = c.set->event(index);
         const bool error = TableText::error(e); // Its code says it too: never by colour alone.
         if (selected) fill(layer, {area.x1, y, area.x2, y + Row - 1}, table.foreground_);
-        TableText::row(*c.set, index, unit, selected, line);
+        TableText::row(*c.set, index, unit, selected, line, c.ascii);
         text(layer, line, selected ? table.background_ : error ? table.warning_ : table.foreground_, left, y, right);
     }
 }
