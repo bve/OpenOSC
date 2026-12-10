@@ -163,7 +163,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         serviceBootGuard(now);
         usb.poll(now);
 #if defined(__arm__)
-        serviceCompanion(Board::milliseconds(), serialEngine);
+        if constexpr (board::Current::WirelessCompanion) serviceCompanion(Board::milliseconds(), serialEngine);
 #endif
         serviceUsbAuto(now); // USB controller Auto (GitHub #170): after the poll's host evidence.
 #ifdef OPENOSC_DIAG_MAILBOX
@@ -350,7 +350,17 @@ void ApplicationController::powerOff(uint32_t now) {
     confirmAction_=ShutdownAction::PowerOff; requestShutdown(now);
 }
 void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
+#if OPENOSC_BOARD == 152
+    uint32_t keys = events.shortPress | events.repeat;
+    if (keys & Keypad::RunStop)
+        keys |= state_.mode == MeasurementMode::Multimeter ? Keypad::Relative : Keypad::HoldSave;
+    if (keys & Keypad::Back) {
+        const bool scopeZoom = state_.mode == MeasurementMode::Oscilloscope && focus_ == plot::Focus::Zoom;
+        if (state_.settingsOpen || panel_ != Panel::None || scopeZoom || autoBusy()) keys |= Keypad::F4;
+    }
+#else
     const uint32_t keys = events.shortPress | events.repeat;
+#endif
     navigator_.repeats(events.repeat & ~events.shortPress);
     navigator_.leftStep(prefs_.menuLeftStep);
     if (shutdown_ != Shutdown::None || recoveryPending_) return;
@@ -416,7 +426,7 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
 void ApplicationController::changed(uint32_t) { saves_.settingsChanged(); }
 
 void ApplicationController::restoreCompanion() {
-    if (!prefs_.companionPower()) return; // The user last left the Wireless Module powered off.
+    if (!board::Current::WirelessCompanion || !prefs_.companionPower()) return; // The user last left the Wireless Module powered off.
     companionRestore_ = true; // serviceCompanion raises the power once the link is ready.
     companionRestoreMode_ = prefs_.companionWifiMode(); // 0 Off, 1 Station, 2 AccessPoint.
 }

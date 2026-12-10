@@ -1,4 +1,5 @@
 #include "openosc/companion/link.hpp"
+#include "openosc/board/current.hpp"
 #include "openosc/i18n/text.hpp"
 #if defined(__arm__)
 #include "openosc/usb/instrument_usb.hpp"
@@ -35,15 +36,15 @@ void Link::releaseStream() {
 }
 
 Link &link() {
-#if OPENOSC_BOARD == 706
-    // The external generator leaves room in SRAM4 for the wireless state.
-    alignas(Link) static uint8_t storage[sizeof(Link)] __attribute__((section(".settings_workspace")));
-    static auto *instance = new (storage) Link;
-    return *instance;
-#else
-    static Link instance;
-    return instance;
-#endif
+    if constexpr (board::Current::Features.generator == board::GeneratorDriver::SerialModule) {
+        // SRAM4 is shared with the generator tables on serial-module boards.
+        alignas(Link) static uint8_t storage[sizeof(Link)] __attribute__((section(".settings_workspace")));
+        static auto *instance = new (storage) Link;
+        return *instance;
+    } else {
+        static Link instance;
+        return instance;
+    }
 }
 
 bool Link::exchangeDue(uint32_t now) const {

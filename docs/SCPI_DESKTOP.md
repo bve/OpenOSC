@@ -131,6 +131,13 @@ calibration. `*OPC?` waits for zero and interleave calibration. When gain calibr
 | `SYST:CAL:ABOR` | Cancels a running calibration; nothing running, or only its restore of the settings left: no effect. |
 | `SYST:CAL:STAT?` | `kind,state,result,percent,run[,a,b,c]` for the last calibration started, also from the menu (`NONE` since power-on). `run` counts the calibrations begun since power-on (also a zero the meter refused itself, which then shows its reason): a client compares it with the value before its start to tell its run from the last one. `kind`: `NONE`, `HZERO`, `SZERO`, `GAIN`, `INT`. `state`: `IDLE`, `RUN`, or for a gain `WAIT`, `REVIEW` and `RETRY`. `result` while running: `RUN`; for zero and gain then `COMPLETE`, `BUSY` (refused: another operation), `CANCELLED`, `INPUT` (the input was not as asked), `UNCALIBRATED`, `TIMEOUT`, `IO`, `HARDWARE`, `RESTORE`, `SHADOWED` (hardware zero in force: software zero refused); for `INT` `MEASURED`, `NOTQUIET`, `RANGE`, `TIMEOUT`, `INTERRUPTED`, `CANCELLED`, `SAVE`, `CLIPPED`. Gain in `REVIEW` or `COMPLETE` adds the proposed gain, the gain in force before and the span in codes; `INT` `MEASURED` or `NOTQUIET` adds the offset and spread in codes and the core clock in MHz. |
 
+## VC152S controls
+
+On VC152S, `SYST:CAP?` reports the serial generator, 25000-count meter and `INTL=NONE`.
+`SYST:KEY BACK` and `SYST:KEY RUNSTOP` operate its dedicated front-panel keys.
+Generator operations complete after the UART transmits the waveform frame. The nominal
+standard-wave amplitude limit is 3 Vpp, falling to 2.8 Vpp for a 5 MHz sine.
+
 ## Waveform transfer
 
 | Command | Result |

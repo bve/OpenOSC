@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/board/current.hpp"
 #include "openosc/acquisition/frame.hpp"
 #include "openosc/calibration/scope_calibration.hpp"
 #include "openosc/acquisition/ranges.hpp"
@@ -42,11 +43,11 @@ public:
     // A change of the analog path (relays, coupling, the filtered TIM8 offset PWM) needs this long
     // before the ADC sees the input at the new settings; a capture that starts earlier records the
     // transition. The same hold as the zero calibration's; not yet measured on the instrument.
-    static constexpr uint32_t SettleMs = 50;
+    static constexpr uint32_t SettleMs = board::Current::FrontendSettleMs;
     static constexpr uint16_t InterleaveBits = 0x0900; // Control word bits 8 and 11 (factory 0804B878).
     // The offset PWM comes from the calibration overlay (factory, hardware-zero profile, trial).
     explicit AnalogFrontend(const calibration::ScopeCalibration &calibration) : calibration_(calibration) {}
-    bool scope(const FrontendSettings &settings,int16_t triggerLevel);
+    bool scope(const FrontendSettings &settings, int16_t triggerLevel, Channel source);
     void scopeMeterPower(bool enabled); // Change only the meter's supply while using the scope path.
     void multimeter(uint16_t generatorBits = 0); // generator::controlBits kept in the DMM word.
     void multimeterOff(); // The DMM chip unpowered, as on MODE to the scope.
@@ -61,6 +62,7 @@ public:
     uint32_t applies() const { return applies_; }
     // When the analog path last changed (Board::milliseconds): settled SettleMs later.
     uint32_t changedAt() const { return changedAt_; }
+    Channel triggerSource() const { return previousSource_; }
     // What is left of the settle time after the last analog change (not a trigger level change).
     uint32_t unsettledMs(uint32_t now) const {
         const uint32_t elapsed = now - changedAt_;
@@ -68,6 +70,7 @@ public:
     }
 
 private:
+    Channel previousSource_ = Channel::Ch1;
     void initialize();
     const calibration::ScopeCalibration &calibration_;
     uint32_t generation_ = 0; // Of the compares applied: another one is a change of the analog path.

@@ -115,7 +115,10 @@ bool DataAccess::configureScopeCore(const ScopeRequest &r,bool force,bool preser
 // the hardware already has get a settle origin after this configure, so no frame of an earlier
 // capture or settle counts.
 bool DataAccess::zeroConfigure(const ScopeRequest &request) {
-    if (generator_.busy()) return false; // Allow the ZT706S module's zero frame to finish before measuring.
+    if (generator_.busy()) return false; // Give the serial module time to finish sending zero samples.
+    // A failed transmit-only frame can leave GEN OUT active with an idle queue.
+    if constexpr (board::Current::Module == board::ModuleProfile::Vc152s)
+        if (zeroTrial() && !generator_.offConfirmed()) return false;
     frontend_.forceChange();
     zeroApplies_=frontend_.applies();
     return configureScopeCore(request,true);
@@ -536,7 +539,9 @@ bool DataAccess::activateScope() {
     if (scopeHeld_) {
         auto frontend = appliedFrontend(request_);
         if (!factoryInterleave()) frontend.rangeBoost = false;
-        if (!frontend_.scope(frontend, request_.trigger.comparatorLevel())) { active_=false; status_=DataStatus::Uncalibrated; return false; }
+        if (!frontend_.scope(frontend, request_.trigger.comparatorLevel(), request_.trigger.channel)) {
+            active_=false; status_=DataStatus::Uncalibrated; return false;
+        }
         if (!zeroBusy()) counters_.start();
         return true;
     }
