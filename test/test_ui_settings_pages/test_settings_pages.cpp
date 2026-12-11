@@ -718,6 +718,14 @@ void test_update_own_links() {
     TEST_ASSERT_EQUAL_STRING("example.org/a.ZTK", value);
     rows.value(settings.selected() + 1, value, sizeof value);
     TEST_ASSERT_EQUAL_STRING("-", value);
+    const unsigned all = settings.count(); // Without Own links the two link rows go, Back stays last.
+    settings.ownLinks(false);
+    TEST_ASSERT_EQUAL_UINT(all - 2, settings.count());
+    TEST_ASSERT_EQUAL(ui::SettingsAction::Back, settings.entry(settings.count() - 1).action);
+    TEST_ASSERT_EQUAL(ui::SettingsAction::UpdateCheck, settings.entry(settings.count() - 2).action);
+    TEST_ASSERT_LESS_THAN_UINT(settings.count(), settings.selected());
+    settings.ownLinks(true);
+    TEST_ASSERT_EQUAL(ui::SettingsAction::UpdateModuleLink, settings.entry(all - 2).action);
     ui::TextKeyboard keyboard;
     char line[192] = "https://example.org/a.ZTK";
     keyboard.edit(line, 191);

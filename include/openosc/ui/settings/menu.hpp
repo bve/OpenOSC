@@ -57,7 +57,13 @@ public:
     // The page's place: "Settings / Device / Power", each part the name of the row that leads to it
     // (`depth` parts at most, the nearest ones; the root is Settings). The number of parts written.
     unsigned path(char *output, size_t capacity, unsigned depth = 8) const;
-    unsigned count() const { return definition().count; }
+    unsigned count() const { return definition().count - (linksHidden() ? 2 : 0); }
+    // Settings > Device > Update: the own links' rows (the two before Back) only for the Own links channel.
+    bool ownLinks() const { return ownLinks_; }
+    void ownLinks(bool shown) {
+        ownLinks_ = shown;
+        if (selected() >= count()) select(count() - 1);
+    }
     const SettingsEntry &entry(unsigned row) const;
     const SettingsEntry &current() const { return entry(selected()); }
     unsigned selected() const { return selected_[unsigned(page_)]; }
@@ -67,7 +73,9 @@ public:
 private:
     static const SettingsPageDefinition &definition(SettingsPage page);
     const SettingsPageDefinition &definition() const { return definition(page_); }
+    bool linksHidden() const { return page_ == SettingsPage::Update && !ownLinks_; }
     SettingsPage page_ = SettingsPage::Root;
     uint8_t selected_[unsigned(SettingsPage::Count)]{};
+    bool ownLinks_ = true;
 };
 } // namespace openosc::ui

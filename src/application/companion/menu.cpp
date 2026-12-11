@@ -428,6 +428,12 @@ void ApplicationController::serviceModuleUpdate(uint32_t now) {
     auto &link = companion::link();
     const auto &update = link.moduleUpdate();
     if (state_.settingsOpen && settingsMenu_.page() == ui::SettingsPage::Update) {
+        const bool own = link.state() == Link::State::On && update.channel == companion::module_update::Channel::Custom;
+        if (settingsMenu_.ownLinks() != own) {
+            settingsMenu_.ownLinks(own);
+            navigator_.reset(settingsMenu_.selected());
+            showSettings();
+        }
         if (link.state() == Link::State::On && (!ownLinksAsked_ || !link.ownLinksLoaded())) { // Read again each time it opens.
             ownLinksAsked_ = true;
             link.loadOwnLinks();
