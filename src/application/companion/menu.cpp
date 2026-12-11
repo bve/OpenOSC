@@ -229,10 +229,12 @@ void ApplicationController::openCompanion() {
     openPanel(Panel::Companion, menu);
 }
 void ApplicationController::openOwnLink(unsigned which) {
+    char *line = companion::link().ownLinkLine(which); // Edited in place: none while unread or being sent.
+    if (!line) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), Board::milliseconds()); return; }
     auto &menu = rows();
     menu.page = CompanionRows::Page::Link;
     menu.linkWhich = uint8_t(which & 1);
-    menu.keyboard.begin(companion::module_update::LinkBytes, companion::link().ownLink(which), false);
+    menu.keyboard.edit(line, companion::module_update::LinkBytes);
     menu.now = Board::milliseconds();
     menu.rendered = companion::link().revision();
     state_.settingsOpen = false;
@@ -247,7 +249,15 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     link.activity();
     auto &menu = rows();
-    if (menu.page == Page::Link) { // Back to Settings > Device > Update, saved or not.
+    const auto toSettings = [&] {
+        menu.clearPassword();
+        menu.page = Page::Main;
+        panel_ = Panel::None;
+        state_.settingsOpen = true;
+        navigator_.reset(settingsMenu_.selected());
+        showSettings();
+    };
+    if (menu.page == Page::Link) { // Back to Settings > Device > Update, saved or not (the page reads them again).
         using Typed = ui::TextKeyboard::Outcome;
         const auto typed = menu.keyboard.keys(keys);
         const char *text = menu.keyboard.text();
@@ -255,18 +265,12 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             view_.notify(Tooltip::Unavailable, tr(TextId::MsgOwnLinkHttps), now);
             return;
         }
-        if (typed == Typed::Done && !link.saveOwnLink(menu.linkWhich, text)) {
+        if (typed == Typed::Done && !link.saveOwnLink(menu.linkWhich)) {
             view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
             return;
         }
-        if (typed == Typed::Back || typed == Typed::Done) {
-            menu.clearPassword();
-            menu.page = Page::Main;
-            panel_ = Panel::None;
-            state_.settingsOpen = true;
-            navigator_.reset(settingsMenu_.selected());
-            showSettings();
-        } else if (typed != Typed::None) show(view_, menu, navigator_);
+        if (typed == Typed::Back || typed == Typed::Done) toSettings();
+        else if (typed != Typed::None) show(view_, menu, navigator_);
         return;
     }
     if (menu.page == Page::Password) {
@@ -301,14 +305,8 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     if (result == Outcome::Changed && menu.page == Page::Main && menu.mainRow(navigator_.row()) == Menu::Wifi)
         companionRestoreMode_ = 0xFF;
     if (result == Outcome::Back) {
+        if (menu.page == Page::Main) { toSettings(); return; }
         menu.clearPassword();
-        if (menu.page == Page::Main) {
-            panel_ = Panel::None;
-            state_.settingsOpen = true;
-            navigator_.reset(settingsMenu_.selected());
-            showSettings();
-            return;
-        }
         menu.page = Page::Main;
         navigator_.reset(menu.mainIndex(Menu::Networks));
     } else if (result == Outcome::Activate) {
@@ -438,7 +436,10 @@ void ApplicationController::serviceModuleUpdate(uint32_t now) {
         for (const char *text : {update.version, update.running, link.ownLink(0), link.ownLink(1)})
             for (const char *c = text; *c; ++c) shown = uint8_t(shown * 31 + *c);
         if (shown != updateShown_) { updateShown_ = shown; showSettings(); }
-    } else ownLinksAsked_ = false;
+    } else {
+        ownLinksAsked_ = false;
+        if (panel_ != Panel::Companion || rows().page != CompanionRows::Page::Link) link.releaseOwnLinks();
+    }
     if (link.state() != Link::State::On) {
         if (onlineJob_ != OnlineJob::Idle) {
             onlineJob_ = OnlineJob::Idle;

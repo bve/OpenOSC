@@ -117,17 +117,28 @@ bool Link::request(Command command, const uint8_t *data, size_t size) {
 }
 void Link::loadOwnLinks() {
     if (ownLinkJob_ != OwnLinkJob::None) return; // A save loads them again when done.
+    if (!ownLinks_) {
+        ownLinks_ = static_cast<char (*)[module_update::LinkBytes + 1]>(lv_malloc(2 * (module_update::LinkBytes + 1)));
+        if (!ownLinks_) return;
+        ownLinks_[0][0] = ownLinks_[1][0] = 0;
+    }
+    ownLinksLoaded_ = false;
     ownLinkJob_ = OwnLinkJob::Load;
     ownLinkWhich_ = ownLinkOffset_ = 0;
 }
-bool Link::saveOwnLink(unsigned which, const char *text) {
-    if (state_ != State::On || ownLinkJob_ == OwnLinkJob::Save || std::strlen(text) > module_update::LinkBytes) return false;
-    std::strcpy(ownLinks_[which & 1], text);
+bool Link::saveOwnLink(unsigned which) {
+    if (state_ != State::On || !ownLinkLine(which)) return false;
     ownLinkJob_ = OwnLinkJob::Save;
     ownLinkWhich_ = uint8_t(which & 1);
     ownLinkOffset_ = 0;
     ++revision_;
     return true;
+}
+void Link::releaseOwnLinks() {
+    if (!ownLinks_ || ownLinkJob_ != OwnLinkJob::None) return;
+    lv_free(ownLinks_);
+    ownLinks_ = nullptr;
+    ownLinksLoaded_ = false;
 }
 void Link::launchOwnLink(uint32_t now) {
     using module_update::LinkPiece;
@@ -154,8 +165,14 @@ void Link::acceptOwnLink(const Frame &frame) {
         return;
     }
     const unsigned piece = frame.size - 2u;
-    if (!ok || ownLinkOffset_ + piece > frame.data[1]) { ownLinkJob_ = OwnLinkJob::None; ownLinksLoaded_ = true; return; }
     char *link = ownLinks_[ownLinkWhich_];
+    if (!ok || ownLinkOffset_ + piece > frame.data[1]) { // No half link: what is unread stays empty.
+        link[0] = 0;
+        if (!ownLinkWhich_) ownLinks_[1][0] = 0;
+        ownLinkJob_ = OwnLinkJob::None;
+        ownLinksLoaded_ = true;
+        return;
+    }
     std::memcpy(link + ownLinkOffset_, frame.data + 2, piece);
     ownLinkOffset_ = uint8_t(ownLinkOffset_ + piece);
     if (ownLinkOffset_ < frame.data[1] && piece) return;

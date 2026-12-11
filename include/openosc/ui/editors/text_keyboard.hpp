@@ -11,10 +11,11 @@ public:
     enum class Layer : uint8_t { Lower, Upper, Symbols };
     enum Action : uint8_t { Shift, Symbols, Space, Delete, Done, ActionCount };
     enum class Outcome : uint8_t { None, Changed, Done, Back };
-    static constexpr unsigned Columns = 13, CharacterRows = 3, Rows = CharacterRows + 1, Capacity = 191;
+    static constexpr unsigned Columns = 13, CharacterRows = 3, Rows = CharacterRows + 1, Capacity = 63;
 
-    // A secret line shows only its last character; text: the line to start from.
-    void begin(unsigned capacity = Capacity, const char *text = nullptr, bool secret = true);
+    void begin(unsigned capacity = Capacity); // A new secret line (each character hidden but the last).
+    // A line in the caller's buffer (capacity characters and its end), edited there and shown in the clear.
+    void edit(char *line, unsigned capacity);
     Outcome keys(uint32_t keys);
     const char *text() const { return text_; }
     unsigned length() const { return length_; }
@@ -28,7 +29,8 @@ public:
 private:
     Outcome type(char c);
     void moveRow(int step);
-    char text_[Capacity + 1]{};
+    char own_[Capacity + 1]{};
+    char *text_ = own_;
     uint8_t length_ = 0, capacity_ = Capacity, row_ = 0, column_ = 0;
     Layer layer_ = Layer::Lower;
     bool secret_ = true;

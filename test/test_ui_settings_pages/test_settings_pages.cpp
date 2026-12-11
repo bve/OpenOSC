@@ -719,15 +719,19 @@ void test_update_own_links() {
     rows.value(settings.selected() + 1, value, sizeof value);
     TEST_ASSERT_EQUAL_STRING("-", value);
     ui::TextKeyboard keyboard;
-    keyboard.begin(191, "https://example.org/a.ZTK", false);
+    char line[192] = "https://example.org/a.ZTK";
+    keyboard.edit(line, 191);
     TEST_ASSERT_EQUAL_UINT(25, keyboard.length());
     TEST_ASSERT_FALSE(keyboard.secret());
-    std::string link(200, 'a');
-    keyboard.begin(191, link.c_str(), false);
+    TEST_ASSERT_EQUAL_PTR(line, keyboard.text());
+    std::memset(line, 'a', sizeof line); // Unterminated: cut at the capacity.
+    keyboard.edit(line, 191);
     TEST_ASSERT_EQUAL_UINT(191, keyboard.length());
+    TEST_ASSERT_EQUAL_CHAR(0, line[191]);
     keyboard.begin(63);
     TEST_ASSERT_TRUE(keyboard.secret());
     TEST_ASSERT_EQUAL_UINT(0, keyboard.length());
+    TEST_ASSERT_TRUE(keyboard.text() != line);
 }
 
 int main() {
