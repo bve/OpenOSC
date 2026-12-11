@@ -224,6 +224,8 @@ With the module on a network with internet access, the instrument and the module
    2 minutes). The module stages it in its own slot, Recovery installs it, and the module returns on the same network.
 3. The module's web page has the same under **Update**: **Check for updates**, then **Update** next to the device or the
    module. The device goes first; **Device file from this computer** uploads an instrument file instead.
+4. The version online is always shown. Another channel or an older version (going back) is offered too: the instrument
+   says it is older before the download, and the web page asks first. Changing the channel checks it at once.
 
 **Update channel**: **Release** loads `OpenOSC-Firmware-ZT703S.OSC` (or `ZT706S`) and `OpenOSC-Wireless-ESP32-C3.OSM` (or
 `S3`) from the latest release, which `scripts/build_firmware.py` stages under these fixed names. **Dev build** has no

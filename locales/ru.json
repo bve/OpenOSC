@@ -1303,6 +1303,7 @@
         "msg_update_firmware_title": "ОБНОВИТЬ ПРИБОР?",
         "msg_update_firmware_load": "Скачать",
         "msg_update_firmware_notice": "Доступна версия {version}. Она будет скачана, затем будет предложена установка. Беспроводной модуль обновится после перезапуска.",
+        "msg_update_firmware_older": "Версия {version} СТАРЕЕ установленной. Она будет скачана, затем будет предложена установка. Беспроводной модуль обновится после перезапуска.",
         "msg_update_loading": "Загрузка обновления {percent} %",
         "msg_update_loading_failed": "Не удалось скачать обновление",
         "settings_update_device": "Прибор",

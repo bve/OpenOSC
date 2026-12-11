@@ -124,9 +124,9 @@ bool stage(Source &source, const esp_partition_t *slot, size_t offset, size_t re
 }
 
 bool usable(const Header &h) { return h.magic == module_update::Magic && h.chip == ChipId && h.packed; }
-// A file on the instrument is offered when it differs (it may go back); online, only a newer version.
+// Offered when it differs from the running version, from a file or online: it may go back (another channel,
+// a downgrade), which the instrument and the web page ask about first.
 bool other(const Header &h) { return strncmp(h.version, esp_app_get_description()->version, module_update::VersionBytes); }
-bool newer(const Header &h) { return module_update::newer(h.version, esp_app_get_description()->version); }
 }
 
 bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
@@ -138,6 +138,7 @@ bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
             std::memcpy(device_, request.data + 3, request.size - 3);
             device_[request.size - 3] = 0;
         }
+        if (recheck_ && this->request(Request::CheckOnline, false)) recheck_ = false;
         const auto state = state_.load();
         const bool due = !checked_ || now - checkedAt_ >= 10000;
         if ((state == State::Unknown || state == State::Failed) && due && rechecks_ < 6 && model_.load() && asked()) {
@@ -153,8 +154,10 @@ bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
     } else if (request.data[0] == Request::SetChannel) {
         auto links = online::load();
         if (request.size != 2 || request.data[1] > uint8_t(online::Channel::Custom)) return false;
+        const bool changed = links.channel != online::Channel(request.data[1]);
         links.channel = online::Channel(request.data[1]);
         if (!online::save(links)) return false;
+        if (changed) recheck_ = !this->request(Request::CheckOnline, false); // The new channel's versions, shown at once.
     } else if (request.size != 1 || !this->request(Request(request.data[0]), true)) {
         return false;
     }
@@ -254,12 +257,15 @@ void ModuleUpdate::checkOnline() {
     online::HttpFile file;
     if (!online::moduleUrl(online::load(), model_, url) || !file.open(url, sizeof header - 1) ||
         file.size() < sizeof header || !file.read(&header, sizeof header) || !usable(header)) {
+        if (online_) { header_ = {}; online_ = false; } // Not the last channel's versions as if just found.
+        onlineFailed_ = true;
         state_ = State::Failed;
         return;
     }
     header_ = header; // Its version also tells the instrument whether its own firmware is current.
     online_ = true;
-    state_ = newer(header) ? State::Available : State::None;
+    onlineFailed_ = false;
+    state_ = other(header) ? State::Available : State::None;
     if (state_ == State::None) ask(false); // Nothing to offer after a restart.
 }
 
@@ -329,6 +335,6 @@ void ModuleUpdate::fetch() {
     }
     ok = ok && file.call(Operation::Commit) == Status::Ok;
     // The module's update found before stays offered, for after the instrument's.
-    state_ = !ok ? State::Failed : online_ && usable(header_) && newer(header_) ? State::Available : State::None;
+    state_ = !ok ? State::Failed : online_ && usable(header_) && other(header_) ? State::Available : State::None;
 }
 }

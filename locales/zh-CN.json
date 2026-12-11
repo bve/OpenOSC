@@ -1125,6 +1125,7 @@
         "msg_update_firmware_title": "更新仪器？",
         "msg_update_firmware_load": "下载",
         "msg_update_firmware_notice": "固件 {version} 可用。下载后要求确认更新。无线模块在重启后更新。",
+        "msg_update_firmware_older": "固件 {version} 比当前固件旧。下载后要求确认更新。无线模块在重启后更新。",
         "msg_update_loading": "正在下载更新 {percent} %",
         "msg_update_loading_failed": "下载更新失败",
         "settings_update_device": "设备",

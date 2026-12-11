@@ -1791,6 +1791,7 @@
         "msg_update_firmware_title": "¿ACTUALIZAR DISPOSITIVO?",
         "msg_update_firmware_load": "Descargar",
         "msg_update_firmware_notice": "La versión {version} está disponible. Se descarga y luego se pide instalarla. El módulo inalámbrico sigue tras el reinicio.",
+        "msg_update_firmware_older": "La versión {version} es MÁS ANTIGUA que la instalada. Se descarga y luego se pide instalarla. El módulo inalámbrico sigue tras el reinicio.",
         "msg_update_loading": "Descargando actualización {percent} %",
         "msg_update_loading_failed": "Error al descargar la actualización",
         "settings_update_device": "Dispositivo",

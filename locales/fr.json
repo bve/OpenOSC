@@ -1229,6 +1229,7 @@
         "msg_update_firmware_title": "METTRE À JOUR L'APPAREIL ?",
         "msg_update_firmware_load": "Télécharger",
         "msg_update_firmware_notice": "La version {version} est disponible. Elle est téléchargée, puis l'installation est demandée. Le module sans fil suit après le redémarrage.",
+        "msg_update_firmware_older": "La version {version} est PLUS ANCIENNE que celle installée. Elle est téléchargée, puis l'installation est demandée. Le module sans fil suit après le redémarrage.",
         "msg_update_loading": "Téléchargement de la mise à jour {percent} %",
         "msg_update_loading_failed": "Échec du téléchargement de la mise à jour",
         "settings_update_device": "Appareil",

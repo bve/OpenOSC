@@ -21,6 +21,7 @@ public:
     uint8_t percent() const { return percent_.load(); }
     const char *version() const { return header_.version; } // Zero padded to VersionBytes.
     bool online() const { return online_; }
+    bool onlineFailed() const { return onlineFailed_; } // The last online check failed (the file checks go on).
     uint16_t model() const { return model_.load(); }
     const char *device() const { return device_; } // The device's firmware version, as its query gave it ("": not yet).
 private:
@@ -39,6 +40,8 @@ private:
     Job job_ = Job::CheckFile;
     module_update::Header header_{};
     bool online_ = false; // header_ came from the online link.
+    bool onlineFailed_ = false;
+    bool recheck_ = false; // The channel changed during a job: its check once that job is done.
     uint8_t rechecks_ = 0;
     uint32_t checkedAt_ = 0;
     bool checked_ = false;

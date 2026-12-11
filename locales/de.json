@@ -1588,6 +1588,7 @@
     "msg_update_firmware_title": "GERÄTE-UPDATE?",
     "msg_update_firmware_load": "Herunterladen",
     "msg_update_firmware_notice": "Version {version} ist verfügbar. Sie wird heruntergeladen, danach wird nach der Installation gefragt. Das Drahtlosmodul folgt nach dem Neustart.",
+    "msg_update_firmware_older": "Version {version} ist ÄLTER als die installierte. Sie wird heruntergeladen, danach wird nach der Installation gefragt. Das Drahtlosmodul folgt nach dem Neustart.",
     "msg_update_loading": "Update wird heruntergeladen {percent} %",
     "msg_update_loading_failed": "Herunterladen des Updates fehlgeschlagen",
     "settings_update_device": "Gerät",

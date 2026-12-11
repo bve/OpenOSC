@@ -455,17 +455,21 @@ void ApplicationController::serviceModuleUpdate(uint32_t now) {
         moduleOffered_ = false; // Asked for: offered again.
         onlineAsked_ = true;
         using Result = ui::SettingsProperties::UpdateResult;
+        // Another version than the installed one is offered, an older one too (another channel, a downgrade).
+        const bool other = std::strncmp(update.version, OPENOSC_VERSION, companion::module_update::VersionBytes) != 0;
         updateResult_ = update.state == State::Failed || !update.online ? Result::Failed
-                        : update.state == State::None && !companion::module_update::newer(update.version, OPENOSC_VERSION) ? Result::Current
+                        : update.state == State::None && !other ? Result::Current
                         : Result::Available;
         if (update.state == State::Failed || !update.online) {
             view_.notify(Tooltip::Critical, tr(TextId::MsgUpdateCheckFailed), now);
-        } else if (companion::module_update::newer(update.version, OPENOSC_VERSION)) { // The release's files carry one version.
-            i18n::format<TextId::MsgUpdateFirmwareNotice>(moduleNotice_, sizeof moduleNotice_, update.version);
+        } else if (other) { // The release's files carry one version.
+            if (companion::module_update::newer(OPENOSC_VERSION, update.version))
+                i18n::format<TextId::MsgUpdateFirmwareOlder>(moduleNotice_, sizeof moduleNotice_, update.version);
+            else i18n::format<TextId::MsgUpdateFirmwareNotice>(moduleNotice_, sizeof moduleNotice_, update.version);
             confirmOperation(ui::Confirmation(tr(TextId::MsgUpdateFirmwareTitle), tr(TextId::MsgUpdateFirmwareLoad), moduleNotice_),
                              &ApplicationController::loadOnlineFirmware);
         } else if (update.state == State::None) {
-            i18n::format<TextId::MsgUpdateCurrent>(text, sizeof text, OPENOSC_VERSION); // Online may be older.
+            i18n::format<TextId::MsgUpdateCurrent>(text, sizeof text, OPENOSC_VERSION);
             view_.notify(Tooltip::Done, text, now);
         }
     }
@@ -502,7 +506,8 @@ void ApplicationController::serviceModuleUpdate(uint32_t now) {
     } else if (update.state == State::Available && (!moduleOffered_ || std::strcmp(update.version, moduleVersion_)) && !moduleUpdating_ && panel_ != Panel::Confirmation &&
                // Online, the instrument's firmware of that version goes first. shortcut: own links must carry one
                // version too (else the module installs from its web page), until the reply names the firmware's own.
-               !(update.online && companion::module_update::newer(update.version, OPENOSC_VERSION)) && (!update.online || onlineAsked_ || update.asked) &&
+               !(update.online && std::strncmp(update.version, OPENOSC_VERSION, companion::module_update::VersionBytes)) &&
+               (!update.online || onlineAsked_ || update.asked) &&
                shutdown_ == Shutdown::None && !recoveryPending_) {
         moduleOffered_ = true; onlineAsked_ = false;
         std::snprintf(moduleVersion_, sizeof moduleVersion_, "%s", update.version);

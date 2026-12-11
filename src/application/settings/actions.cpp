@@ -98,7 +98,9 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         auto &link = companion::link();
         const uint8_t channel[] = {companion::module_update::SetChannel, uint8_t((unsigned(link.moduleUpdate().channel) + 1) % 3)};
         if (link.state() != companion::Link::State::On) view_.notify(Tooltip::Unavailable, tr(TextId::UpdateNeedsModule), now);
-        else if (action == ui::SettingsAction::UpdateChannel) link.request(companion::Command::ModuleUpdate, channel, sizeof channel);
+        else if (action == ui::SettingsAction::UpdateChannel) { // The module checks the new channel at once.
+            if (link.request(companion::Command::ModuleUpdate, channel, sizeof channel)) updateResult_ = ui::SettingsProperties::UpdateResult::None;
+        }
         else if (onlineJob_ == OnlineJob::Idle) {
             onlineJob_ = OnlineJob::CheckAsked; onlineStartedAt_ = now; onlineAskedAt_ = now - 3000;
             updateResult_ = ui::SettingsProperties::UpdateResult::Checking;

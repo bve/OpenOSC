@@ -1389,6 +1389,7 @@
         "msg_update_firmware_title": "DEVICE UPDATE?",
         "msg_update_firmware_load": "Download",
         "msg_update_firmware_notice": {"full": "Version {version} is available. It downloads, then asks to install. The wireless module follows after the restart.", "note": "Confirmation text; {version} is the firmware version found online"},
+        "msg_update_firmware_older": {"full": "Version {version} is OLDER than the installed one. It downloads, then asks to install. The wireless module follows after the restart.", "note": "Confirmation text when the version found online is older than the installed firmware (another channel, a downgrade); {version} is that version"},
         "msg_update_loading": {"full": "Downloading update {percent} %", "note": "{percent} is 0 to 100"},
         "msg_update_loading_failed": "Downloading the update failed",
         "settings_update_device": "Device",
