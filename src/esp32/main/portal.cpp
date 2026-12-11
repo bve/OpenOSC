@@ -4,6 +4,8 @@
 #include "file_portal.hpp"
 #include "local_name.hpp"
 #include "network_identity.hpp"
+#include "online.hpp"
+#include "esp_app_desc.h"
 #include "ota/boot.hpp"
 #include "ota/upload.hpp"
 #include "ota/web_network.hpp"
@@ -22,6 +24,72 @@ using web::field;
 using web::number;
 
 namespace {
+constexpr size_t OnlinePanelBytes = 4096;
+
+// A link as an HTML attribute value.
+bool escaped(char *&out, const char *end, const char *text) {
+    for (; *text; ++text) {
+        const char *with = *text == '&' ? "&amp;" : *text == '"' ? "&quot;" : *text == '<' ? "&lt;" : *text == '>' ? "&gt;" : nullptr;
+        const size_t size = with ? std::strlen(with) : 1;
+        if (size_t(end - out) <= size) return false;
+        if (with) std::memcpy(out, with, size); else *out = *text;
+        out += size;
+    }
+    *out = 0;
+    return true;
+}
+
+// The online update: the channel (the links in use, editable for links of your own), a manual check and the
+// two updates, instrument first. Each button keeps the channel. A script follows the module's state.
+bool onlinePanel(char *out, size_t capacity, const ModuleUpdate &update) {
+    const auto links = online::load();
+    const uint16_t model = update.model();
+    char firmware[online::UrlBytes] = "", module[online::UrlBytes] = "";
+    online::firmwareUrl(links, model, firmware);
+    online::moduleUrl(links, model, module);
+    const auto channel = links.channel;
+    const char *end = out + capacity;
+    int n = std::snprintf(out, capacity,
+        "<form class=\"panel\" id=\"online-form\" method=\"post\" action=\"/online/settings\">"
+        "<div class=\"row\"><div><h3>Channel</h3><p class=\"hint\">Release or dev build, or file links of your own. %s</p></div>"
+        "<div class=\"fields\"><label>Channel <select name=\"channel\" onchange=\"document.querySelector('#online-links').hidden=this.value!=2\">"
+        "<option value=\"0\"%s>Release</option><option value=\"1\"%s>Dev build</option><option value=\"2\"%s>Own links</option>"
+        "</select></label></div></div><div class=\"row\" id=\"online-links\"%s><div class=\"fields\"><label>Device file <input name=\"firmware\" value=\"",
+        model ? "" : "The device has not reported its model yet: the release and dev links need it.",
+        channel == online::Channel::Release ? " selected" : "", channel == online::Channel::Dev ? " selected" : "",
+        channel == online::Channel::Custom ? " selected" : "", channel == online::Channel::Custom ? "" : " hidden");
+    if (n <= 0 || size_t(n) >= capacity) return false;
+    char *at = out + n;
+    if (!escaped(at, end, firmware)) return false;
+    n = std::snprintf(at, end - at, "\"></label><label>Module file <input name=\"module\" value=\"");
+    if (n <= 0 || n >= end - at) return false;
+    at += n;
+    if (!escaped(at, end, module)) return false;
+    n = std::snprintf(at, end - at,
+        "\"></label></div></div>"
+        "<div class=\"row\"><div><h3>Versions</h3><p class=\"hint\" id=\"online-status\">Not checked yet.</p></div>"
+        "<table class=\"versions\"><tr><th colspan=\"2\"><span id=\"n-dev\">Device</span>"
+        "<button name=\"action\" value=\"3\" class=\"quiet\" id=\"online-device\" disabled>Update</button></th></tr>"
+        "<tr><td>Installed</td><td id=\"v-dev\">-</td></tr><tr><td>Online</td><td id=\"o-dev\">-</td></tr>"
+        "<tr><th colspan=\"2\">Wireless Module<button name=\"action\" value=\"1\" class=\"quiet\" id=\"online-module\" disabled>Update</button></th></tr>"
+        "<tr><td>Installed</td><td id=\"v-mod\">-</td></tr><tr><td>Online</td><td id=\"o-mod\">-</td></tr></table>"
+        "<button name=\"action\" value=\"2\">Check for updates</button></div>"
+        "<div class=\"row\"><p class=\"hint\">The device goes first: it downloads its update, installs it "
+        "and restarts (from own links only once confirmed on the device). Then the module (about 2 minutes).</p></div>"
+        // Each button posts without leaving the page. The table: what is installed, and online only what is newer.
+        "</form><script>(()=>{const q=x=>document.querySelector(x),f=q('#online-form'),s=q('#online-status');"
+        "const cell=(id,text,isNew)=>{const c=q(id);c.textContent=text;c.className=isNew?'new':'';};"
+        "async function poll(){try{const t=(await (await fetch('/online',{cache:'no-store'})).text()).split(','),st=+t[0],p=t[1],on=t[3]=='1',v=t[4],dn=t[7]=='1',mn=st==3&&on;"
+        "s.textContent=st==1||st==7?'Checking...':st==4?'Updating the module '+p+' %%':st==6?'Downloading the device update '+p+' %%':st==5?'Check failed.'"
+        ":!on?'Not checked yet.':dn||mn?'Update available.':'Up to date.';"
+        "q('#n-dev').textContent=+t[2]?'Device ZT-'+t[2]+'S':'Device';cell('#v-dev',t[6]||'not reported');cell('#v-mod',t[5]);"
+        "cell('#o-dev',!on?'-':dn?v+' (new)':'Up to date',dn);cell('#o-mod',!on?'-':mn?v+' (new)':'Up to date',mn);"
+        "q('#online-device').disabled=!dn;q('#online-module').disabled=!(st==3);}catch(e){}}"
+        "f.addEventListener('submit',async e=>{e.preventDefault();try{const r=await fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f,e.submitter))});"
+        "if(!r.ok)s.textContent=r.status==409?'Another update step is under way, or nothing to install.':'Not accepted.';else setTimeout(poll,300);}catch(x){s.textContent='Module not reachable.';}});"
+        "poll();setInterval(poll,2000);})();</script>");
+    return n > 0 && n < end - at;
+}
 bool readForm(httpd_req_t *req, char *form, size_t capacity) {
     if (!req->content_len || req->content_len >= capacity) return false;
     size_t size = 0;
@@ -107,6 +175,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         }
 #endif
         if (!std::strcmp(req->uri, "/signal")) return web::signalLevels(req, signal_.load());
+        if (!std::strcmp(req->uri, "/online")) return onlineStatus(req);
         return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "application") : settingsPage(req);
     }
     if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin");
@@ -114,6 +183,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     if (!std::strcmp(req->uri, "/update")) return update(req, false);
     if (!std::strcmp(req->uri, "/update/recovery")) return update(req, true);
     if (!std::strcmp(req->uri, "/remote")) return remoteSettings(req);
+    if (!std::strcmp(req->uri, "/online/settings")) return onlineSettings(req);
     if (!std::strcmp(req->uri, "/scpi-hosts")) return scpiHostSettings(req);
     if (!std::strcmp(req->uri, "/swd")) {
         if (req->content_len) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unexpected request body");
@@ -191,8 +261,10 @@ esp_err_t Portal::serve(httpd_req_t *req) {
 esp_err_t Portal::settingsPage(httpd_req_t *req) {
     char hosts[ScpiTrustedHosts::TextBytes];
     trustedScpiHosts_.text(hosts);
+    std::unique_ptr<char[]> online(new (std::nothrow) char[OnlinePanelBytes]);
+    if (online && !onlinePanel(online.get(), OnlinePanelBytes, update_)) online.reset();
     return web::settings(req, network_.wifiPower(), signal_.load(), network_.developmentAllowed(), network_.developmentEnabled(),
-                         swdReady_.load(), swdFailed_.load(), remote_.enabled(), remote_.connected(), hosts);
+                         swdReady_.load(), swdFailed_.load(), remote_.enabled(), remote_.connected(), hosts, online.get());
 }
 
 esp_err_t Portal::scpiHostSettings(httpd_req_t *req) {
@@ -272,7 +344,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/development", "/swd", "/time",
-        "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status", "/signal", "/online", "/online/settings",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",
 #endif
@@ -293,7 +365,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (httpd_start(&server_, &config) != ESP_OK) return;
     for (const char *path : Paths) {
         httpd_uri_t route{};
-        const bool read = !std::strcmp(path, "/") || !std::strcmp(path, "/update/status") || !std::strcmp(path, "/signal") ||
+        const bool read = !std::strcmp(path, "/") || !std::strcmp(path, "/update/status") || !std::strcmp(path, "/signal") || !std::strcmp(path, "/online") ||
                           !std::strncmp(path, "/panel", 6);
         route.uri = path; route.method = read ? HTTP_GET : HTTP_POST;
         route.handler = request; route.user_ctx = this;
@@ -309,5 +381,42 @@ void Portal::stop() {
         httpd_stop(server_);
         server_ = nullptr;
     }
+}
+
+// Saves the channel (and the links for Own links), then starts the action: Install, CheckOnline or
+// FetchFirmware (module_update::Request); 0 only saves.
+esp_err_t Portal::onlineSettings(httpd_req_t *req) {
+    std::unique_ptr<char[]> form(new (std::nothrow) char[1024]);
+    uint32_t channel = 0, action = 0;
+    if (!form || !readForm(req, form.get(), 1024) || !number(form.get(), "channel", channel, 2) ||
+        !number(form.get(), "action", action, module_update::FetchFirmware))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid form");
+    auto links = online::load();
+    links.channel = online::Channel(channel);
+    if (links.channel == online::Channel::Custom &&
+        (!field(form.get(), "firmware", links.firmware, sizeof links.firmware) ||
+         !field(form.get(), "module", links.module, sizeof links.module)))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Links too long");
+    for (const char *link : {links.firmware, links.module})
+        if (links.channel == online::Channel::Custom && *link && std::strncmp(link, "https://", 8))
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Links must start with https://");
+    if (!online::save(links)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Not saved");
+    if (action && !update_.request(module_update::Request(action))) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "Another update step is under way, or no module update was found.");
+    }
+    return web::accepted(req, action ? "Started. The status line on the update panel follows it." : "Saved.", "update");
+}
+
+esp_err_t Portal::onlineStatus(httpd_req_t *req) {
+    // state, percent, model, online, the version found, the module's, the device's, whether the device's is older.
+    char text[192], found[module_update::VersionBytes + 1]{};
+    std::memcpy(found, update_.version(), module_update::VersionBytes);
+    const bool online = update_.online();
+    std::snprintf(text, sizeof text, "%u,%u,%u,%u,%s,%s,%s,%u", unsigned(update_.state()), unsigned(update_.percent()),
+                  unsigned(update_.model()), unsigned(online), found, esp_app_get_description()->version, update_.device(),
+                  unsigned(online && *update_.device() && module_update::newer(found, update_.device())));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, text);
 }
 }

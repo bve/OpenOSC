@@ -6,6 +6,9 @@
 #include "openosc/platform/input.hpp"
 #include "openosc/platform/power.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#if defined(__arm__)
+#include "openosc/companion/link.hpp"
+#endif
 
 namespace openosc {
 ui::SettingsProperties ApplicationController::settingsRows() const {
@@ -28,6 +31,11 @@ ui::SettingsProperties ApplicationController::settingsRows() const {
     const auto *clocked = data_.interleaveOffsetAtClock();
     rows.interleave({data_.interleaveBlockers(), data_.interleaveCalibrated(), clocked ? *clocked : 0.f,
                      data_.interleaveMeasurement().active()});
+#if defined(__arm__)
+    const auto &link = companion::link();
+    const auto &update = link.moduleUpdate();
+    rows.update(link.state() == companion::Link::State::On, unsigned(update.channel), updateResult_, update.online ? update.version : "", update.running);
+#endif
     return rows;
 }
 void ApplicationController::closeSettings() {

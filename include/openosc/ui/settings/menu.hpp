@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace openosc::ui {
-enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Memory, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, Count };
+enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Memory, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, Update, Count };
 enum class SettingsAction : uint8_t {
     None, Close, Back, Brightness, ReloadPreferences, ReloadTheme, BuiltinTheme, About, Storage, Recovery, UsbRemote,
     RunProfile, Restart, BacklightTimeout, BacklightIdleLevel, PowerOffTimeout, RestoreSettings, Images, ClearImages,
@@ -26,7 +26,9 @@ enum class SettingsAction : uint8_t {
     GeneratorReference, // Settings > Device > Power > 1 kHz reference (GitHub #362): the automatic probe-compensation square.
     Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
     AdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both.
-    MeasureInterleave // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    MeasureInterleave, // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    UpdateChannel, UpdateCheck, // Settings > Device > Update: the online links (release, dev or own) and their check;
+    UpdateDevice, UpdateModule, UpdateOnline // the versions installed and found online.
 };
 struct SettingsEntry {
     TextId name;

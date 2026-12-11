@@ -7,15 +7,19 @@
 #include <atomic>
 
 namespace openosc::companion {
-// The HTTP server is the sole requester. The UART loop only exchanges queued frames.
+// Requesters claim() a session first. The UART loop only exchanges queued frames.
 class FileMailbox {
 public:
-    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)) {}
+    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)), session_(xSemaphoreCreateMutexStatic(&sessionStorage_)) {}
+    // One file session at a time (the web file portal, the module's update): claimed before its first call.
+    bool claim(TickType_t wait) { return xSemaphoreTake(session_, wait) == pdTRUE; }
+    void release() { xSemaphoreGive(session_); }
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
     void online(bool value) { online_ = value; }
-    bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply) {
-        if (!online_ || (op != files::Operation::Write && size > files::Chunk)) return false;
+    // offline: also without the web portal (the module's own update reads its file over the link).
+    bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply, bool offline = false) {
+        if ((!online_ && !offline) || (op != files::Operation::Write && size > files::Chunk)) return false;
         {
             Lock lock(mutex_);
             const unsigned take = std::min(size, files::Chunk);
@@ -29,7 +33,7 @@ public:
                 Lock lock(mutex_);
                 if (reply_.size) { reply = reply_; return true; }
                 // The timeout applies to a stalled wire request, even in the middle of a batch.
-                if (!online_ || xTaskGetTickCount() - queuedAt_ >= pdMS_TO_TICKS(4500)) {
+                if ((!online_ && !offline) || xTaskGetTickCount() - queuedAt_ >= pdMS_TO_TICKS(4500)) {
                     pending_ = false;
                     remaining_ = 0;
                     next_ = nullptr;
@@ -81,8 +85,8 @@ private:
     private:
         SemaphoreHandle_t mutex_;
     };
-    StaticSemaphore_t storage_{};
-    SemaphoreHandle_t mutex_;
+    StaticSemaphore_t storage_{}, sessionStorage_{};
+    SemaphoreHandle_t mutex_, session_;
     std::atomic<bool> online_{false}, active_{false};
     Frame request_{}, reply_{};
     const uint8_t *next_ = nullptr;

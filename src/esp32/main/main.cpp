@@ -1,6 +1,7 @@
 #include "bluetooth.hpp"
 #include "buzzer.hpp"
 #include "instrument_wake.hpp"
+#include "module_update.hpp"
 #include "network.hpp"
 #include "network_identity.hpp"
 #include "portal.hpp"
@@ -473,6 +474,7 @@ private:
         case Command::Clock:
             put32(reply_.data + 1, Network::utc()); reply_.size = 5; break;
         case Command::FileExchange: files_.exchange(r, reply_); break;
+        case Command::ModuleUpdate: ok = !portal_.updating() && update_.handle(r, reply_, now); break;
         case Command::Exchange: bridge_.exchange(r, reply_); break;
         case Command::Link: // The speed takes effect once this reply is fetched.
             ok = r.size == 2 && r.data[0] == LinkVersion && r.data[1] < SpeedCount && (speedMask & (1u << r.data[1]));
@@ -491,9 +493,10 @@ private:
     Network network_{bridge_, trustedScpiHosts_};
     RemoteScpi remote_{bridge_};
     FileMailbox files_;
+    ModuleUpdate update_{files_};
     Buzzer buzzer_;
     SignalSnapshot signal_;
-    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_};
+    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_, update_};
     Bluetooth bluetooth_{bridge_};
     Receiver wire_;
     LongFrame long_{};

@@ -2,6 +2,7 @@
 #if OPENOSC_BOARD == 703
 #include "openosc/calibration/interleave_match_wizard.hpp"
 #endif
+#include "openosc/companion/module_update.hpp"
 #include "openosc/application/firmware_upload.hpp"
 #include "openosc/application/generator_startup.hpp"
 #include "openosc/application/meter_restore.hpp"
@@ -113,6 +114,8 @@ private:
     void runModeNotice(const RunModeSwitch::Result &result, uint32_t now); // applySettings: the outcome shown.
     void recoveryFromSettings(uint32_t now);
     void serviceRecovery(uint32_t now);
+    bool offerUpdate(); // An update in /openosc/UPDATE, offered for install (__arm__); true: answered.
+    bool updateBatteryLow(); // Said so: no install on a battery under 20 %.
     bool recoveryPending_=false;
     char recoveryInstall_[FirmwareUpload::NameBytes]{}; // The image the coming Recovery installs and starts ("": its menu).
     uint32_t recoveryAt_=0;
@@ -162,6 +165,9 @@ private:
     void companionKeys(uint32_t keys, uint32_t now);
     bool companionSoftKeys(ui::SoftKeys &keys) const; // False: not on the password keyboard.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
+    void serviceModuleUpdate(uint32_t now);
+    void installModuleUpdate(uint32_t now);
+    void loadOnlineFirmware(uint32_t now);
 #endif
     ui::CalibrationDraft calibrationDraft_;
     char gainQuestion_[64]{}; // The gain confirmation's title (Confirmation keeps a pointer).
@@ -640,6 +646,21 @@ private:
     bool rememberCompanionPowerOn_ = false;
     // A failed manual wake may clear the fitted bit until the module answers this boot.
     bool companionAnswered_ = false;
+    // The module's own update (companion::module_update): asked after each link, offered once per link.
+    uint32_t moduleAskedAt_ = 0, moduleNoticeAt_ = 0, moduleStartedAt_ = 0;
+    bool moduleOffered_ = false, moduleUpdating_ = false;
+    char moduleVersion_[companion::module_update::VersionBytes + 1]{};
+    char moduleNotice_[160]{}; // The confirmation's notice (Confirmation keeps a pointer).
+    // Settings > Device > Update: a check or the firmware's download, asked (again until the module
+    // starts it) and then followed. The instrument goes first: the module's offer waits for it.
+    enum class OnlineJob : uint8_t { Idle, CheckAsked, Checking, LoadAsked, Loading } onlineJob_ = OnlineJob::Idle;
+    uint32_t onlineAskedAt_ = 0, onlineStartedAt_ = 0;
+    // Last seen loading the device's file for the module's web page: what arrives just after installs unasked.
+    uint32_t webLoadAt_ = 0;
+    bool webOwnLink_ = false; // That file came from own links: the device asks all the same.
+    bool onlineAsked_ = false; // The device's own check found the module's online update: offered here, not after the web page's.
+    uint8_t updateShown_ = 0xFF; // What the Update page showed: redrawn when the module's answer changes it.
+    ui::SettingsProperties::UpdateResult updateResult_ = ui::SettingsProperties::UpdateResult::None;
     bool captureHalvedNoticed_ = false; // The DAC stream's halved capture maximum was said (displayData).
     ApplicationView view_;
     screenshot::ImageCatalog images_;

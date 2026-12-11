@@ -11,6 +11,7 @@ namespace openosc::ui {
 struct MenuRowTrail {
     int control = 0;
     bool valueSwatch = false, nameSwatch = false;
+    bool smallValue = false; // A long reading (a version): in IBM Plex 12, else 11.
 };
 // The name and the value share the row by their measured widths (TextFit): the value column keeps
 // its usual 105 or 150 px where that leaves the name room, else it narrows to what the value (or the

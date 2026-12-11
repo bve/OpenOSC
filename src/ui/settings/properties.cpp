@@ -77,7 +77,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave:
     case Action::AutoKey: case Action::AutoOffset: case Action::ResetHold: case Action::ShortcutHold: case Action::MeterReadingSize: case Action::Language:
         return PropertyKind::Choice;
-    case Action::TooltipCritical: return PropertyKind::Info; // Always on: nothing to choose.
+    case Action::TooltipCritical: case Action::UpdateDevice: case Action::UpdateModule: case Action::UpdateOnline: return PropertyKind::Info; // Always on: nothing to choose.
     default: return tooltipRow(entry.action) ? PropertyKind::Choice : PropertyKind::Action;
     }
 }
@@ -216,6 +216,25 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
         break;
     }
     case Action::BatteryOffset: std::snprintf(output, capacity, prefs_.batteryOffsetMv ? "%+d mV" : "%d mV", int(prefs_.batteryOffsetMv)); break;
+    case Action::UpdateChannel: { // An action: MENU takes the next one.
+        static constexpr TextId names[] = {TextId::UpdateChannelRelease, TextId::UpdateChannelDev, TextId::UpdateChannelCustom};
+        text(!updateLinked_ ? TextId::UpdateNeedsModule : names[updateChannel_ % 3]);
+        break;
+    }
+    case Action::UpdateDevice: std::snprintf(output, capacity, "%s", OPENOSC_VERSION); break;
+    case Action::UpdateModule:
+        if (!updateLinked_) text(TextId::UpdateNeedsModule);
+        else std::snprintf(output, capacity, "%s", *updateModule_ ? updateModule_ : "-");
+        break;
+    case Action::UpdateOnline: std::snprintf(output, capacity, "%s", updateLinked_ && *updateOnline_ ? updateOnline_ : "-"); break;
+    case Action::UpdateCheck:
+        if (!updateLinked_) text(TextId::UpdateNeedsModule);
+        else if (updateResult_ == UpdateResult::Checking) text(TextId::MsgUpdateChecking);
+        else if (updateResult_ == UpdateResult::Current) text(TextId::UpdateResultCurrent);
+        else if (updateResult_ == UpdateResult::Available) text(TextId::UpdateResultAvailable);
+        else if (updateResult_ == UpdateResult::Failed) text(TextId::MsgUpdateCheckFailed);
+        else *output = 0;
+        break;
     case Action::RunProfile: { // What runs; the saved profile only where it differs (one that did not lock).
         const i18n::Integer saved{long(RunModes[prefs_.scope.runMode].coreHz / 1000000UL)};
         if (activeRunMode_ >= RunModeCount) i18n::format<TextId::RunProfileHsiSaved>(output, capacity, saved);
