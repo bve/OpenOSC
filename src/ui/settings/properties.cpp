@@ -11,6 +11,10 @@
 #include <cstdio>
 #include <cstdlib>
 
+#ifndef OPENOSC_VERSION
+#define OPENOSC_VERSION "-" // Host builds (UI tests) have no version.
+#endif
+
 namespace openosc::ui {
 namespace {
 using Action = SettingsAction;
