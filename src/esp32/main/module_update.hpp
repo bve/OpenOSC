@@ -17,6 +17,8 @@ public:
     bool handle(const Frame &request, Frame &reply, uint32_t now);
     // The same requests from the web page; false when another is under way or nothing was found.
     bool request(module_update::Request request, bool device = false);
+    // The UART loop's OwnLink request (module_update.hpp): false refuses it.
+    bool ownLink(const Frame &request, Frame &reply);
     State state() const { return state_.load(); }
     uint8_t percent() const { return percent_.load(); }
     const char *version() const { return header_.version; } // Zero padded to VersionBytes.
@@ -46,5 +48,7 @@ private:
     uint32_t checkedAt_ = 0;
     bool checked_ = false;
     char device_[module_update::VersionBytes + 1]{};
+    char staged_[module_update::LinkBytes + 1]{}; // An own link the device writes, until its last piece.
+    uint8_t stagedLength_ = 0;
 };
 }

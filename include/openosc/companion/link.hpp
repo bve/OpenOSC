@@ -51,6 +51,11 @@ public:
     State state() const { return state_; }
     const Status &status() const { return status_; }
     const ModuleUpdate &moduleUpdate() const { return update_; } // Unknown until asked, again after each link.
+    // The Custom channel's own links (OwnLink in module_update.hpp): read from the module, and written back.
+    const char *ownLink(unsigned which) const { return ownLinks_[which & 1]; }
+    bool ownLinksLoaded() const { return ownLinksLoaded_; } // Asked once since the link started (empty from an older module).
+    void loadOwnLinks(); // Both again, once the link is free.
+    bool saveOwnLink(unsigned which, const char *text);
     SignalLevels signals() const { return state_ == State::On ? status_.signals : SignalLevels{}; }
     BuzzerStatus buzzerStatus() const { return state_ == State::On ? status_.buzzer : BuzzerStatus{}; }
     const Network *network(unsigned index) const { return index < networkCount_ ? networks_ + index : nullptr; }
@@ -97,6 +102,8 @@ private:
     void launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock = false);
     void finish(InstrumentUsb &usb, State next, i18n::TextId notice = i18n::TextId::Count);
     void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb);
+    void acceptOwnLink(const Frame &frame);
+    void launchOwnLink(uint32_t now);
     void exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb);
     bool transmit(bool withRequest, uint32_t now);
     bool streaming() const;
@@ -117,6 +124,11 @@ private:
     LinkRecovery recovery_;
     Status status_;
     ModuleUpdate update_;
+    enum class OwnLinkJob : uint8_t { None, Load, Save };
+    char ownLinks_[2][module_update::LinkBytes + 1]{};
+    OwnLinkJob ownLinkJob_ = OwnLinkJob::None;
+    uint8_t ownLinkWhich_ = 0, ownLinkOffset_ = 0;
+    bool ownLinksLoaded_ = false;
     Network networks_[Networks]{};
     Frame queued_{}, fileReply_{};
     uint32_t fileAt_ = 0;

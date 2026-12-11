@@ -16,7 +16,8 @@ inline constexpr unsigned NetworkNameOffset = LegacyApPasswordOffset + LegacyApP
 inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
-    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold, ModuleUpdate
+    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold, ModuleUpdate,
+    OwnLink
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

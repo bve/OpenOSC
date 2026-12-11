@@ -108,6 +108,10 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         }
         break;
     }
+    case ui::SettingsAction::UpdateDeviceLink: case ui::SettingsAction::UpdateModuleLink:
+        if (companion::link().state() != companion::Link::State::On) view_.notify(Tooltip::Unavailable, tr(TextId::UpdateNeedsModule), now);
+        else openOwnLink(action == ui::SettingsAction::UpdateModuleLink);
+        break;
 #endif
     case ui::SettingsAction::Images: openImages(now); break;
     case ui::SettingsAction::ClearImages:

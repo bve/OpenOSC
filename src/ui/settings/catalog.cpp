@@ -113,6 +113,8 @@ constexpr SettingsEntry update[] = {
     {TextId::SettingsUpdateModule, Action::UpdateModule},
     {TextId::SettingsUpdateOnline, Action::UpdateOnline},
     {TextId::SettingsUpdateCheck, Action::UpdateCheck},
+    {TextId::SettingsUpdateDeviceLink, Action::UpdateDeviceLink},
+    {TextId::SettingsUpdateModuleLink, Action::UpdateModuleLink},
     {TextId::Back, Action::Back},
 };
 constexpr SettingsEntry calibration[] = {

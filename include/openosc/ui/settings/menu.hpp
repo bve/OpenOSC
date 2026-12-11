@@ -28,7 +28,8 @@ enum class SettingsAction : uint8_t {
     AdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both.
     MeasureInterleave, // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
     UpdateChannel, UpdateCheck, // Settings > Device > Update: the online links (release, dev or own) and their check;
-    UpdateDevice, UpdateModule, UpdateOnline // the versions installed and found online.
+    UpdateDevice, UpdateModule, UpdateOnline, // the versions installed and found online;
+    UpdateDeviceLink, UpdateModuleLink // the own links, typed on the keyboard.
 };
 struct SettingsEntry {
     TextId name;

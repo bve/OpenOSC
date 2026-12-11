@@ -12,11 +12,13 @@ const char *TextKeyboard::characters(Layer layer, unsigned row) {
     };
     return rows[unsigned(layer) % 3][row % CharacterRows];
 }
-void TextKeyboard::begin(unsigned capacity) {
+void TextKeyboard::begin(unsigned capacity, const char *text, bool secret) {
     capacity_ = uint8_t(capacity < Capacity ? capacity : Capacity);
     std::memset(text_, 0, sizeof text_);
     length_ = row_ = column_ = 0;
     layer_ = Layer::Lower;
+    secret_ = secret;
+    for (; text && text[length_] && length_ < capacity_; ++length_) text_[length_] = text[length_];
 }
 TextKeyboard::Outcome TextKeyboard::type(char c) {
     if (length_ >= capacity_) return Outcome::None;

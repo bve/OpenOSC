@@ -229,7 +229,8 @@ With the module on a network with internet access, the instrument and the module
 
 **Update channel**: **Release** loads `OpenOSC-Firmware-ZT703S.OSC` (or `ZT706S`) and `OpenOSC-Wireless-ESP32-C3.OSM` (or
 `S3`) from the latest release, which `scripts/build_firmware.py` stages under these fixed names. **Dev build** has no
-files for the ZT703S and ZT706S yet. **Own links** takes two `https://` links set on the web page; the instrument always
+files for the ZT703S and ZT706S yet. **Own links** takes two `https://` links, set on the web page or typed on the
+instrument (Settings > Device > Update > Device link, Module link, with the on-screen keyboard); the instrument always
 asks before it installs a file from them. On its battery under 20 % the instrument starts no update.
 
 The module's update needs a Recovery that installs the staged application. A module with an older Recovery says so on

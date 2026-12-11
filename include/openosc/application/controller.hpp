@@ -162,6 +162,7 @@ private:
     ui::SettingsProperties settingsRows() const; // With the calibration pages' draft and status.
 #if defined(__arm__)
     void openCompanion();
+    void openOwnLink(unsigned which); // The keyboard for an own update link, from Settings > Device > Update.
     void companionKeys(uint32_t keys, uint32_t now);
     bool companionSoftKeys(ui::SoftKeys &keys) const; // False: not on the password keyboard.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
@@ -660,6 +661,7 @@ private:
     bool webOwnLink_ = false; // That file came from own links: the device asks all the same.
     bool onlineAsked_ = false; // The device's own check found the module's online update: offered here, not after the web page's.
     uint8_t updateShown_ = 0xFF; // What the Update page showed: redrawn when the module's answer changes it.
+    bool ownLinksAsked_ = false; // The own links were asked for since the Update page opened.
     ui::SettingsProperties::UpdateResult updateResult_ = ui::SettingsProperties::UpdateResult::None;
     bool captureHalvedNoticed_ = false; // The DAC stream's halved capture maximum was said (displayData).
     ApplicationView view_;

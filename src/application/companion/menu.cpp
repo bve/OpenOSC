@@ -38,12 +38,12 @@ void signalValue(int8_t dbm, char *out, size_t size) {
 
 class CompanionRows final : public ui::PropertyList {
 public:
-    enum class Page { Main, Scan, Password };
+    enum class Page { Main, Scan, Password, Link }; // Link: an own update link (Settings > Device > Update).
     enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Zone, Utc, Local,
                Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
-        return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
+        return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(keyboardTitle());
     }
     const char *notice() const override {
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
@@ -190,10 +190,14 @@ public:
         }
     }
     void clearPassword() { keyboard.begin(companion::PasswordBytes); }
+    TextId keyboardTitle() const {
+        return page != Page::Link ? TextId::MsgWiFiPassword : linkWhich ? TextId::SettingsUpdateModuleLink : TextId::SettingsUpdateDeviceLink;
+    }
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
     unsigned chosenNetwork = 0;
+    uint8_t linkWhich = 0; // Page::Link: 0 the device's file, 1 the module's.
     unsigned rendered = 0;
     ui::TextKeyboard keyboard;
 
@@ -206,9 +210,12 @@ CompanionRows &rows() {
     return *menu;
 }
 void show(ApplicationView &view, CompanionRows &menu, const ui::PropertyNavigator &navigator) {
-    if (menu.page != CompanionRows::Page::Password) { view.properties(menu, navigator); return; }
+    using Page = CompanionRows::Page;
+    if (menu.page != Page::Password && menu.page != Page::Link) { view.properties(menu, navigator); return; }
     const auto *network = companion::link().network(menu.chosenNetwork);
-    view.keyboard(TextId::MsgWiFiPassword, network ? network->ssid : "", menu.keyboard);
+    const bool own = menu.page == Page::Link;
+    view.keyboard(menu.keyboardTitle(), own ? tr(TextId::MsgOwnLinkHttps) : network ? network->ssid : "", menu.keyboard,
+                  own ? TextId::SettingsSave : TextId::CompanionConnect);
 }
 }
 
@@ -221,6 +228,17 @@ void ApplicationController::openCompanion() {
     state_.settingsOpen = false;
     openPanel(Panel::Companion, menu);
 }
+void ApplicationController::openOwnLink(unsigned which) {
+    auto &menu = rows();
+    menu.page = CompanionRows::Page::Link;
+    menu.linkWhich = uint8_t(which & 1);
+    menu.keyboard.begin(companion::module_update::LinkBytes, companion::link().ownLink(which), false);
+    menu.now = Board::milliseconds();
+    menu.rendered = companion::link().revision();
+    state_.settingsOpen = false;
+    openPanel(Panel::Companion, menu);
+    show(view_, menu, navigator_);
+}
 void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     using Menu = CompanionRows;
     using Page = Menu::Page;
@@ -229,6 +247,28 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     link.activity();
     auto &menu = rows();
+    if (menu.page == Page::Link) { // Back to Settings > Device > Update, saved or not.
+        using Typed = ui::TextKeyboard::Outcome;
+        const auto typed = menu.keyboard.keys(keys);
+        const char *text = menu.keyboard.text();
+        if (typed == Typed::Done && *text && std::strncmp(text, "https://", 8)) {
+            view_.notify(Tooltip::Unavailable, tr(TextId::MsgOwnLinkHttps), now);
+            return;
+        }
+        if (typed == Typed::Done && !link.saveOwnLink(menu.linkWhich, text)) {
+            view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+            return;
+        }
+        if (typed == Typed::Back || typed == Typed::Done) {
+            menu.clearPassword();
+            menu.page = Page::Main;
+            panel_ = Panel::None;
+            state_.settingsOpen = true;
+            navigator_.reset(settingsMenu_.selected());
+            showSettings();
+        } else if (typed != Typed::None) show(view_, menu, navigator_);
+        return;
+    }
     if (menu.page == Page::Password) {
         using Typed = ui::TextKeyboard::Outcome;
         const auto typed = menu.keyboard.keys(keys);
@@ -318,7 +358,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
 // The keyboard's keys: F1 shift, F2 symbols, F3 delete, F4 back.
 bool ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
     const auto &menu = rows();
-    if (menu.page != CompanionRows::Page::Password) return false;
+    if (menu.page != CompanionRows::Page::Password && menu.page != CompanionRows::Page::Link) return false;
     using Layer = ui::TextKeyboard::Layer;
     keys.keys[0] = {menu.keyboard.layer() == Layer::Upper ? "abc" : "ABC", "", true};
     keys.keys[1] = {menu.keyboard.layer() == Layer::Symbols ? "abc" : "#+=", "", true};
@@ -390,11 +430,15 @@ void ApplicationController::serviceModuleUpdate(uint32_t now) {
     auto &link = companion::link();
     const auto &update = link.moduleUpdate();
     if (state_.settingsOpen && settingsMenu_.page() == ui::SettingsPage::Update) {
+        if (link.state() == Link::State::On && (!ownLinksAsked_ || !link.ownLinksLoaded())) { // Read again each time it opens.
+            ownLinksAsked_ = true;
+            link.loadOwnLinks();
+        }
         uint8_t shown = link.state() == Link::State::On ? uint8_t(update.channel) + 1 + 3 * uint8_t(updateResult_) : 0;
-        for (const char *c = update.version; *c; ++c) shown = uint8_t(shown * 31 + *c);
-        for (const char *c = update.running; *c; ++c) shown = uint8_t(shown * 31 + *c);
+        for (const char *text : {update.version, update.running, link.ownLink(0), link.ownLink(1)})
+            for (const char *c = text; *c; ++c) shown = uint8_t(shown * 31 + *c);
         if (shown != updateShown_) { updateShown_ = shown; showSettings(); }
-    }
+    } else ownLinksAsked_ = false;
     if (link.state() != Link::State::On) {
         if (onlineJob_ != OnlineJob::Idle) {
             onlineJob_ = OnlineJob::Idle;

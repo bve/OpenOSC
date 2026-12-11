@@ -176,6 +176,38 @@ bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
     return true;
 }
 
+bool ModuleUpdate::ownLink(const Frame &request, Frame &reply) {
+    using module_update::LinkBytes, module_update::LinkPiece, module_update::LinkSet, module_update::LinkLast;
+    if (request.size < 2 || (request.data[0] & ~(1 | LinkSet | LinkLast))) return false;
+    auto links = online::load();
+    char *link = request.data[0] & 1 ? links.module : links.firmware;
+    const unsigned offset = request.data[1];
+    if (!(request.data[0] & LinkSet)) {
+        const unsigned length = strnlen(link, LinkBytes);
+        if (request.size != 2 || offset > length) return false;
+        const unsigned piece = std::min(length - offset, LinkPiece);
+        reply.data[1] = uint8_t(length);
+        std::memcpy(reply.data + 2, link + offset, piece);
+        reply.size = 2 + piece;
+        return true;
+    }
+    const unsigned piece = request.size - 2;
+    if (!offset) stagedLength_ = 0;
+    if (offset != stagedLength_ || offset + piece > LinkBytes) return false;
+    std::memcpy(staged_ + offset, request.data + 2, piece);
+    stagedLength_ = uint8_t(offset + piece);
+    reply.data[1] = stagedLength_;
+    reply.size = 2;
+    if (!(request.data[0] & LinkLast)) return true;
+    staged_[stagedLength_] = 0;
+    if (*staged_ && std::strncmp(staged_, "https://", 8)) return false; // As the web page: what installs must not change on the way.
+    const bool changed = std::strcmp(link, staged_) != 0;
+    std::memcpy(link, staged_, stagedLength_ + 1u);
+    if (!online::save(links)) return false;
+    if (changed && links.channel == online::Channel::Custom) recheck_ = !this->request(Request::CheckOnline, false);
+    return true;
+}
+
 bool ModuleUpdate::request(Request request, bool device) {
     switch (request) {
     case Request::Install:

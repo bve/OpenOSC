@@ -115,6 +115,54 @@ bool Link::request(Command command, const uint8_t *data, size_t size) {
     }
     return true;
 }
+void Link::loadOwnLinks() {
+    if (ownLinkJob_ != OwnLinkJob::None) return; // A save loads them again when done.
+    ownLinkJob_ = OwnLinkJob::Load;
+    ownLinkWhich_ = ownLinkOffset_ = 0;
+}
+bool Link::saveOwnLink(unsigned which, const char *text) {
+    if (state_ != State::On || ownLinkJob_ == OwnLinkJob::Save || std::strlen(text) > module_update::LinkBytes) return false;
+    std::strcpy(ownLinks_[which & 1], text);
+    ownLinkJob_ = OwnLinkJob::Save;
+    ownLinkWhich_ = uint8_t(which & 1);
+    ownLinkOffset_ = 0;
+    ++revision_;
+    return true;
+}
+void Link::launchOwnLink(uint32_t now) {
+    using module_update::LinkPiece;
+    uint8_t data[2 + LinkPiece] = {ownLinkWhich_, ownLinkOffset_};
+    unsigned size = 2;
+    if (ownLinkJob_ == OwnLinkJob::Save) {
+        const char *text = ownLinks_[ownLinkWhich_];
+        const unsigned length = std::strlen(text), piece = std::min(length - ownLinkOffset_, LinkPiece);
+        data[0] |= module_update::LinkSet | (ownLinkOffset_ + piece == length ? module_update::LinkLast : 0);
+        std::memcpy(data + 2, text + ownLinkOffset_, piece);
+        size += piece;
+    }
+    launch(Command::OwnLink, data, size, now);
+}
+// A module without OwnLink answers Failed: no links. One that refused a write has them read back.
+void Link::acceptOwnLink(const Frame &frame) {
+    using module_update::LinkBytes;
+    ++revision_;
+    const bool ok = frame.data[0] == uint8_t(Result::Ok) && frame.size >= 2 && frame.data[1] <= LinkBytes;
+    if (ownLinkJob_ == OwnLinkJob::Save) {
+        if (ok && frame.data[1] < std::strlen(ownLinks_[ownLinkWhich_])) { ownLinkOffset_ = frame.data[1]; return; }
+        ownLinkJob_ = OwnLinkJob::None;
+        loadOwnLinks();
+        return;
+    }
+    const unsigned piece = frame.size - 2u;
+    if (!ok || ownLinkOffset_ + piece > frame.data[1]) { ownLinkJob_ = OwnLinkJob::None; ownLinksLoaded_ = true; return; }
+    char *link = ownLinks_[ownLinkWhich_];
+    std::memcpy(link + ownLinkOffset_, frame.data + 2, piece);
+    ownLinkOffset_ = uint8_t(ownLinkOffset_ + piece);
+    if (ownLinkOffset_ < frame.data[1] && piece) return;
+    link[ownLinkOffset_] = 0;
+    ownLinkOffset_ = 0;
+    if (ownLinkWhich_++) { ownLinkJob_ = OwnLinkJob::None; ownLinksLoaded_ = true; }
+}
 bool Link::join(unsigned index, const char *password) {
     const auto *target = network(index);
     const unsigned secret = std::strlen(password);
@@ -192,6 +240,8 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     pending_ = {};
     autoClockPending_ = false;
     buzzerAwaitingStatus_ = false;
+    ownLinkJob_ = OwnLinkJob::None;
+    ownLinksLoaded_ = false;
     parked_ = false;
     releaseStream();
     state_ = next;
@@ -264,6 +314,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         speed_ = uart_.baud() != Baud ? Speed::Fast : Speed::Refused;
         return;
     }
+    if (frame.command == Command::OwnLink) { acceptOwnLink(frame); return; }
     if (frame.command == Command::ModuleUpdate) { // A module without it answers Failed: no update.
         update_ = {};
         update_.state = module_update::State::None;
@@ -647,6 +698,8 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
+    } else if (ownLinkJob_ != OwnLinkJob::None) {
+        launchOwnLink(now);
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               IncludeBuzzer | IncludeBuzzerHold |

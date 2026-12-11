@@ -475,6 +475,7 @@ private:
             put32(reply_.data + 1, Network::utc()); reply_.size = 5; break;
         case Command::FileExchange: files_.exchange(r, reply_); break;
         case Command::ModuleUpdate: ok = !portal_.updating() && update_.handle(r, reply_, now); break;
+        case Command::OwnLink: ok = !portal_.updating() && update_.ownLink(r, reply_); break;
         case Command::Exchange: bridge_.exchange(r, reply_); break;
         case Command::Link: // The speed takes effect once this reply is fetched.
             ok = r.size == 2 && r.data[0] == LinkVersion && r.data[1] < SpeedCount && (speedMask & (1u << r.data[1]));

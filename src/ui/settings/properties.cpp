@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #ifndef OPENOSC_VERSION
 #define OPENOSC_VERSION "-" // Host builds (UI tests) have no version.
@@ -231,6 +232,13 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
         else std::snprintf(output, capacity, "%s", *updateModule_ ? updateModule_ : "-");
         break;
     case Action::UpdateOnline: std::snprintf(output, capacity, "%s", updateLinked_ && *updateOnline_ ? updateOnline_ : "-"); break;
+    case Action::UpdateDeviceLink: case Action::UpdateModuleLink: { // Shown without its https://.
+        const char *link = updateLinks_[action(row) == Action::UpdateModuleLink];
+        if (!updateLinked_) { text(TextId::UpdateNeedsModule); break; }
+        if (!std::strncmp(link, "https://", 8)) link += 8;
+        std::snprintf(output, capacity, "%s", *link ? link : "-");
+        break;
+    }
     case Action::UpdateCheck:
         if (!updateLinked_) text(TextId::UpdateNeedsModule);
         else if (updateResult_ == UpdateResult::Checking) text(TextId::MsgUpdateChecking);

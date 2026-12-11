@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace openosc::companion::online {
-inline constexpr unsigned UrlBytes = 192;
+inline constexpr unsigned UrlBytes = module_update::LinkBytes + 1;
 using Channel = module_update::Channel;
 
 // The links the online update loads: the release or dev file of the instrument's model and this module's

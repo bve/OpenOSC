@@ -25,8 +25,10 @@ public:
     // The online update (Settings > Device > Update): the last check's result, the version it found
     // and the module's own.
     enum class UpdateResult : uint8_t { None, Checking, Current, Available, Failed };
-    void update(bool linked, unsigned channel, UpdateResult result, const char *online, const char *module) {
+    void update(bool linked, unsigned channel, UpdateResult result, const char *online, const char *module,
+                const char *deviceLink = "", const char *moduleLink = "") {
         updateLinked_ = linked; updateChannel_ = uint8_t(channel); updateResult_ = result; updateOnline_ = online; updateModule_ = module;
+        updateLinks_[0] = deviceLink; updateLinks_[1] = moduleLink;
     }
     const CalibrationDraft &calibration() const { return calibration_.draft(); }
     const char *title() const override { return menu_.title(); }
@@ -44,7 +46,9 @@ public:
     void setNumber(unsigned row, int32_t value) override;
     bool range(unsigned row, int32_t &minimum, int32_t &maximum) const override;
     bool smallValue(unsigned row) const override {
-        return action(row) == SettingsAction::UpdateDevice || action(row) == SettingsAction::UpdateModule || action(row) == SettingsAction::UpdateOnline;
+        const auto a = action(row);
+        return a == SettingsAction::UpdateDevice || a == SettingsAction::UpdateModule || a == SettingsAction::UpdateOnline ||
+               a == SettingsAction::UpdateDeviceLink || a == SettingsAction::UpdateModuleLink;
     }
 private:
     SettingsAction action(unsigned row) const { return menu_.entry(row).action; }
@@ -55,7 +59,7 @@ private:
     bool updateLinked_ = false;
     uint8_t updateChannel_ = 0;
     UpdateResult updateResult_ = UpdateResult::None;
-    const char *updateOnline_ = "", *updateModule_ = "";
+    const char *updateOnline_ = "", *updateModule_ = "", *updateLinks_[2] = {"", ""};
     CalibrationRows calibration_;
 };
 } // namespace openosc::ui

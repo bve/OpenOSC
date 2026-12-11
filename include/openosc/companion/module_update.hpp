@@ -9,6 +9,9 @@
 // (Channel). The reply is {result, state, percent, channel, version, 0, the running version, 0, flags}; OnlineFlag in
 // the state byte marks a version found online, AskedFlag in flags one the device's own check found (not the web page's).
 // A module without it answers Failed.
+// OwnLink, the Custom channel's links in pieces: request {link (0 the device's file, 1 the module's), offset} reads,
+// reply {result, length, the link's bytes from offset}; request {link | LinkSet (| LinkLast), offset, bytes} writes
+// from offset 0 on, and the piece with LinkLast saves it (empty or https:// only), reply {result, length}.
 namespace openosc::companion::module_update {
 inline constexpr char File[] = "/openosc/UPDATE/WIRELESS.OSM";
 // The file: a Header, then the module application as raw deflate (tools/pack_module.py).
@@ -26,6 +29,8 @@ enum class State : uint8_t { Unknown, Checking, None, Available, Staging, Failed
 enum Request : uint8_t { Query, Install, CheckOnline, FetchFirmware, SetChannel };
 enum class Channel : uint8_t { Release, Dev, Custom }; // The online links: presets for the model, or the user's own.
 inline constexpr uint8_t OnlineFlag = 0x80, AskedFlag = 1;
+inline constexpr unsigned LinkBytes = 191, LinkPiece = 100; // A link's characters at most; its bytes in one frame.
+inline constexpr uint8_t LinkSet = 0x40, LinkLast = 0x80;
 
 // Whether version a is newer than b, as the online update decides: x.y.z first, then a dev build of x.y.z
 // after its release, then the dev build's date and number ("0.23.20-702s-dev.20261210.7"). Each is read up to
