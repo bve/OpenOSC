@@ -73,6 +73,7 @@ const char *lineRole(Protocol p, bool first, const decoding::Settings &s) { // T
     case Protocol::Ws2812: return "DIN";
     case Protocol::Ir: return "IR";
     case Protocol::Dshot: return "SIG";
+    case Protocol::Dcf77: return "DCF";
     case Protocol::Mdio: return (s.channel == 0) == first ? "MDC" : "MDIO";
     case Protocol::I2c: return (s.i2c.sdaChannel == 0) == first ? "SDA" : "SCL";
     case Protocol::Spi: return (s.spi.clockChannel == 0) == first ? "SCLK" : tr(TextId::DecoderDataLine);
@@ -107,6 +108,7 @@ void DecoderProperties::layout() {
     case Protocol::Sbus: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 100 kBd 8E2; the toggle picks the polarity.
     case Protocol::Crsf: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 420 kBd 8N1; idle high by default.
     case Protocol::Dshot: for (R r : {R::Line, R::IdleLevel}) add(r); break; // Auto bit rate.
+    case Protocol::Dcf77: for (R r : {R::Line, R::IdleLevel}) add(r); break; // Idle high (active-low) or idle low (active-high).
     case Protocol::Can: for (R r : {R::CanSource, R::CanBitrate, R::SamplePoint, R::DataBitrate, R::DataSamplePoint}) add(r); break;
     case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus:
         add(R::Rs485Source);
@@ -270,6 +272,7 @@ unsigned DecoderProperties::option(unsigned i) const {
     case R::IdleLevel:
         if (s.protocol == Protocol::Sbus) return s.sbusNormal;
         if (s.protocol == Protocol::Dshot) return s.dshotBidirectional;
+        if (s.protocol == Protocol::Dcf77) return s.dcf77Inverted;
         return s.uart.inverted;
     case R::Sda: return s.i2c.sdaChannel;
     case R::Sclk: return s.spi.clockChannel;
@@ -359,6 +362,7 @@ bool DecoderProperties::choose(unsigned i, unsigned index) {
     case R::IdleLevel:
         if (s.protocol == Protocol::Sbus) s.sbusNormal = uint8_t(index);
         else if (s.protocol == Protocol::Dshot) s.dshotBidirectional = uint8_t(index);
+        else if (s.protocol == Protocol::Dcf77) s.dcf77Inverted = uint8_t(index);
         else s.uart.inverted = uint8_t(index);
         break;
     case R::Sda: s.i2c.sdaChannel = uint8_t(index); break;
