@@ -39,7 +39,13 @@ static_assert(sizeof thermocoupleTypes / sizeof *thermocoupleTypes == unsigned(d
 constexpr const char *factoryRecordFormats[] = {"auto", "long", "compact", "mkr"}; // FactoryRecordPolicy.
 constexpr const char *displays[] = {"primary", "statistics", "trend", "analog"};
 constexpr const char *faces[] = {"ibm", "mono", "segment"}, *palettes[] = {"dark", "amber", "paper"};
-constexpr uint32_t trendSpans[] = {10, 30, 60, 120, 300, 600, 1800, 3600}; // dmm::History::SpanSeconds.
+constexpr uint32_t trendSpans[] = {10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400}; // dmm::History::SpanSeconds.
+static_assert(sizeof trendSpans / sizeof *trendSpans == MeterPreferences::TrendSpans, "a span per trend window");
+// The trendSpans index in [from, to) of `seconds`; `to` when none.
+unsigned trendSpanIndex(uint32_t seconds, unsigned from, unsigned to) {
+    while (from < to && trendSpans[from] != seconds) ++from;
+    return from;
+}
 constexpr const char *presets[] = {"custom", "hybrid"}; // meter.appearance_preset (MeterPreferences::preset).
 // scope.keys (ScopeKeys): AUTO and the F2/F4 holds, in the order of their enums.
 constexpr const char *autoKeys[] = {"quick", "classic"}, *resetHolds[] = {"home_view", "reset_zoom_pan"};
@@ -243,7 +249,8 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
     auto uart = part("uart"), i2c = part("i2c"), spi = part("spi"), lin = part("lin"), can = part("can");
     return number(uart, "baud", d.uart.baud) && small(uart, "bits", d.uart.dataBits) && named(uart, "parity", d.uart.parity, parities) &&
            named(uart, "stop", d.uart.stopHalfBits, stops, 2) && flag(uart, "msb_first", d.uart.msbFirst) &&
-           flag(uart, "inverted", d.uart.inverted) && number(uart, "rs232_threshold_mv", d.uart.rs232ThresholdMv) &&
+           flag(uart, "inverted", d.uart.inverted) && flag(uart, "ascii", d.uart.ascii) &&
+           number(uart, "rs232_threshold_mv", d.uart.rs232ThresholdMv) &&
            named(i2c, "sda", d.i2c.sdaChannel, channels) &&
            named(spi, "sclk", d.spi.clockChannel, channels) && small(spi, "mode", d.spi.mode) && small(spi, "bits", d.spi.bits) &&
            flag(spi, "msb_first", d.spi.msbFirst) && named(spi, "align", d.spi.manual, aligns) && number(spi, "gap_ns", d.spi.gapNs) &&
@@ -252,7 +259,9 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
            small(can, "sample_point", d.can.samplePointPermille) && named(can, "source", d.can.source, canSources) &&
            number(can, "difference_mv", d.can.differenceMv) && number(can, "data_bitrate", d.can.dataBitrate) &&
            small(can, "data_sample_point", d.can.dataSamplePointPermille) && rs485Of(object, d.rs485) &&
-           flag(object, "sbus_normal", d.sbusNormal) && flag(object, "dshot_bidirectional", d.dshotBidirectional);
+           flag(object, "sbus_normal", d.sbusNormal) && flag(object, "dshot_bidirectional", d.dshotBidirectional) &&
+           flag(object, "dcf77_inverted", d.dcf77Inverted) && flag(object, "dcf77_carrier", d.dcf77Carrier) &&
+           flag(object, "sdi12_normal", d.sdi12Normal);
 }
 void decoder(JsonObjectConst object, decoding::Settings &output) {
     using decoding::Protocols;
@@ -260,7 +269,7 @@ void decoder(JsonObjectConst object, decoding::Settings &output) {
     uint32_t protocol = uint32_t(d.protocol), view = uint32_t(d.view), update = uint32_t(d.update);
     // A file from before the Auto hysteresis with its hysteresis_mv: that value stays in force (Manual).
     uint32_t hysteresis = uint32_t(object.containsKey("hysteresis_mv") ? decoding::Hysteresis::Manual : d.hysteresis);
-    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot"};
+    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot", "dcf77", "sdi12"};
     static constexpr const char *views[] = {"annotations", "split", "table"}, *updates[] = {"complete", "live"};
     static constexpr const char *hysteresisModes[] = {"auto", "manual"};
     static_assert(sizeof hysteresisModes / sizeof *hysteresisModes == unsigned(decoding::Hysteresis::Count));
@@ -292,6 +301,7 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     auto uart = object.createNestedObject("uart");
     uart["baud"] = d.uart.baud; uart["bits"] = d.uart.dataBits; uart["parity"] = parities[d.uart.parity];
     uart["stop"] = stops[d.uart.stopHalfBits - 2]; uart["msb_first"] = bool(d.uart.msbFirst); uart["inverted"] = bool(d.uart.inverted);
+    if (d.uart.ascii) uart["ascii"] = true;
     if (d.uart.rs232ThresholdMv) uart["rs232_threshold_mv"] = d.uart.rs232ThresholdMv;
     object.createNestedObject("i2c")["sda"] = channels[d.i2c.sdaChannel];
     auto spi = object.createNestedObject("spi");
@@ -310,6 +320,9 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     can["data_bitrate"] = d.can.dataBitrate; can["data_sample_point"] = d.can.dataSamplePointPermille;
     if (d.sbusNormal) object["sbus_normal"] = true;
     if (d.dshotBidirectional) object["dshot_bidirectional"] = true;
+    if (d.dcf77Inverted) object["dcf77_inverted"] = true;
+    if (d.dcf77Carrier) object["dcf77_carrier"] = true;
+    if (d.sdi12Normal) object["sdi12_normal"] = true;
     if (d.rs485 == decoding::Rs485Settings()) return; // Written only once changed: the file's budget.
     auto rs485 = object.createNestedArray("rs485");
     rs485.add(d.rs485.thresholdMv); rs485.add(rs485Sources[unsigned(d.rs485.source)]); rs485.add(bool(d.rs485.inverted));
@@ -402,13 +415,19 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         look.appearance = MeterAppearance();
     }
     // meter.trend_span_s: the live trend's window in seconds, one of trendSpans (files before it: 1 min).
+    // A 3..24 h window is written there as 1 h, which builds before it read (they refuse the file for
+    // any other value), and exactly in the optional meter.trend_span_long_s, which they ignore. That
+    // key counts only with the 1 h it stands for; an unknown value keeps the 1 h (GitHub #516).
     if (meter.containsKey("trend_span_s")) {
         if (!meter["trend_span_s"].is<uint32_t>()) return false;
-        const uint32_t seconds = meter["trend_span_s"].as<uint32_t>();
-        unsigned index = 0;
-        while (index < MeterPreferences::TrendSpans && trendSpans[index] != seconds) ++index;
+        const unsigned index = trendSpanIndex(meter["trend_span_s"].as<uint32_t>(), 0, MeterPreferences::TrendSpans);
         if (index == MeterPreferences::TrendSpans) return false;
         output.meter.trendSpan = uint8_t(index);
+        if (index == MeterPreferences::LegacyTrendSpans - 1 && meter["trend_span_long_s"].is<uint32_t>()) {
+            const unsigned longer = trendSpanIndex(meter["trend_span_long_s"].as<uint32_t>(), MeterPreferences::LegacyTrendSpans,
+                                                   MeterPreferences::TrendSpans);
+            if (longer < MeterPreferences::TrendSpans) output.meter.trendSpan = uint8_t(longer);
+        }
     }
     if (meter["hold"].is<JsonObjectConst>()) hold(meter["hold"].as<JsonObjectConst>(), output.meter.hold);
     if (meter["log"].is<JsonArrayConst>()) sessionLog(meter["log"].as<JsonArrayConst>(), output.meter.log);
@@ -564,7 +583,9 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     meter["large_reading"] = values.meter.largeReading;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
     meter["bar_scale_unit"] = values.meter.barUnit;
-    meter["trend_span_s"] = trendSpans[values.meter.trendSpan < MeterPreferences::TrendSpans ? values.meter.trendSpan : MeterPreferences::DefaultTrendSpan];
+    const unsigned span = values.meter.trendSpan < MeterPreferences::TrendSpans ? values.meter.trendSpan : MeterPreferences::DefaultTrendSpan;
+    if (span < MeterPreferences::LegacyTrendSpans) meter["trend_span_s"] = trendSpans[span];
+    else { meter["trend_span_s"] = trendSpans[MeterPreferences::LegacyTrendSpans - 1]; meter["trend_span_long_s"] = trendSpans[span]; }
     meter["auto"] = bool(values.meter.automatic); meter["range_index"] = values.meter.range;
     meter["face"] = faces[values.meter.face]; meter["palette"] = palettes[values.meter.palette];
     meter["appearance_preset"] = presets[values.meter.preset]; // Always: without it a Custom equal to Hybrid would migrate.

@@ -251,7 +251,9 @@ void ApplicationController::feedDecoder() {
     decoder_.keepForDisplay(false);
     if (decoder_.running()) { noteSkipped(); return; }
     scope::FrameLease frame;
-    if (data_.acquireScope(frame)) decoder_.offer(frame);
+    if (!data_.acquireScope(frame)) return;
+    decoderOffered_ = frame.view().metadata().sequence;
+    decoder_.offer(frame);
 }
 void ApplicationController::noteSkipped() {
     scope::FrameLease newer;
@@ -289,7 +291,9 @@ void ApplicationController::showDecoder(uint32_t now) {
     counters.skipped = decoder_.skipped();
     counters.exporting = decoder_.results().held(); // The decoder waits for an export (EXPORT).
     decoding::TableText::Line info;
-    decoding::TableText::info(decoder_.settings(), shown, decoder_.decoding(), counters, info);
+    // Avoid flashing "DEC xx%" on the info line during fast continuous Roll/Run refreshes (< 300 ms).
+    const auto *building = (shown && counters.age && counters.ageMs < 300) ? nullptr : decoder_.decoding();
+    decoding::TableText::info(decoder_.settings(), shown, building, counters, info);
     ui::DecodeTable::Content table;
     table.set = shown; table.sets = &results; table.revision = results.revision(); table.selected = decoderRow_;
     table.empty = tr(decoding::TableText::empty(shown, decoder_.running()));

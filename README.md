@@ -167,7 +167,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Two channels, up to 512K points, selectable performance profiles and CH1 interleave up to 280 MS/s (experimental on ZT703S)
 - Auto Setup, Roll, zoom and pan, channel calibration, and edge, pulse-width, runt, rise/fall and video triggering
 - Measurements, cursors, a hardware frequency counter, XY, MATH, FFT, reference traces, persistence and waveform density
-- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN, ISO CAN FD, 1-Wire, Modbus RTU, WS2812, IR (NEC, RC-5, RC-6), MDIO, MAVLink, SBUS, CRSF and DShot decoding with CSV export
+- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN, ISO CAN FD, 1-Wire, Modbus RTU, WS2812, IR (NEC, RC-5, RC-6), MDIO, MAVLink, SBUS, CRSF, DShot, DCF77 and SDI-12 decoding with CSV export
 - Bode analysis with gain, phase and stability margins
 - Compressed CSV and RAW waveform export and on-device file management
 
@@ -195,7 +195,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 **Interface and files**
 
-- English, German, Simplified Chinese, Russian, Spanish, Ukrainian and French, with customizable layouts, color schemes and high-contrast menus
+- English, German, Simplified Chinese, Russian, Spanish, Ukrainian, French, Slovak and Italian, with customizable layouts, color schemes and high-contrast menus
 - PNG screenshots with a built-in viewer and editable JSON settings
 - Device uptime, wake on measurement, hold-to-power-off and watchdog restart
 
@@ -225,6 +225,21 @@ modifies it. OpenOSC is installed on top of it in two parts:
 | Factory bootloader | `0x08000000` | Untouched, together with the calibration and factory settings stored in the same block. Accepts the stock `.ZTK` update containers. |
 | OpenOSC Recovery | `0x08020000` | Second-stage bootloader (128 KiB). Exposes a USB drive and installs the main firmware. |
 | OpenOSC firmware | `0x08040400` | The main application. |
+
+## Custom startup image
+
+Use Python with Pillow 9.1 or later to convert a PNG or JPEG to `BOOT.RGB`.
+
+```sh
+python3 scripts/make_boot_splash.py my-image.png
+```
+
+The converter fits the image to the 320 × 240 display and fills any margins with black. Copy
+`BOOT.RGB` to the `/openosc` directory on the instrument's Recovery USB disk, safely eject it, and
+start OpenOSC. The built-in splash appears while the disk starts. OpenOSC replaces it once it has
+read the RGB565 pixels and verified the file. It keeps the built-in splash if the file is missing,
+unreadable, or invalid. Remove
+`/openosc/BOOT.RGB` to restore the built-in splash on every startup.
 
 ## Installation
 
@@ -387,7 +402,7 @@ next to that directory. The script stages these files.
 
 - One `.ZTK` Recovery and one English `.OSC` for each model.
 - `OpenOSC-Localized-Firmware-vX.Y.Z.zip` with both models' English + German, English + Chinese,
-  English + Russian, English + Spanish, English + Ukrainian and English + French `.OSC` files.
+  English + Russian, English + Spanish, English + Ukrainian, English + French, English + Slovak and English + Italian `.OSC` files.
 - `OpenOSC-ESP32-C3-vX.Y.Z.zip` and `OpenOSC-ESP32-S3-vX.Y.Z.zip`, each with the USB installer, the
   module app update and the module Recovery update for that SuperMini board.
   [Wireless Module installation](src/esp32/README.md#build-and-install)

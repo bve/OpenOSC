@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -34,14 +35,29 @@ def manifest():
     return json.loads(MANIFEST.read_text(encoding="utf-8"))
 
 
-def download(url, path, digest):
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(url, timeout=60) as response:
-            path.write_bytes(response.read())
-    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+def verify(data, digest, name):
+    actual = hashlib.sha256(data).hexdigest()
     if actual != digest:
-        raise SystemExit(f"{path.name}: SHA-256 {actual}, expected {digest}")
+        raise SystemExit(f"{name}: SHA-256 {actual}, expected {digest}")
+
+
+def store(path, data, digest):
+    """Caches `data` at `path` only once it matches its pinned SHA-256, and only whole."""
+    verify(data, digest, path.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A staging folder of its own next to `path`: overlapping writers never share a file, the rename stays
+    # on one filesystem (atomic), and the folder goes away with an incomplete write.
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=path.name + ".") as staging:
+        partial = Path(staging) / path.name
+        partial.write_bytes(data)
+        partial.replace(path)
+
+
+def download(url, path, digest):
+    if path.exists():
+        return verify(path.read_bytes(), digest, path.name)
+    with urllib.request.urlopen(url, timeout=60) as response:
+        store(path, response.read(), digest)
 
 
 def instance_path(source, instance):
@@ -57,7 +73,11 @@ def prepare(m):
         variable = CACHE / "sources" / f"{source['family']}-Variable.ttf"
         download(source["source_url"], variable, source["sha256"])
         licence = OUTPUT / source["license_file"]
-        if hashlib.sha256(licence.read_bytes()).hexdigest() != source["license_sha256"]:
+        # Git may check these text files out with CRLF on Windows. Accept either line-ending form.
+        license_bytes = licence.read_bytes()
+        license_hashes = (hashlib.sha256(license_bytes).hexdigest(),
+                          hashlib.sha256(license_bytes.replace(b"\r\n", b"\n")).hexdigest())
+        if source["license_sha256"] not in license_hashes:
             raise SystemExit(f"Licence hash mismatch: {licence}")
         for instance in source["instances"]:
             path = instance_path(source, instance)
@@ -65,10 +85,10 @@ def prepare(m):
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
             axes = {"wght": instance["wght"]}
-            font = TTFont(variable)
-            if any(a.axisTag == "wdth" for a in font["fvar"].axes):
-                axes["wdth"] = instance.get("wdth", 100)
-            instantiateVariableFont(font, axes, inplace=True).save(path)
+            with TTFont(variable) as font:
+                if any(a.axisTag == "wdth" for a in font["fvar"].axes):
+                    axes["wdth"] = instance.get("wdth", 100)
+                instantiateVariableFont(font, axes, inplace=True).save(path)
     icons = CACHE / "sources/tabler-icons.ttf"
     if not icons.exists():
         import io
@@ -77,16 +97,22 @@ def prepare(m):
             data = response.read()
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             member = next(x for x in archive.getmembers() if x.name.endswith("/tabler-icons.ttf"))
-            icons.write_bytes(archive.extractfile(member).read())
-    if hashlib.sha256(icons.read_bytes()).hexdigest() != m["icons"]["sha256"]:
-        raise SystemExit("Tabler icon font hash mismatch")
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                raise SystemExit("Tabler icon font missing from archive")
+            with extracted:
+                store(icons, extracted.read(), m["icons"]["sha256"])
+    else:
+        verify(icons.read_bytes(), m["icons"]["sha256"], icons.name)
     return icons
 
 
 def converter(m):
     if os.environ.get("LV_FONT_CONV"):
         return [os.environ["LV_FONT_CONV"]]
-    return ["npx", "--yes", f"{m['converter']['package']}@{m['converter']['version']}"]
+    # Windows exposes npm executables as .cmd files, which subprocess cannot find as bare `npx`.
+    return ["npx.cmd" if os.name == "nt" else "npx", "--yes",
+            f"{m['converter']['package']}@{m['converter']['version']}"]
 
 
 def find(m, name):
@@ -110,7 +136,8 @@ def plan(m):
     static = {name: {int(c, 16) for c in item["codepoints"]} for name, item in localized.get("static", {}).items()}
     for face in localized["faces"]:
         source, instance = find(m, face)
-        cmap = TTFont(instance_path(source, instance)).getBestCmap()
+        with TTFont(instance_path(source, instance)) as font:
+            cmap = font.getBestCmap()
         fallback = localized["fallback"][face]
         kept = static.get(fallback, set()) # Drawn by a static font in the chain: not generated here.
         own = sorted((set(c for c in used if c in cmap) | set(map(ord, m["converter"]["default_symbols"]))) - kept)
