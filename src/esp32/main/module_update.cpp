@@ -146,10 +146,11 @@ bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
             checked_ = true;
             checkedAt_ = now;
             start(State::CheckingOnline, Job::CheckOnline);
-        } else if ((state == State::Unknown || state == State::None || state == State::Failed) && due) { // A file can arrive at any time.
+        } else if ((state == State::Unknown || state == State::None || state == State::Failed ||
+                    state == State::Available) && due) { // A file can arrive, or go, at any time.
             checked_ = true;
             checkedAt_ = now;
-            start(State::Checking, Job::CheckFile);
+            start(state == State::Available ? state : State::Checking, Job::CheckFile);
         }
     } else if (request.data[0] == Request::SetChannel) {
         auto links = online::load();
@@ -262,8 +263,10 @@ void ModuleUpdate::check() {
         opened = file.open(size);
         read = opened == Status::Ok && file.read(&header, sizeof header);
     }
-    if (opened == Status::Missing) { state_ = State::None; return; }
-    if (!read) { state_ = State::Unknown; return; } // Busy: asked again later.
+    // Without a file the online version found stays offered.
+    const State idle = online_ && usable(header_) && other(header_) ? State::Available : State::None;
+    if (opened == Status::Missing) { state_ = idle; return; }
+    if (!read) { state_ = idle == State::Available ? idle : State::Unknown; return; } // Busy: asked again later.
     // A file for another chip or version only: one for this application is not offered.
     const bool fits = usable(header) && size == sizeof header + header.packed;
     if (fits && other(header)) {
@@ -279,7 +282,7 @@ void ModuleUpdate::check() {
         std::memcpy(path + 1, module_update::File, sizeof module_update::File - 1);
         if (file.call(Operation::Path, path, sizeof module_update::File) == Status::Ok) file.call(Operation::Remove);
     }
-    state_ = State::None;
+    state_ = idle;
 }
 
 // Only the header of the online file: its version tells whether the release or dev build is new.

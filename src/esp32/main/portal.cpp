@@ -88,7 +88,8 @@ bool onlinePanel(char *out, size_t capacity, const ModuleUpdate &update) {
         "const tag=(d,o)=>!on?'-':v+(d?(o?' (older)':' (new)'):' (installed)');cell('#o-dev',tag(dn,old[0]),dn);cell('#o-mod',tag(mn,old[1]),mn);"
         "q('#online-device').disabled=!dn;q('#online-module').disabled=!(st==3);}catch(e){}}"
         "f.addEventListener('submit',async e=>{e.preventDefault();const a=e.submitter&&e.submitter.value;"
-        "if((a=='3'&&old[0]||a=='1'&&old[1])&&!confirm(ver+' is older than the installed version. Install it anyway?'))return;try{const r=await fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f,e.submitter))});"
+        // The attribute: f.action is its buttons, which are named action.
+        "if((a=='3'&&old[0]||a=='1'&&old[1])&&!confirm(ver+' is older than the installed version. Install it anyway?'))return;try{const r=await fetch(f.getAttribute('action'),{method:'POST',body:new URLSearchParams(new FormData(f,e.submitter))});"
         "if(!r.ok)s.textContent=r.status==409?'Another update step is under way, or nothing to install.':'Not accepted.';else setTimeout(poll,300);}catch(x){s.textContent='Module not reachable.';}});"
         "poll();setInterval(poll,2000);})();</script>");
     return n > 0 && n < end - at;
