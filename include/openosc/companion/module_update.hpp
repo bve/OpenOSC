@@ -73,7 +73,7 @@ private:
     static constexpr char Key[] = "\"tag_name\":"; // Then spaces and the opening quote (the API writes ": ").
     void step(char c) {
         if (inTag_) {
-            if (c != '"' && length_ + 1 < sizeof tag_) { tag_[length_++] = c; return; }
+            if (c != '"' && length_ + 1u < sizeof tag_) { tag_[length_++] = c; return; }
             tag_[length_] = 0;
             found_ = c == '"' && tag_[0] == 'v' && tag_[1] >= '0' && tag_[1] <= '9';
             inTag_ = false;
