@@ -146,6 +146,7 @@
     "settings_record_memory": "Speichertiefe",
     "settings_restart_device": "Gerät neu starten",
     "settings_interleave_ch1": "CH1-Interleave",
+    "settings_equivalent_time": "Äquivalentzeit",
     "settings_backlight_timeout": "Zeitlimit Hintergrundbeleuchtung",
     "settings_idle_backlight": "Hintergrundbeleuchtung im Leerlauf",
     "settings_auto_power_off": "Automatisches Ausschalten",

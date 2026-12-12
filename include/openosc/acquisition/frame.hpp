@@ -63,6 +63,9 @@ struct FrameMetadata {
     // edge the settings ask for is in the data). Not part of any record or file format.
     bool forced = false;
     bool eventKnown = false, pretriggerKnown = false;
+    // An equivalent-time record (EquivalentTimeRule): folded from many triggered records of a repetitive
+    // signal, samplesPerSecond its grid's rate, not the ADC's. Display only: not in any file format.
+    bool equivalentTime = false;
     // A triggered record whose edge is not at its configured pretrigger point (TriggerRecord::select:
     // no edge the ring holds the whole record around): triggerIndex minus that point. The view places
     // the edge where the pretrigger point is. Zero for every other record; not in any file format.

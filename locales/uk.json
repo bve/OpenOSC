@@ -214,6 +214,7 @@
             "short": "Перезапуск"
         },
         "settings_interleave_ch1": "Чергування CH1",
+        "settings_equivalent_time": "Еквівалентний час",
         "settings_backlight_timeout": {
             "full": "Тайм-аут підсвічування",
             "short": "Тайм-аут підсвіч."

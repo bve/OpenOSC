@@ -26,7 +26,8 @@ enum class SettingsAction : uint8_t {
     GeneratorReference, // Settings > Device > Power > 1 kHz reference (GitHub #362): the automatic probe-compensation square.
     Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
     AdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both.
-    MeasureInterleave // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    MeasureInterleave, // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    EquivalentTime // Settings > Device > Performance > Equivalent time, where the board folds records: Off or Auto.
 };
 struct SettingsEntry {
     TextId name;

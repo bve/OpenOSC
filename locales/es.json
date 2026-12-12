@@ -274,6 +274,7 @@
             "short": "Reiniciar"
         },
         "settings_interleave_ch1": "Intercalado CH1",
+        "settings_equivalent_time": "Tiempo equivalente",
         "settings_backlight_timeout": {
             "full": "Tiempo de retroiluminación",
             "short": "Tiempo retroilum."

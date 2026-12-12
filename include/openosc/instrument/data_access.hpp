@@ -3,6 +3,7 @@
 #include "openosc/acquisition/analysis.hpp"
 #include "openosc/acquisition/trigger_level.hpp"
 #include "openosc/acquisition/sample_plan.hpp"
+#include "openosc/acquisition/equivalent_time.hpp"
 #include "openosc/acquisition/interleave.hpp"
 #include "openosc/board/current.hpp"
 #include "openosc/calibration/interleave_measurement.hpp"
@@ -279,6 +280,12 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool interleaveSelected() const;
     uint32_t interleaveBlockers(const ScopeRequest &request) const;
     uint32_t interleaveBlockers() const { return interleaveBlockers(request_); }
+    // Equivalent time (Settings > Device > Performance > Equivalent time, ACQ:MODE): the choice, and what
+    // keeps the current request from it (EquivalentTimeRule). It takes effect with the next capture.
+    bool selectEquivalentTime(scope::EquivalentTimeMode mode);
+    scope::EquivalentTimeMode equivalentTimeMode() const { return equivalentTimeMode_; }
+    uint32_t equivalentTimeBlockers(const ScopeRequest &request) const;
+    uint32_t equivalentTimeBlockers() const { return equivalentTimeBlockers(request_); }
     // Measure with grounded CH1 in Auto trigger while interleaving. The ZT706S saves a single
     // service offset, and the ZT703S saves one for the current timing.
     DataStatus beginInterleaveOffset(uint32_t now);
@@ -548,6 +555,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // The ZT706S factory interleave and its curves (range correction, display gain); never the ZT703S's.
     static constexpr bool factoryInterleave() { return board::Current::Features.adcInterleave; }
     scope::InterleaveMode interleaveMode_ = factoryInterleave() ? scope::InterleaveMode::Auto : scope::InterleaveMode::Off;
+    scope::EquivalentTimeMode equivalentTimeMode_ = scope::EquivalentTimeMode::Off;
     calibration::InterleaveOffsetMeasurement interleaveMeasure_;
     bool interleaveRestart_ = false;
     LastCalibration lastCalibration_ = LastCalibration::None;

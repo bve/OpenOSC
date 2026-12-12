@@ -5,11 +5,13 @@
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/usb/clock_policy.hpp"
 #include "openosc/settings/tooltips.hpp"
+#include "openosc/acquisition/equivalent_time.hpp"
 #include "openosc/acquisition/interleave.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 
 namespace openosc::ui {
 namespace {
@@ -74,7 +76,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     case Action::AdjustmentPopups: case Action::ShowFps: case Action::ClockIndicator: case Action::PanDirection: case Action::MenuLeftKey: case Action::MenuContrast: case Action::HoldTime:
     case Action::BatteryDisplay: case Action::RunProfile: case Action::BufferSize:
     case Action::BacklightTimeout: case Action::BacklightIdleLevel: case Action::PowerOffTimeout: case Action::MeasurementWake:
-    case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave:
+    case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave: case Action::EquivalentTime:
     case Action::AutoKey: case Action::AutoOffset: case Action::ResetHold: case Action::ShortcutHold: case Action::MeterReadingSize: case Action::Language:
         return PropertyKind::Choice;
     case Action::TooltipCritical: return PropertyKind::Info; // Always on: nothing to choose.
@@ -104,6 +106,7 @@ unsigned SettingsProperties::options(unsigned row) const {
     case Action::GeneratorStartup: return 2;
     case Action::UsbController: return Preferences::UsbControllerCount; // Disabled, Enabled, Auto (GitHub #170).
     case Action::Interleave: return board::Current::Features.interleaveControl() ? 3 : 2; // Off, On, Auto.
+    case Action::EquivalentTime: return 2; // Off, Auto.
     case Action::AutoKey: return unsigned(ScopeKeys::Auto::Count);
     case Action::ResetHold: return unsigned(ScopeKeys::Reset::Count);
     case Action::ShortcutHold: return shortcutCount();
@@ -138,6 +141,7 @@ unsigned SettingsProperties::option(unsigned row) const {
     case Action::GeneratorStartup: return prefs_.generatorStartup;
     case Action::UsbController: return prefs_.usbController;
     case Action::Interleave: return prefs_.scope.interleave;
+    case Action::EquivalentTime: return prefs_.scope.equivalentTime;
     case Action::AutoKey: return unsigned(prefs_.scope.keys.automatic);
     case Action::ResetHold: return unsigned(prefs_.scope.keys.reset);
     case Action::ShortcutHold: return shortcutIndex(prefs_.scope.keys.destination());
@@ -186,6 +190,7 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
         text(index == 2 ? (board::Current::Features.adcInterleave ? TextId::InterleaveAutoFactory : TextId::InterleaveAutoCh1)
              : index ? TextId::InterleaveOnAlone : TextId::Off);
         break;
+    case Action::EquivalentTime: text(index ? TextId::Auto : TextId::Off); break;
     case Action::AutoKey: text(AutoKeys[index % unsigned(ScopeKeys::Auto::Count)]); break;
     case Action::ResetHold: text(ResetHolds[index % unsigned(ScopeKeys::Reset::Count)]); break;
     case Action::ShortcutHold: {
@@ -243,6 +248,25 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
                                                    b & C::Channels ? tr(TextId::InterleaveWaitCh2) : b & C::Timebase ? "10/25 ns" : b & C::Rolling ? tr(TextId::InterleaveWaitRoll) :
                                                    b & C::BusLoaded ? tr(TextId::InterleaveWaitGeneratorDac) : b & C::Internal ? tr(TextId::InterleaveWaitTrial)
                                                    : tr(TextId::InterleaveWaitRunMode));
+        break;
+    }
+    case Action::EquivalentTime: { // Off, or Auto and what it does now: active, or the first thing it waits for.
+        using R = scope::EquivalentTimeRule;
+        const uint32_t b = equivalentTimeBlockers_;
+        // The slowest time base whose screen the folded record covers, of the table's 1, 2.5 and 5 steps.
+        const uint32_t limit = board::Current::Features.equivalentTimeNs / uint32_t(R::Divisions);
+        uint32_t slowest = 0;
+        for (uint32_t decade = 1; decade * 10 <= limit; decade *= 10)
+            for (const uint32_t tenths : {10U, 25U, 50U})
+                if (decade * tenths <= limit) slowest = decade * tenths;
+        char fastest[12];
+        if (slowest >= 1000) std::snprintf(fastest, sizeof fastest, slowest % 1000 ? "%lu.%lu us" : "%lu us", (unsigned long)(slowest / 1000), (unsigned long)(slowest % 1000 / 100));
+        else std::snprintf(fastest, sizeof fastest, "%lu ns", (unsigned long)slowest);
+        if (!prefs_.scope.equivalentTime) text(TextId::Off);
+        else if (!b) i18n::format<TextId::InterleaveActive>(output, capacity, tr(TextId::Auto));
+        else i18n::format<TextId::InterleaveWaits>(output, capacity, tr(TextId::Auto),
+                                                   b & R::Timebase ? fastest : b & R::Trigger ? tr(TextId::TriggerEdge) : b & R::Rolling ? tr(TextId::InterleaveWaitRoll)
+                                                   : tr(TextId::InterleaveWaitTrial));
         break;
     }
     case Action::CalibrateInterleave: // The offset of the clock that runs, or that it has none yet.
@@ -308,6 +332,7 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
     case Action::GeneratorStartup: prefs_.generatorStartup = index; break;
     case Action::UsbController: prefs_.usbController = index; break;
     case Action::Interleave: prefs_.scope.interleave = index; break;
+    case Action::EquivalentTime: prefs_.scope.equivalentTime = index; break;
     case Action::AutoKey: prefs_.scope.keys.automatic = ScopeKeys::Auto(index); break;
     case Action::ResetHold: prefs_.scope.keys.reset = ScopeKeys::Reset(index); break;
     case Action::ShortcutHold: prefs_.scope.keys.shortcut = shortcutAt(index); break;

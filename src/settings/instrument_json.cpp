@@ -379,6 +379,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     // boolean was ignored), the ZT703S the old boolean (Off or On).
     s.interleave = board::Current::Features.adcInterleave ? 2 : legacyInterleave;
     if (!number(scope, "interleave_mode", s.interleave)) return false;
+    if (!number(scope, "equivalent_time", s.equivalentTime)) return false; // EquivalentTimeMode; without it: Off.
     if (!(scope.containsKey("run_mode") ? number(scope,"run_mode",s.runMode) : boolean(scope,"high_performance",s.runMode)) || !boolean(scope,"roll_auto",s.rollAuto) ||
         !boolean(scope, "longer_record", s.longerRecord) ||
         !choice(scope, "factory_record_format", s.factoryRecordFormat, factoryRecordFormats) ||
@@ -523,6 +524,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     scope["interleave"]=s.interleave == 1;
     // Both: older ZT703S firmware reads only the boolean, so Auto reaches it as Off.
     if (board::Current::Features.interleaveControl()) scope["interleave_mode"] = s.interleave;
+    if (board::Current::Features.equivalentTime()) scope["equivalent_time"] = s.equivalentTime;
     if (s.factoryRecordFormat) scope["factory_record_format"] = factoryRecordFormats[s.factoryRecordFormat]; // Absent: auto.
     auto channels = scope.createNestedArray("channels");
     for (unsigned c = 0; c < 2; ++c) {

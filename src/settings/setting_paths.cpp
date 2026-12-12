@@ -84,6 +84,8 @@ constexpr Setting Settings[] = {
     // Only where the board has the choice (InstrumentJson writes the key there alone).
     {"scope.interleave_mode", Kind::Number, Capture, nullptr, nullptr, [](P &t, const P &f) { t.scope.interleave = f.scope.interleave; },
      [](P &v, unsigned i) { return indexed(v.scope.interleave, i, 3); }},
+    {"scope.equivalent_time", Kind::Number, Capture, nullptr, nullptr, [](P &t, const P &f) { t.scope.equivalentTime = f.scope.equivalentTime; },
+     [](P &v, unsigned i) { return indexed(v.scope.equivalentTime, i, 2); }},
     {"scope.record_points", Kind::Number, Capture, nullptr, nullptr, [](P &t, const P &f) { t.scope.recordPoints = f.scope.recordPoints; },
      [](P &v, unsigned i) { return listed(v.scope.recordPoints, i, scope::RecordBudget::Steps); }},
     {"display.backlight_timeout_s", Kind::Number, 0, nullptr, nullptr, [](P &t, const P &f) { t.idle.backlightSeconds = f.idle.backlightSeconds; },

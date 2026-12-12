@@ -221,6 +221,14 @@ bool InstrumentBackend::interleave(bool on) {
     return application_.selectInterleave(on ? scope::InterleaveMode::On : scope::InterleaveMode::Off, Board::milliseconds());
 }
 bool InstrumentBackend::interleaveAuto() { return !application_.bodeOwns() && application_.selectInterleave(scope::InterleaveMode::Auto, Board::milliseconds()); }
+scpi::Backend::EquivalentTimeStatus InstrumentBackend::equivalentTime() const {
+    const auto &a = application_;
+    const uint32_t blockers = a.data_.equivalentTimeBlockers();
+    return {board::Current::Features.equivalentTime(), a.prefs_.scope.equivalentTime != 0, !blockers, blockers};
+}
+bool InstrumentBackend::equivalentTime(bool on) {
+    return application_.selectEquivalentTime(on ? scope::EquivalentTimeMode::Auto : scope::EquivalentTimeMode::Off, Board::milliseconds());
+}
 bool InstrumentBackend::generatorStartup() const { return application_.prefs_.generatorStartup; }
 bool InstrumentBackend::generatorStartup(bool restore) {
     auto &a = application_;

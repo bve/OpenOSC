@@ -171,6 +171,7 @@ private:
     void beginInterleaveOffset(uint32_t now);
     // Interleave CH1 (ZT703S) from the menu or SCPI: applied at once and saved; false when refused.
     bool selectInterleave(scope::InterleaveMode mode, uint32_t now);
+    bool selectEquivalentTime(scope::EquivalentTimeMode mode, uint32_t now);
     void serviceInterleaveOffsetUi(uint32_t now);
     // Scope calibration > Gain > Match to other channel (GitHub #80, gain_match.cpp).
     void openGainMatch(uint32_t now);

@@ -43,6 +43,7 @@ PreferencesResult ApplicationController::applyDataPreferences() {
     Board::configurePe10(state_.mode == MeasurementMode::Generator);
     if (previousMeasurement != data_.measurementMode() && usb_) usb_->profileChanged(HAL_GetTick());
     data_.selectInterleave(scope::InterleaveMode(prefs_.scope.interleave));
+    data_.selectEquivalentTime(scope::EquivalentTimeMode(prefs_.scope.equivalentTime));
     auto request = InstrumentState::scope(prefs_);
     if (!request.frontend.enabled[unsigned(request.trigger.channel)])
         request.trigger.channel = scope::Channel(unsigned(request.trigger.channel)^1);
@@ -73,6 +74,11 @@ bool ApplicationController::selectInterleave(scope::InterleaveMode mode, uint32_
                      mode == scope::InterleaveMode::On ? tr(TextId::MsgInterleaveOnCh1Alone)
                      : mode == scope::InterleaveMode::Auto ? tr(TextId::MsgInterleaveAuto) : tr(TextId::MsgInterleaveOff), now);
     }
+    return true;
+}
+bool ApplicationController::selectEquivalentTime(scope::EquivalentTimeMode mode, uint32_t now) {
+    if (!data_.selectEquivalentTime(mode)) return false;
+    if (prefs_.scope.equivalentTime != unsigned(mode)) { prefs_.scope.equivalentTime = unsigned(mode); changed(now); }
     return true;
 }
 // The MODE key and SYST:MODE: one path. A different measurement changes the USB profile (the device

@@ -176,6 +176,7 @@
         "settings_record_memory": "Mémoire acquisition",
         "settings_restart_device": "Redémarrer appareil",
         "settings_interleave_ch1": "Entrelacement CH1",
+        "settings_equivalent_time": "Temps équivalent",
         "settings_backlight_timeout": "Délai rétroéclairage",
         "settings_idle_backlight": "Rétroécl. en veille",
         "settings_auto_power_off": "Extinction auto",
