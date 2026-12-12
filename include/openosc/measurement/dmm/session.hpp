@@ -71,8 +71,8 @@ class History {
 
 public:
     static constexpr unsigned Columns = 240;
-    static constexpr unsigned SpanCount = 8, DefaultSpan = 2;
-    static constexpr uint32_t SpanSeconds[SpanCount] = {10, 30, 60, 120, 300, 600, 1800, 3600};
+    static constexpr unsigned SpanCount = 12, DefaultSpan = 2;
+    static constexpr uint32_t SpanSeconds[SpanCount] = {10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400};
     struct Column : Range {
         bool overload = false;
     };
@@ -95,6 +95,8 @@ public:
     static constexpr unsigned MaxMarks = 8, MarkGapColumns = 6;
     uint64_t gapUs() const { return spanUs() * MarkGapColumns / Columns; }
     void mark(uint64_t timeUs) { marks_[nextMark_++ % MaxMarks] = timeUs + 1; }
+    // Slots before this window's oldest reading take `older`'s: the same span, fed alike (GitHub #515).
+    void fillOlder(const History &older);
     // Mark `index` (0..MaxMarks-1) as a column of the window ending at endUs (as column()); false: none there.
     bool markColumn(unsigned index, uint64_t endUs, unsigned &column) const {
         if (index >= MaxMarks || !marks_[index]) return false;
@@ -217,7 +219,12 @@ public:
         }
         resetStatistics(); return true;
     }
-    bool trendSpan(unsigned index) { return history_.span(index); } // History::SpanSeconds index.
+    // History::SpanSeconds index. Going shorter, `spare` (lent by the caller) keeps the longer window,
+    // fed on, so a longer one again shows it all (GitHub #515); released by releasedTrend.
+    bool trendSpan(unsigned index, History *spare = nullptr);
+    bool trendKeepWanted(unsigned index) const { return index < history_.span() && !kept_ && !history_.empty(); }
+    History *releasedTrend() { History *released = released_; released_ = nullptr; return released; }
+    void dropKeptTrend() { if (kept_) { released_ = kept_; kept_ = nullptr; } } // Its memory is needed elsewhere.
     // The trend's clock: it stops under HOLD (the manual or the DMM's own) and resumes where it
     // stopped, a mark's gap later whatever the HOLD lasted, so the plot neither scrolls while held
     // nor jumps by the held time. Between HOLDs it runs with real time from its anchors (the live and
@@ -229,7 +236,7 @@ public:
     }
     void resetStatistics() {
         stats_.reset();
-        history_.reset();
+        resetTrend();
     }
     // An accepted function selection: the statistics restart, and only readings of `function`
     // (or any, once the packet time passes `untilUs`, when the selection did not take) seed them;
@@ -255,6 +262,7 @@ private:
         else { // Resumed a gap later (whole columns: the slots before and after differ), marked in its middle.
             const uint64_t gap = history_.gapUs();
             if (!history_.empty()) history_.mark(trendAnchorUs_ + gap / 2);
+            if (kept_ && !kept_->empty()) kept_->mark(trendAnchorUs_ + gap / 2);
             trendAnchorUs_ += gap;
         }
         liveAnchorUs_ = nowUs;
@@ -265,7 +273,12 @@ private:
     OverloadSettle settle_;
     HoldDetector detector_;
     Statistics stats_;
+    void resetTrend() {
+        history_.reset();
+        dropKeptTrend();
+    }
     History history_;
+    History *kept_ = nullptr, *released_ = nullptr; // The longest window shown since, and lent memory to give back.
     ChargeCounter charge_;
     RelativeReading relative_;
     TemperatureSettings temperatureSettings_;
