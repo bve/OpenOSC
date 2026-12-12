@@ -115,6 +115,71 @@ bool Link::request(Command command, const uint8_t *data, size_t size) {
     }
     return true;
 }
+void Link::loadOwnLinks() {
+    if (ownLinkJob_ != OwnLinkJob::None) return; // A save loads them again when done.
+    if (!ownLinks_) {
+        ownLinks_ = static_cast<char (*)[module_update::LinkBytes + 1]>(lv_malloc(2 * (module_update::LinkBytes + 1)));
+        if (!ownLinks_) return;
+        ownLinks_[0][0] = ownLinks_[1][0] = 0;
+    }
+    ownLinksLoaded_ = false;
+    ownLinkJob_ = OwnLinkJob::Load;
+    ownLinkWhich_ = ownLinkOffset_ = 0;
+}
+bool Link::saveOwnLink(unsigned which) {
+    if (state_ != State::On || !ownLinkLine(which)) return false;
+    ownLinkJob_ = OwnLinkJob::Save;
+    ownLinkWhich_ = uint8_t(which & 1);
+    ownLinkOffset_ = 0;
+    ++revision_;
+    return true;
+}
+void Link::releaseOwnLinks() {
+    if (!ownLinks_ || ownLinkJob_ != OwnLinkJob::None) return;
+    lv_free(ownLinks_);
+    ownLinks_ = nullptr;
+    ownLinksLoaded_ = false;
+}
+void Link::launchOwnLink(uint32_t now) {
+    using module_update::LinkPiece;
+    uint8_t data[2 + LinkPiece] = {ownLinkWhich_, ownLinkOffset_};
+    unsigned size = 2;
+    if (ownLinkJob_ == OwnLinkJob::Save) {
+        const char *text = ownLinks_[ownLinkWhich_];
+        const unsigned length = std::strlen(text), piece = std::min(length - ownLinkOffset_, LinkPiece);
+        data[0] |= module_update::LinkSet | (ownLinkOffset_ + piece == length ? module_update::LinkLast : 0);
+        std::memcpy(data + 2, text + ownLinkOffset_, piece);
+        size += piece;
+    }
+    launch(Command::OwnLink, data, size, now);
+}
+// A module without OwnLink answers Failed: no links. One that refused a write has them read back.
+void Link::acceptOwnLink(const Frame &frame) {
+    using module_update::LinkBytes;
+    ++revision_;
+    const bool ok = frame.data[0] == uint8_t(Result::Ok) && frame.size >= 2 && frame.data[1] <= LinkBytes;
+    if (ownLinkJob_ == OwnLinkJob::Save) {
+        if (ok && frame.data[1] < std::strlen(ownLinks_[ownLinkWhich_])) { ownLinkOffset_ = frame.data[1]; return; }
+        ownLinkJob_ = OwnLinkJob::None;
+        loadOwnLinks();
+        return;
+    }
+    const unsigned piece = frame.size - 2u;
+    char *link = ownLinks_[ownLinkWhich_];
+    if (!ok || ownLinkOffset_ + piece > frame.data[1]) { // No half link: what is unread stays empty.
+        link[0] = 0;
+        if (!ownLinkWhich_) ownLinks_[1][0] = 0;
+        ownLinkJob_ = OwnLinkJob::None;
+        ownLinksLoaded_ = true;
+        return;
+    }
+    std::memcpy(link + ownLinkOffset_, frame.data + 2, piece);
+    ownLinkOffset_ = uint8_t(ownLinkOffset_ + piece);
+    if (ownLinkOffset_ < frame.data[1] && piece) return;
+    link[ownLinkOffset_] = 0;
+    ownLinkOffset_ = 0;
+    if (ownLinkWhich_++) { ownLinkJob_ = OwnLinkJob::None; ownLinksLoaded_ = true; }
+}
 bool Link::join(unsigned index, const char *password) {
     const auto *target = network(index);
     const unsigned secret = std::strlen(password);
@@ -192,10 +257,13 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     pending_ = {};
     autoClockPending_ = false;
     buzzerAwaitingStatus_ = false;
+    ownLinkJob_ = OwnLinkJob::None;
+    ownLinksLoaded_ = false;
     parked_ = false;
     releaseStream();
     state_ = next;
     if (next != State::Debug) status_ = {};
+    update_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
     busBlocked_ = transferActive_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
@@ -261,6 +329,27 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         if (agreed) { ceiling_ = frame.data[2]; best_ = std::max(best_, ceiling_); }
         else if (frame.data[0] == uint8_t(Result::Failed) && ceiling_) { --ceiling_; speed_ = Speed::Untried; return; }
         speed_ = uart_.baud() != Baud ? Speed::Fast : Speed::Refused;
+        return;
+    }
+    if (frame.command == Command::OwnLink) { acceptOwnLink(frame); return; }
+    if (frame.command == Command::ModuleUpdate) { // A module without it answers Failed: no update.
+        update_ = {};
+        update_.state = module_update::State::None;
+        if (frame.data[0] == uint8_t(Result::Ok) && frame.size >= 4 && (frame.data[1] & ~module_update::OnlineFlag) <= uint8_t(module_update::State::CheckingOnline) &&
+            frame.data[3] < module_update::ChannelCount) {
+            const char *text = reinterpret_cast<const char *>(frame.data) + 4;
+            const size_t size = frame.size - 4, length = strnlen(text, size);
+            const size_t running = length < size ? size - length - 1 : 0; // A module of before answers without it.
+            update_.state = module_update::State(frame.data[1] & ~module_update::OnlineFlag);
+            update_.online = frame.data[1] & module_update::OnlineFlag;
+            update_.percent = frame.data[2];
+            update_.channel = module_update::Channel(frame.data[3]);
+            std::memcpy(update_.version, text, std::min<size_t>(length, module_update::VersionBytes));
+            if (running) std::memcpy(update_.running, text + length + 1, std::min<size_t>(running, module_update::VersionBytes));
+            const size_t runningLength = strnlen(text + length + 1, running);
+            update_.asked = runningLength + 1 < running && (text[length + runningLength + 2] & module_update::AskedFlag);
+        }
+        ++revision_;
         return;
     }
     if (frame.data[0] != uint8_t(Result::Ok)) {
@@ -626,6 +715,8 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
+    } else if (ownLinkJob_ != OwnLinkJob::None) {
+        launchOwnLink(now);
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               IncludeBuzzer | IncludeBuzzerHold |

@@ -23,16 +23,20 @@ bool receive(httpd_req_t *req, void *out, size_t size) {
 
 class Session {
 public:
-    explicit Session(FileMailbox &mailbox) : mailbox_(mailbox) { mailbox_.active(true); }
+    explicit Session(FileMailbox &mailbox) : mailbox_(mailbox), claimed_(mailbox.claim(pdMS_TO_TICKS(5000))) {
+        if (claimed_) mailbox_.active(true);
+    }
     ~Session() {
+        if (!claimed_) return;
         if (answered_) {
             Frame reply;
             mailbox_.call(Operation::Close, nullptr, 0, reply);
         }
         mailbox_.active(false);
+        mailbox_.release();
     }
     Status call(Operation op, const uint8_t *bytes = nullptr, unsigned size = 0) {
-        if (!mailbox_.call(op, bytes, size, reply_) || reply_.size < 2) return Status::Busy;
+        if (!claimed_ || !mailbox_.call(op, bytes, size, reply_) || reply_.size < 2) return Status::Busy;
         answered_ = true;
         return Status(reply_.data[1]);
     }
@@ -58,6 +62,7 @@ public:
 private:
     FileMailbox &mailbox_;
     Frame reply_{};
+    const bool claimed_;
     bool answered_ = false;
 };
 

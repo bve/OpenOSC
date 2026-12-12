@@ -9,6 +9,7 @@
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#include <cstring>
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -37,12 +38,12 @@ void signalValue(int8_t dbm, char *out, size_t size) {
 
 class CompanionRows final : public ui::PropertyList {
 public:
-    enum class Page { Main, Scan, Password };
+    enum class Page { Main, Scan, Password, Link }; // Link: an own update link (Settings > Device > Update).
     enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Zone, Utc, Local,
                Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
-        return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
+        return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(keyboardTitle());
     }
     const char *notice() const override {
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
@@ -189,10 +190,14 @@ public:
         }
     }
     void clearPassword() { keyboard.begin(companion::PasswordBytes); }
+    TextId keyboardTitle() const {
+        return page != Page::Link ? TextId::MsgWiFiPassword : linkWhich ? TextId::SettingsUpdateModuleLink : TextId::SettingsUpdateDeviceLink;
+    }
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
     unsigned chosenNetwork = 0;
+    uint8_t linkWhich = 0; // Page::Link: 0 the device's file, 1 the module's.
     unsigned rendered = 0;
     ui::TextKeyboard keyboard;
 
@@ -205,9 +210,12 @@ CompanionRows &rows() {
     return *menu;
 }
 void show(ApplicationView &view, CompanionRows &menu, const ui::PropertyNavigator &navigator) {
-    if (menu.page != CompanionRows::Page::Password) { view.properties(menu, navigator); return; }
+    using Page = CompanionRows::Page;
+    if (menu.page != Page::Password && menu.page != Page::Link) { view.properties(menu, navigator); return; }
     const auto *network = companion::link().network(menu.chosenNetwork);
-    view.keyboard(TextId::MsgWiFiPassword, network ? network->ssid : "", menu.keyboard);
+    const bool own = menu.page == Page::Link;
+    view.keyboard(menu.keyboardTitle(), own ? tr(TextId::MsgOwnLinkHttps) : network ? network->ssid : "", menu.keyboard,
+                  own ? TextId::SettingsSave : TextId::CompanionConnect);
 }
 }
 
@@ -220,6 +228,19 @@ void ApplicationController::openCompanion() {
     state_.settingsOpen = false;
     openPanel(Panel::Companion, menu);
 }
+void ApplicationController::openOwnLink(unsigned which) {
+    char *line = companion::link().ownLinkLine(which); // Edited in place: none while unread or being sent.
+    if (!line) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), Board::milliseconds()); return; }
+    auto &menu = rows();
+    menu.page = CompanionRows::Page::Link;
+    menu.linkWhich = uint8_t(which & 1);
+    menu.keyboard.edit(line, companion::module_update::LinkBytes);
+    menu.now = Board::milliseconds();
+    menu.rendered = companion::link().revision();
+    state_.settingsOpen = false;
+    openPanel(Panel::Companion, menu);
+    show(view_, menu, navigator_);
+}
 void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     using Menu = CompanionRows;
     using Page = Menu::Page;
@@ -228,6 +249,30 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     link.activity();
     auto &menu = rows();
+    const auto toSettings = [&] {
+        menu.clearPassword();
+        menu.page = Page::Main;
+        panel_ = Panel::None;
+        state_.settingsOpen = true;
+        navigator_.reset(settingsMenu_.selected());
+        showSettings();
+    };
+    if (menu.page == Page::Link) { // Back to Settings > Device > Update, saved or not (the page reads them again).
+        using Typed = ui::TextKeyboard::Outcome;
+        const auto typed = menu.keyboard.keys(keys);
+        const char *text = menu.keyboard.text();
+        if (typed == Typed::Done && *text && std::strncmp(text, "https://", 8)) {
+            view_.notify(Tooltip::Unavailable, tr(TextId::MsgOwnLinkHttps), now);
+            return;
+        }
+        if (typed == Typed::Done && !link.saveOwnLink(menu.linkWhich)) {
+            view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+            return;
+        }
+        if (typed == Typed::Back || typed == Typed::Done) toSettings();
+        else if (typed != Typed::None) show(view_, menu, navigator_);
+        return;
+    }
     if (menu.page == Page::Password) {
         using Typed = ui::TextKeyboard::Outcome;
         const auto typed = menu.keyboard.keys(keys);
@@ -260,14 +305,8 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     if (result == Outcome::Changed && menu.page == Page::Main && menu.mainRow(navigator_.row()) == Menu::Wifi)
         companionRestoreMode_ = 0xFF;
     if (result == Outcome::Back) {
+        if (menu.page == Page::Main) { toSettings(); return; }
         menu.clearPassword();
-        if (menu.page == Page::Main) {
-            panel_ = Panel::None;
-            state_.settingsOpen = true;
-            navigator_.reset(settingsMenu_.selected());
-            showSettings();
-            return;
-        }
         menu.page = Page::Main;
         navigator_.reset(menu.mainIndex(Menu::Networks));
     } else if (result == Outcome::Activate) {
@@ -317,7 +356,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
 // The keyboard's keys: F1 shift, F2 symbols, F3 delete, F4 back.
 bool ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
     const auto &menu = rows();
-    if (menu.page != CompanionRows::Page::Password) return false;
+    if (menu.page != CompanionRows::Page::Password && menu.page != CompanionRows::Page::Link) return false;
     using Layer = ui::TextKeyboard::Layer;
     keys.keys[0] = {menu.keyboard.layer() == Layer::Upper ? "abc" : "ABC", "", true};
     keys.keys[1] = {menu.keyboard.layer() == Layer::Symbols ? "abc" : "#+=", "", true};
@@ -346,6 +385,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     const auto previous = link.time(menu.now);
     link.poll(now, link.engaged() && data_.companionWindow(link.state() == companion::Link::State::Stopping,
                                                          link.captureWaitStarved(now)), *usb_, engine);
+    serviceModuleUpdate(now);
     const auto state = link.state();
     const bool manualWakeFailed = rememberCompanionPowerOn_ && state == Link::State::Unavailable;
     if (rememberCompanionPowerOn_ && state != Link::State::Starting) {
@@ -380,6 +420,168 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         menu.rendered = link.revision();
         show(view_, menu, navigator_);
     }
+}
+// The module's update from /openosc/UPDATE: asked once the link is On, offered once per version (again after a
+// failure), then followed through staging, the module's restart into Recovery and its return.
+void ApplicationController::serviceModuleUpdate(uint32_t now) {
+    using companion::module_update::State;
+    auto &link = companion::link();
+    const auto &update = link.moduleUpdate();
+    if (state_.settingsOpen && settingsMenu_.page() == ui::SettingsPage::Update) {
+        const bool own = link.state() == Link::State::On && update.channel == companion::module_update::Channel::Custom;
+        if (settingsMenu_.ownLinks() != own) {
+            settingsMenu_.ownLinks(own);
+            navigator_.reset(settingsMenu_.selected());
+            showSettings();
+        }
+        if (link.state() == Link::State::On && (!ownLinksAsked_ || !link.ownLinksLoaded())) { // Read again each time it opens.
+            ownLinksAsked_ = true;
+            link.loadOwnLinks();
+        }
+        uint8_t shown = link.state() == Link::State::On ? uint8_t(update.channel) + 1 + 3 * uint8_t(updateResult_) : 0;
+        for (const char *text : {update.version, update.running, link.ownLink(0), link.ownLink(1)})
+            for (const char *c = text; *c; ++c) shown = uint8_t(shown * 31 + *c);
+        if (shown != updateShown_) { updateShown_ = shown; showSettings(); }
+    } else {
+        ownLinksAsked_ = false;
+        if (panel_ != Panel::Companion || rows().page != CompanionRows::Page::Link) link.releaseOwnLinks();
+    }
+    if (link.state() != Link::State::On) {
+        if (onlineJob_ != OnlineJob::Idle) {
+            onlineJob_ = OnlineJob::Idle;
+            updateResult_ = ui::SettingsProperties::UpdateResult::Failed;
+            view_.notify(Tooltip::Critical, tr(TextId::MsgUpdateCheckFailed), now);
+        }
+        if (!moduleUpdating_) return;
+        if (now - moduleStartedAt_ >= 300000) { // Recovery did not hand back: its web page is the way on.
+            moduleUpdating_ = moduleOffered_ = false;
+            view_.notify(Tooltip::Critical, tr(TextId::MsgModuleUpdateFailed), now);
+        } else if (now - moduleNoticeAt_ >= 1000) {
+            moduleNoticeAt_ = now;
+            view_.notify(Tooltip::Critical, tr(TextId::MsgModuleUpdateInstalling), now);
+        }
+        return;
+    }
+    if (!link.status().reported) return;
+    const bool busy = update.state == State::Checking || update.state == State::CheckingOnline || update.state == State::Staging ||
+                      update.state == State::Fetching;
+    char text[96];
+    // Settings > Device > Update: asked again until the module starts it (it may be busy with the file check).
+    const bool asking = onlineJob_ == OnlineJob::CheckAsked || onlineJob_ == OnlineJob::LoadAsked;
+    if (asking && now - onlineStartedAt_ >= 15000) {
+        view_.notify(Tooltip::Critical, tr(onlineJob_ == OnlineJob::CheckAsked ? TextId::MsgUpdateCheckFailed : TextId::MsgUpdateLoadingFailed), now);
+        if (onlineJob_ == OnlineJob::CheckAsked) updateResult_ = ui::SettingsProperties::UpdateResult::Failed;
+        onlineJob_ = OnlineJob::Idle;
+    } else if (asking && now - onlineAskedAt_ >= 3000) {
+        const uint8_t job[] = {onlineJob_ == OnlineJob::LoadAsked ? companion::module_update::FetchFirmware : companion::module_update::CheckOnline};
+        if (link.request(Command::ModuleUpdate, job, sizeof job)) onlineAskedAt_ = moduleAskedAt_ = now;
+    }
+    // Loaded for the web page: followed here, and installed without a second question (the click there was it).
+    if (onlineJob_ == OnlineJob::Idle && update.state == State::Fetching) {
+        webLoadAt_ = now | 1;
+        webOwnLink_ = update.channel == companion::module_update::Channel::Custom;
+        if (now - moduleNoticeAt_ >= 1000) {
+            moduleNoticeAt_ = now;
+            i18n::format<TextId::MsgUpdateLoading>(text, sizeof text, i18n::Integer(update.percent));
+            view_.notify(Tooltip::Critical, text, now);
+        }
+    } else if (webLoadAt_ && update.state == State::Failed) {
+        webLoadAt_ = 0;
+        view_.notify(Tooltip::Critical, tr(TextId::MsgUpdateLoadingFailed), now);
+    }
+    if (asking && update.state == (onlineJob_ == OnlineJob::CheckAsked ? State::CheckingOnline : State::Fetching)) {
+        onlineJob_ = OnlineJob(uint8_t(onlineJob_) + 1);
+    } else if (onlineJob_ == OnlineJob::Loading && update.state == State::Fetching) {
+        if (now - moduleNoticeAt_ >= 1000) {
+            moduleNoticeAt_ = now;
+            i18n::format<TextId::MsgUpdateLoading>(text, sizeof text, i18n::Integer(update.percent));
+            view_.notify(Tooltip::Critical, text, now);
+        }
+    } else if (onlineJob_ == OnlineJob::Loading) { // Loaded: the file's arrival offers its install (serviceRecovery).
+        onlineJob_ = OnlineJob::Idle;
+        if (update.state == State::Failed) view_.notify(Tooltip::Critical, tr(TextId::MsgUpdateLoadingFailed), now);
+    } else if (onlineJob_ == OnlineJob::Checking && update.state != State::CheckingOnline && update.state != State::Checking) {
+        // (Checking: the file check the next query starts; its end is waited for.)
+        onlineJob_ = OnlineJob::Idle;
+        moduleOffered_ = false; // Asked for: offered again.
+        onlineAsked_ = true;
+        using Result = ui::SettingsProperties::UpdateResult;
+        // Another version than the installed one is offered, an older one too (another channel, a downgrade).
+        const bool other = std::strncmp(update.version, OPENOSC_VERSION, companion::module_update::VersionBytes) != 0;
+        updateResult_ = update.state == State::Failed || !update.online ? Result::Failed
+                        : update.state == State::None && !other ? Result::Current
+                        : Result::Available;
+        if (update.state == State::Failed || !update.online) {
+            view_.notify(Tooltip::Critical, tr(TextId::MsgUpdateCheckFailed), now);
+        } else if (other) { // The release's files carry one version.
+            if (companion::module_update::newer(OPENOSC_VERSION, update.version))
+                i18n::format<TextId::MsgUpdateFirmwareOlder>(moduleNotice_, sizeof moduleNotice_, update.version);
+            else i18n::format<TextId::MsgUpdateFirmwareNotice>(moduleNotice_, sizeof moduleNotice_, update.version);
+            confirmOperation(ui::Confirmation(tr(TextId::MsgUpdateFirmwareTitle), tr(TextId::MsgUpdateFirmwareLoad), moduleNotice_),
+                             &ApplicationController::loadOnlineFirmware);
+        } else if (update.state == State::None) {
+            i18n::format<TextId::MsgUpdateCurrent>(text, sizeof text, OPENOSC_VERSION);
+            view_.notify(Tooltip::Done, text, now);
+        }
+    }
+    // A file can arrive later; Available, often: the install may start on the module's web page.
+    const bool online = onlineJob_ != OnlineJob::Idle;
+    const uint32_t spacing = busy || online ? 1000u : 5000u; // A load started on the module's web page shows soon.
+    // The model picks the online links; the version is shown on the module's web page.
+    uint8_t query[3 + companion::module_update::VersionBytes] = {companion::module_update::Query, uint8_t(OPENOSC_BOARD), uint8_t(OPENOSC_BOARD >> 8)};
+    const size_t version = std::min(std::strlen(OPENOSC_VERSION), size_t(companion::module_update::VersionBytes));
+    std::memcpy(query + 3, OPENOSC_VERSION, version);
+    if (now - moduleAskedAt_ >= spacing && link.request(Command::ModuleUpdate, query, 3 + version)) // Available too: the module may restart.
+        moduleAskedAt_ = now;
+    if (update.state == State::Staging) updateResult_ = ui::SettingsProperties::UpdateResult::None; // Installing what was found.
+    if (update.state == State::Staging && !moduleUpdating_) { // Started on the web page: followed as from here.
+        if (panel_ == Panel::Confirmation && confirmationHandler_ == &ApplicationController::installModuleUpdate) leaveConfirmation(now);
+        moduleUpdating_ = true;
+        moduleStartedAt_ = now;
+        std::snprintf(moduleVersion_, sizeof moduleVersion_, "%s", update.version);
+    }
+    if (update.state == State::Staging && now - moduleNoticeAt_ >= 1000) {
+        moduleNoticeAt_ = now;
+        i18n::format<TextId::MsgModuleUpdateProgress>(text, sizeof text, i18n::Integer(update.percent));
+        view_.notify(Tooltip::Critical, text, now);
+    } else if (moduleUpdating_ && now - moduleStartedAt_ >= 3000 && // Until the install reply: still Available.
+               (update.state == State::None || update.state == State::Failed || update.state == State::Available)) {
+        moduleUpdating_ = false;
+        // Done only when the module runs that version: a Recovery that cannot install it starts the old one again.
+        const bool installed = update.state == State::None &&
+            (!*update.running || !std::strncmp(update.running, moduleVersion_, sizeof moduleVersion_));
+        moduleOffered_ = installed; // Offered again after a failure.
+        if (installed) i18n::format<TextId::MsgModuleUpdateDone>(text, sizeof text, moduleVersion_);
+        else i18n::copy(text, sizeof text, TextId::MsgModuleUpdateFailed);
+        view_.notify(installed ? Tooltip::Done : Tooltip::Critical, text, now);
+    } else if (update.state == State::Available && (!moduleOffered_ || std::strcmp(update.version, moduleVersion_)) && !moduleUpdating_ && panel_ != Panel::Confirmation &&
+               // Online, the instrument's firmware of that version goes first. shortcut: own links must carry one
+               // version too (else the module installs from its web page), until the reply names the firmware's own.
+               !(update.online && std::strncmp(update.version, OPENOSC_VERSION, companion::module_update::VersionBytes)) &&
+               (!update.online || onlineAsked_ || update.asked) &&
+               shutdown_ == Shutdown::None && !recoveryPending_) {
+        moduleOffered_ = true; onlineAsked_ = false;
+        std::snprintf(moduleVersion_, sizeof moduleVersion_, "%s", update.version);
+        if (update.online) i18n::format<TextId::MsgModuleUpdateNoticeOnline>(moduleNotice_, sizeof moduleNotice_, moduleVersion_);
+        else i18n::format<TextId::MsgModuleUpdateNotice>(moduleNotice_, sizeof moduleNotice_, moduleVersion_);
+        confirmOperation(ui::Confirmation(tr(TextId::MsgModuleUpdateTitle), tr(TextId::MsgModuleUpdateInstall), moduleNotice_),
+                         &ApplicationController::installModuleUpdate);
+    }
+}
+void ApplicationController::loadOnlineFirmware(uint32_t now) {
+    leaveConfirmation(now);
+    onlineJob_ = OnlineJob::LoadAsked;
+    onlineStartedAt_ = now;
+    onlineAskedAt_ = now - 3000;
+}
+void ApplicationController::installModuleUpdate(uint32_t now) {
+    leaveConfirmation(now);
+    if (!companion::link().set(Command::ModuleUpdate, 1)) {
+        view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+        return;
+    }
+    moduleUpdating_ = true;
+    moduleStartedAt_ = moduleNoticeAt_ = now;
 }
 }
 #endif

@@ -149,6 +149,16 @@ class WirelessModuleTargets(unittest.TestCase):
 class ReleaseStaging(unittest.TestCase):
     version = "0.23.4"
 
+    @staticmethod
+    def app_image(target):
+        # Just enough of an ESP application image for pack_module to make the .OSM.
+        image = bytearray(512)
+        image[0] = 0xE9
+        image[32:36] = (0xABCD5432).to_bytes(4, "little")
+        image[48:48 + len(target.key)] = target.key.encode("ascii")
+        image[80:97] = b"openosc_companion"
+        return bytes(image)
+
     def esp_packages(self, root):
         packages = []
         for target in fw.ESP_TARGETS:
@@ -156,7 +166,7 @@ class ReleaseStaging(unittest.TestCase):
             for suffix in ("-USB", "", "-Recovery"):
                 path = root / target.key / target.image(suffix)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(f"{target.key}{suffix}".encode("ascii"))
+                path.write_bytes(self.app_image(target) if suffix == "" else f"{target.key}{suffix}".encode("ascii"))
                 images.append(path)
             packages.append((target, tuple(images)))
         return packages
@@ -172,7 +182,7 @@ class ReleaseStaging(unittest.TestCase):
                 members = {name: archive.read(name) for name in archive.namelist()}
             self.assertEqual(members, {
                 f"{target.key}-addon-v{self.version}.bin": f"{target.key}-USB".encode("ascii"),
-                f"{target.key}-addon-app-v{self.version}.bin": target.key.encode("ascii"),
+                f"{target.key}-addon-app-v{self.version}.bin": self.app_image(target),
                 f"{target.key}-addon-recovery-v{self.version}.bin": f"{target.key}-Recovery".encode("ascii"),
             })
 
@@ -190,7 +200,8 @@ class ReleaseStaging(unittest.TestCase):
             assets = release / "assets"
             names = sorted(path.name for path in assets.iterdir())
             self.assertEqual(names, [f"OpenOSC-ESP32-C3-v{self.version}.zip", f"OpenOSC-ESP32-S3-v{self.version}.zip",
-                                     f"OpenOSC-Firmware-ZT703S-v{self.version}.OSC"])
+                                     f"OpenOSC-Firmware-ZT703S-v{self.version}.OSC",
+                                     "OpenOSC-Wireless-ESP32-C3.OSM", "OpenOSC-Wireless-ESP32-S3.OSM"])
             self.assertEqual(list(self.manifest(release)), names)
             for name, digest in self.manifest(release).items():
                 self.assertEqual(digest, sha256((assets / name).read_bytes()).hexdigest())
@@ -214,7 +225,8 @@ class ReleaseStaging(unittest.TestCase):
             manifest = self.manifest(release)
             self.assertEqual(list(manifest), sorted(path.name for path in assets.iterdir()))
             self.assertEqual(set(manifest), {firmware.name, f"OpenOSC-ESP32-C3-v{self.version}.zip",
-                                             f"OpenOSC-ESP32-S3-v{self.version}.zip"})
+                                             f"OpenOSC-ESP32-S3-v{self.version}.zip",
+                                             "OpenOSC-Wireless-ESP32-C3.OSM", "OpenOSC-Wireless-ESP32-S3.OSM"})
             for name, digest in manifest.items():
                 self.assertEqual(digest, sha256((assets / name).read_bytes()).hexdigest())
             self.check_archives(assets)

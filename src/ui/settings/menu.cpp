@@ -57,6 +57,7 @@ unsigned SettingsMenu::path(char *output, size_t capacity, unsigned depth) const
 }
 const SettingsEntry &SettingsMenu::entry(unsigned row) const {
     static constexpr SettingsEntry empty{TextId::Count, SettingsAction::None};
-    return row < count() ? definition().entries[row] : empty;
+    if (row >= count()) return empty;
+    return definition().entries[linksHidden() && row + 1 == count() ? row + 2 : row];
 }
 } // namespace openosc::ui

@@ -18,7 +18,8 @@ void PropertyRows::draw(MenuContent &content, lv_obj_t *parent, const PropertyLi
         const bool slider = kind == PropertyKind::Number && !editing && list.range(i, minimum, maximum);
         const bool swatch = list.valueSwatch(i, rgb); // Colour rows only.
         // What stands in the value's place, so that the name is fitted to the room left.
-        const MenuRow::Trail trail{kind == PropertyKind::Toggle ? MenuRow::ToggleWidth : slider ? MenuRow::SliderWidth : 0, swatch, false};
+        const MenuRow::Trail trail{kind == PropertyKind::Toggle ? MenuRow::ToggleWidth : slider ? MenuRow::SliderWidth : 0, swatch, false,
+                                   list.smallValue(i)};
         const TextId id = list.nameId(i);
         auto &row = content.nextRow();
         row.update(parent, top + int(i - start) * pitch, height, id != TextId::Count ? TextCandidates::of(id) : TextCandidates::of(name),

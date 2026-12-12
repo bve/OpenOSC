@@ -1,6 +1,7 @@
 #pragma once
 #include "network.hpp"
 #include "file_mailbox.hpp"
+#include "module_update.hpp"
 #include "remote_scpi.hpp"
 #include "signal_snapshot.hpp"
 #include "esp_http_server.h"
@@ -9,8 +10,9 @@ namespace openosc::companion {
 class Portal {
 public:
     Portal(Network &network, FileMailbox &files, RemoteScpi &remote, const SignalSnapshot &signal,
-           ScpiTrustedHosts &trustedScpiHosts)
-        : network_(network), files_(files), remote_(remote), signal_(signal), trustedScpiHosts_(trustedScpiHosts) {}
+           ScpiTrustedHosts &trustedScpiHosts, ModuleUpdate &update)
+        : network_(network), files_(files), remote_(remote), signal_(signal), trustedScpiHosts_(trustedScpiHosts),
+          update_(update) {}
     void poll(bool up, bool swdReady);
     void stop();
     bool updating() const { return updating_.load(); }
@@ -26,11 +28,14 @@ private:
     esp_err_t remoteSettings(httpd_req_t *request);
     esp_err_t scpiHostSettings(httpd_req_t *request);
     esp_err_t update(httpd_req_t *request, bool recovery);
+    esp_err_t onlineSettings(httpd_req_t *request);
+    esp_err_t onlineStatus(httpd_req_t *request);
     Network &network_;
     FileMailbox &files_;
     RemoteScpi &remote_;
     const SignalSnapshot &signal_;
     ScpiTrustedHosts &trustedScpiHosts_;
+    ModuleUpdate &update_;
     httpd_handle_t server_ = nullptr;
     std::atomic<bool> updating_{false};
     std::atomic<bool> swdReady_{false}, swdFailed_{false};

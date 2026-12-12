@@ -62,7 +62,7 @@ void ApplicationView::choice(const ui::PropertyList &list, const ui::PropertyNav
         choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_);
     else choicePopup_.hide();
 }
-void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keys) {
+void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keys, ui::TextRef done) {
     using K = ui::TextKeyboard;
     menuFrame(title, true);
     auto *name = label(menu_, target, 10, 28);
@@ -77,7 +77,7 @@ void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::
         lv_obj_set_style_border_width(box, border, 0);
         lv_obj_set_style_border_color(box, lv_color_hex(color), 0);
     };
-    // The field: each character hidden but the last, the tail of a long one, and the cursor.
+    // The field: a secret one's characters hidden but the last, the tail of a long one, and the cursor.
     frame(10, 46, 284, 24, menuPalette_.frame, 1);
     constexpr int FieldLeft = 16, CountLeft = 238, FieldWidth = CountLeft - FieldLeft - 4;
     const int glyphWidth = lv_font_get_glyph_width(&openosc_mono_14, 'M', 0);
@@ -85,7 +85,7 @@ void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::
     const unsigned visible = std::min<unsigned>(sizeof shown - 2, FieldWidth / glyphWidth - 1); // One cell for the cursor.
     const unsigned length = keys.length(), first = length > visible ? length - visible : 0;
     unsigned n = 0;
-    for (unsigned i = first; i < length; ++i) shown[n++] = i + 1 == length ? keys.text()[i] : '*';
+    for (unsigned i = first; i < length; ++i) shown[n++] = i + 1 == length || !keys.secret() ? keys.text()[i] : '*';
     shown[n++] = '_';
     shown[n] = 0;
     auto *field = label(menu_, shown, FieldLeft, 50);
@@ -109,8 +109,7 @@ void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::
     // The actions under them, each a key of its own.
     static constexpr int widths[K::ActionCount] = {44, 44, 74, 44, 74};
     const bool upper = keys.layer() == K::Layer::Upper, symbols = keys.layer() == K::Layer::Symbols;
-    const ui::TextRef names[K::ActionCount] = {upper ? "abc" : "ABC", symbols ? "abc" : "#+=", TextId::CompanionSpace, "<-",
-                                               TextId::CompanionConnect};
+    const ui::TextRef names[K::ActionCount] = {upper ? "abc" : "ABC", symbols ? "abc" : "#+=", TextId::CompanionSpace, "<-", done};
     const int y = Top + int(K::CharacterRows) * Pitch + 2;
     for (int i = 0, x = 10; i < K::ActionCount; x += widths[i++] + 1) {
         const bool selected = keys.row() == K::CharacterRows && keys.column() == unsigned(i);

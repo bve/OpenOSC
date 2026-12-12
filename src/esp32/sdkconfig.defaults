@@ -30,3 +30,5 @@ CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 # The relay client checks the validity period of its server certificate.
 CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+# The link keeps its bytes while flash is erased or written (an online module update writes fast).
+CONFIG_UART_ISR_IN_IRAM=y
