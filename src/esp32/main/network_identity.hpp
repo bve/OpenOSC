@@ -6,6 +6,7 @@ namespace openosc::companion {
 inline constexpr char SettingsNamespace[] = "companion";
 inline constexpr char ApPasswordKey[] = "ap_password";
 inline constexpr char DevelopmentKey[] = "development";
+inline constexpr char HostNameKey[] = "hostname";
 bool networkName(char (&name)[ApNameBytes + 1]);
 bool validApPassword(const char *password);
 void loadApPassword(nvs_handle_t nvs, char (&password)[PasswordBytes + 1]);

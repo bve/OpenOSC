@@ -79,6 +79,8 @@ Build the matching STM32 firmware with `pio run -e firmware` for the ZT703S or `
 
 The `openosc.local` address uses multicast DNS and works in both AP and Station modes from the same local network. If the client cannot resolve `.local` names or another instrument is using that name, open `http://192.168.4.1/` in AP mode or use the **IPv4 address** shown on the instrument in Station mode.
 
+**Wi-Fi → Device name** changes `openosc` to a name of your own (1–32 letters, digits and inner hyphens): the module is then `<name>.local`, and routers list it under that name instead of `espressif`. Wi-Fi starts again with it; Recovery uses the same name.
+
 Use **Save AP password** in the web admin to choose an 8–63 character WPA2 password. An active Access point restarts with the new password. Upgrade ESP Recovery before changing the password to keep browser updates on the same network. The AP password, Wi-Fi transmit-power limit, station credentials, Wi-Fi SCPI preference and inactivity timeout are stored on the ESP. With Development Mode off, Wi-Fi and Bluetooth start with their radios off after the STM32 wakes the companion. The instrument then re-applies the remembered Wi-Fi mode, as described in [Startup and status bar](#startup-and-status-bar).
 
 ### Startup and status bar

@@ -79,6 +79,7 @@ bool Network::initialize() {
     if (!savedStation(nvs_, ssid_, password_)) *ssid_ = *password_ = '\0';
     developmentEnabled_.store(savedDevelopment(nvs_));
     loadApPassword(nvs_, apPassword_);
+    LocalName::loadHost(nvs_);
     wifiPower_ = savedWifiPower(nvs_);
     uint8_t user = 0;
     if (nvs_get_u8(nvs_, "idle", &user) == ESP_OK && idleValid(user)) idle_ = user;
@@ -88,7 +89,7 @@ bool Network::initialize() {
     ap_ = esp_netif_create_default_wifi_ap();
     if (!sta_ || !ap_) return false;
     // The name the router lists (DHCP), as on mDNS: without it the router shows ESP-IDF's "espressif".
-    const esp_err_t named = esp_netif_set_hostname(sta_, LocalName::Host);
+    const esp_err_t named = esp_netif_set_hostname(sta_, LocalName::host());
     if (named != ESP_OK) ESP_LOGW(Tag, "DHCP hostname not set: %s", esp_err_to_name(named));
 #if CONFIG_LWIP_IPV6
     // The default STA_CONNECTED handler brings the netif up. Register after it for the same event.
@@ -274,6 +275,14 @@ bool Network::setApPassword(const char *value, uint32_t now) {
     if (nvs_set_str(nvs_, ApPasswordKey, value) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
     std::strcpy(apPassword_, value);
     return mode_ != Mode::AccessPoint || mode(Mode::AccessPoint, now);
+}
+bool Network::setHostName(const char *value, uint32_t now) {
+    if (!LocalName::validHost(value)) return false;
+    if (!std::strcmp(value, LocalName::host())) return true;
+    if (nvs_set_str(nvs_, HostNameKey, value) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
+    LocalName::setHost(value);
+    esp_netif_set_hostname(sta_, LocalName::host());
+    return mode_ == Mode::Off || mode(mode_, now); // DHCP and mDNS take the name when Wi-Fi starts.
 }
 bool Network::saveDevelopment(bool enabled) {
     return nvs_set_u8(nvs_, DevelopmentKey, enabled) == ESP_OK && nvs_commit(nvs_) == ESP_OK;

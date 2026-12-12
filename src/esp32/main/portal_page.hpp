@@ -2,6 +2,7 @@
 #include "openosc/companion/wifi_power.hpp"
 #include "esp_wifi.h"
 #include "file_page.hpp"
+#include "local_name.hpp"
 #include "ota/web_page.hpp"
 #include "scpi_trusted_hosts.hpp"
 #include "signal_page.hpp"
@@ -46,6 +47,12 @@ inline constexpr char PowerStart[] = R"html(
 <div><h3>Access point</h3><p class="hint">Reconnect with the new password after saving.</p></div>
 <div class="fields"><label>Access point password <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required></label></div>
 <button>Save password</button>
+</form>
+<form class="row" method="post" action="/hostname">
+<div><h3>Device name</h3><p class="hint">The name the router lists, and &lt;name&gt;.local. Wi-Fi starts again with it.</p></div>
+<div class="fields"><label>Device name <input name="name" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" autocomplete="off" autocapitalize="off" spellcheck="false" required value=")html";
+inline constexpr char NameEnd[] = R"html("></label></div>
+<button>Save name</button>
 </form>
 <form class="row" method="post" action="/tx-power">
 <h3>Transmit power</h3>
@@ -162,7 +169,9 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot:
         option(req, 2, mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA, "Access point") != ESP_OK ||
         option(req, 1, mode == WIFI_MODE_STA, "Station") != ESP_OK ||
         option(req, 0, mode == WIFI_MODE_NULL, "Off") != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, PowerStart) != ESP_OK) return ESP_FAIL;
+        httpd_resp_sendstr_chunk(req, PowerStart) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, LocalName::host()) != ESP_OK || // Letters, digits and hyphens: no escaping.
+        httpd_resp_sendstr_chunk(req, NameEnd) != ESP_OK) return ESP_FAIL;
     for (const auto &level : WifiPowerLevels) {
         if (option(req, level.quarters, level.quarters == power, level.dbm, " dBm") != ESP_OK) return ESP_FAIL;
     }

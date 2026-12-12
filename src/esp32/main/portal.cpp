@@ -161,6 +161,9 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     } else if (!std::strcmp(req->uri, "/ap-password")) {
         command.action = PortalRequest::Action::ApPassword;
         valid = field(form, "password", command.password, sizeof command.password) && validApPassword(command.password);
+    } else if (!std::strcmp(req->uri, "/hostname")) { // In password: the request's text field.
+        command.action = PortalRequest::Action::HostName;
+        valid = field(form, "name", command.password, LocalName::HostBytes + 1) && LocalName::validHost(command.password);
     } else if (development) {
         command.action = PortalRequest::Action::Development;
         valid = number(form, "mode", a, 1);
@@ -172,16 +175,17 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     // HTTP handlers run serially and are the only producers. The main loop can only free queue space.
     if (!valid || !network_.canSubmit()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Settings could not be queued");
     using Action = PortalRequest::Action;
-    const bool apPassword = command.action == Action::ApPassword;
+    const bool apPassword = command.action == Action::ApPassword, renamed = command.action == Action::HostName;
     const bool services = command.action == Action::Services || command.action == Action::Time || development;
     const char *message = apPassword ? "Reconnect with the new password when using the access point."
         : command.action == Action::Join || command.action == Action::Mode
             ? "Reconnect to the selected network if this page becomes unavailable."
+            : renamed ? "Wi-Fi starts again with the new name: open <name>.local or the router's address for it."
             : "Return to settings to see the current values.";
     const auto sent = web::accepted(req, message, services ? "services" : "network");
     if (sent == ESP_OK) {
         // Deliver the response before changing the radio settings.
-        if (apPassword || command.action == Action::Join || command.action == Action::Mode || command.action == Action::WifiPower)
+        if (apPassword || renamed || command.action == Action::Join || command.action == Action::Mode || command.action == Action::WifiPower)
             vTaskDelay(pdMS_TO_TICKS(300));
         network_.submit(command);
     }
@@ -198,7 +202,7 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
 esp_err_t Portal::scpiHostSettings(httpd_req_t *req) {
     if (!localAdminOrigin(req)) {
         httpd_resp_set_status(req, "403 Forbidden");
-        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openosc.local or its IPv4 address to edit trusted hostnames.");
+        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at its .local name or IPv4 address to edit trusted hostnames.");
     }
     // The browser can encode each character as %XX and sends textarea line endings as CRLF.
     constexpr size_t MaxFormBytes = 3 * ScpiTrustedHosts::InputBytes + sizeof "hosts=";
@@ -225,7 +229,7 @@ esp_err_t Portal::remoteSettings(httpd_req_t *req) {
     wifi_mode_t mode;
     if (esp_wifi_get_mode(&mode) != ESP_OK || mode == WIFI_MODE_NULL || !localAdminOrigin(req)) {
         httpd_resp_set_status(req, "403 Forbidden");
-        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openosc.local or its IPv4 address to configure internet access.");
+        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at its .local name or IPv4 address to configure internet access.");
     }
     RemoteSettings settings;
     char form[3 * sizeof settings.url + sizeof settings.token + 32];
@@ -272,7 +276,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/development", "/swd", "/time",
-        "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/tx-power", "/ap-password", "/hostname", "/files", "/update", "/update/recovery", "/update/status", "/signal",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",
 #endif

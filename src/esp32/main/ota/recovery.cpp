@@ -68,6 +68,7 @@ public:
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
         const bool station = handoff_.mode == Mode::Station && nvs && savedStation(nvs, ssid, password);
         loadApPassword(nvs, apPassword_);
+        LocalName::loadHost(nvs);
         if (!forced) wifiPower_ = savedWifiPower(nvs);
         if (nvs) nvs_close(nvs);
         if (!networkName(name_) || esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK) return false;
@@ -108,6 +109,7 @@ private:
         const bool sta = mode_ == Mode::Station;
         auto *iface = sta ? esp_netif_create_default_wifi_sta() : esp_netif_create_default_wifi_ap();
         if (!iface) return false;
+        if (sta) esp_netif_set_hostname(iface, LocalName::host());
         wifi_init_config_t defaults = WIFI_INIT_CONFIG_DEFAULT();
         wifi_config_t wifi{};
         if (sta) {
@@ -131,7 +133,7 @@ private:
             return false;
         }
         if (!sta) std::printf("Recovery Wi-Fi: %s\nWi-Fi password: %s\nOpen http://%s.local/ or http://192.168.4.1/\n",
-                             name_, apPassword_, LocalName::Host);
+                             name_, apPassword_, LocalName::host());
         return true;
     }
     static esp_err_t dispatch(httpd_req_t *req) { return static_cast<Recovery *>(req->user_ctx)->handle(req); }
