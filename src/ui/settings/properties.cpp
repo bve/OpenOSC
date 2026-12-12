@@ -222,8 +222,9 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
     }
     case Action::BatteryOffset: std::snprintf(output, capacity, prefs_.batteryOffsetMv ? "%+d mV" : "%d mV", int(prefs_.batteryOffsetMv)); break;
     case Action::UpdateChannel: { // An action: MENU takes the next one.
-        static constexpr TextId names[] = {TextId::UpdateChannelRelease, TextId::UpdateChannelDev, TextId::UpdateChannelCustom};
-        text(!updateLinked_ ? TextId::UpdateNeedsModule : names[updateChannel_ % 3]);
+        static constexpr TextId names[] = {TextId::UpdateChannelRelease, TextId::UpdateChannelDev, TextId::UpdateChannelCustom,
+                                           TextId::UpdateChannelPrerelease}; // Channel's values.
+        text(!updateLinked_ ? TextId::UpdateNeedsModule : names[updateChannel_ % 4]);
         break;
     }
     case Action::UpdateDevice: std::snprintf(output, capacity, "%s", OPENOSC_VERSION); break;

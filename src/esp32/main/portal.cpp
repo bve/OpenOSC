@@ -51,12 +51,14 @@ bool onlinePanel(char *out, size_t capacity, const ModuleUpdate &update) {
     const char *end = out + capacity;
     int n = std::snprintf(out, capacity,
         "<form class=\"panel\" id=\"online-form\" method=\"post\" action=\"/online/settings\">"
-        "<div class=\"row\"><div><h3>Channel</h3><p class=\"hint\">Release or dev build, or file links of your own. %s</p></div>"
+        "<div class=\"row\"><div><h3>Channel</h3><p class=\"hint\">Release, pre-release or dev build, or file links of your own. %s</p></div>"
         "<div class=\"fields\"><label>Channel <select name=\"channel\" onchange=\"document.querySelector('#online-links').hidden=this.value!=2;if(this.value!=2)document.querySelector('#online-check').click()\">"
-        "<option value=\"0\"%s>Release</option><option value=\"1\"%s>Dev build</option><option value=\"2\"%s>Own links</option>"
+        "<option value=\"0\"%s>Release</option><option value=\"3\"%s>Pre-release</option><option value=\"1\"%s>Dev build</option>"
+        "<option value=\"2\"%s>Own links</option>"
         "</select></label></div></div><div class=\"row\" id=\"online-links\"%s><div class=\"fields\"><label>Device file <input name=\"firmware\" value=\"",
         model ? "" : "The device has not reported its model yet: the release and dev links need it.",
-        channel == online::Channel::Release ? " selected" : "", channel == online::Channel::Dev ? " selected" : "",
+        channel == online::Channel::Release ? " selected" : "", channel == online::Channel::PreRelease ? " selected" : "",
+        channel == online::Channel::Dev ? " selected" : "",
         channel == online::Channel::Custom ? " selected" : "", channel == online::Channel::Custom ? "" : " hidden");
     if (n <= 0 || size_t(n) >= capacity) return false;
     char *at = out + n;
@@ -389,7 +391,7 @@ void Portal::stop() {
 esp_err_t Portal::onlineSettings(httpd_req_t *req) {
     std::unique_ptr<char[]> form(new (std::nothrow) char[1024]);
     uint32_t channel = 0, action = 0;
-    if (!form || !readForm(req, form.get(), 1024) || !number(form.get(), "channel", channel, 2) ||
+    if (!form || !readForm(req, form.get(), 1024) || !number(form.get(), "channel", channel, module_update::ChannelCount - 1) ||
         !number(form.get(), "action", action, module_update::FetchFirmware))
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid form");
     auto links = online::load();

@@ -27,7 +27,14 @@ struct Header {
 static_assert(sizeof(Header) == 64);
 enum class State : uint8_t { Unknown, Checking, None, Available, Staging, Failed, Fetching, CheckingOnline };
 enum Request : uint8_t { Query, Install, CheckOnline, FetchFirmware, SetChannel };
-enum class Channel : uint8_t { Release, Dev, Custom }; // The online links: presets for the model, or the user's own.
+// The online links: presets for the model, or the user's own. PreRelease came later: the values stay as stored.
+enum class Channel : uint8_t { Release, Dev, Custom, PreRelease };
+inline constexpr uint8_t ChannelCount = 4;
+// The order a key steps through them: Release, Pre-release, Dev build, Own links.
+inline constexpr Channel nextChannel(Channel c) {
+    return c == Channel::Release ? Channel::PreRelease : c == Channel::PreRelease ? Channel::Dev
+         : c == Channel::Dev ? Channel::Custom : Channel::Release;
+}
 inline constexpr uint8_t OnlineFlag = 0x80, AskedFlag = 1;
 inline constexpr unsigned LinkBytes = 191, LinkPiece = 100; // A link's characters at most; its bytes in one frame.
 inline constexpr uint8_t LinkSet = 0x40, LinkLast = 0x80;
@@ -53,4 +60,32 @@ inline bool newer(const char *a, const char *b) {
     for (unsigned i = 0; i < 6; ++i) if (x[i] != y[i]) return x[i] > y[i];
     return false;
 }
+// The Pre-release channel's tag: the first "tag_name" of GitHub's release list (newest first) that is a version,
+// v and a digit (not dev-702s). Fed the reply in pieces as it comes; true once found.
+class ReleaseTag {
+public:
+    bool feed(const char *data, size_t size) {
+        for (size_t i = 0; i < size && !found_; ++i) step(data[i]);
+        return found_;
+    }
+    const char *tag() const { return found_ ? tag_ : ""; }
+private:
+    static constexpr char Key[] = "\"tag_name\":"; // Then spaces and the opening quote (the API writes ": ").
+    void step(char c) {
+        if (inTag_) {
+            if (c != '"' && length_ + 1 < sizeof tag_) { tag_[length_++] = c; return; }
+            tag_[length_] = 0;
+            found_ = c == '"' && tag_[0] == 'v' && tag_[1] >= '0' && tag_[1] <= '9';
+            inTag_ = false;
+            length_ = matched_ = 0;
+        } else if (!Key[matched_]) {
+            if (c == '"') inTag_ = true;
+            else if (c != ' ') matched_ = 0;
+        } else if (c == Key[matched_]) ++matched_;
+        else matched_ = c == Key[0];
+    }
+    char tag_[48]{};
+    uint8_t length_ = 0, matched_ = 0;
+    bool inTag_ = false, found_ = false;
+};
 }

@@ -153,7 +153,7 @@ bool ModuleUpdate::handle(const Frame &request, Frame &reply, uint32_t now) {
         }
     } else if (request.data[0] == Request::SetChannel) {
         auto links = online::load();
-        if (request.size != 2 || request.data[1] > uint8_t(online::Channel::Custom)) return false;
+        if (request.size != 2 || request.data[1] >= module_update::ChannelCount) return false;
         const bool changed = links.channel != online::Channel(request.data[1]);
         links.channel = online::Channel(request.data[1]);
         if (!online::save(links)) return false;

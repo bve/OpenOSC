@@ -1784,6 +1784,7 @@
         "update_channel_release": "Versión estable",
         "update_channel_dev": "Versión de desarrollo",
         "update_channel_custom": "Enlaces propios",
+        "update_channel_prerelease": "Versión previa",
         "update_needs_module": "Necesita el módulo inalámbrico",
         "msg_update_checking": "Buscando en línea...",
         "msg_update_current": "Actualizado: {version}",

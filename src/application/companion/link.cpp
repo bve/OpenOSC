@@ -336,7 +336,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         update_ = {};
         update_.state = module_update::State::None;
         if (frame.data[0] == uint8_t(Result::Ok) && frame.size >= 4 && (frame.data[1] & ~module_update::OnlineFlag) <= uint8_t(module_update::State::CheckingOnline) &&
-            frame.data[3] <= uint8_t(module_update::Channel::Custom)) {
+            frame.data[3] < module_update::ChannelCount) {
             const char *text = reinterpret_cast<const char *>(frame.data) + 4;
             const size_t size = frame.size - 4, length = strnlen(text, size);
             const size_t running = length < size ? size - length - 1 : 0; // A module of before answers without it.

@@ -1118,6 +1118,7 @@
         "update_channel_release": "正式发布",
         "update_channel_dev": "开发测试",
         "update_channel_custom": "自定义地址",
+        "update_channel_prerelease": "预发布",
         "update_needs_module": "需要无线模块",
         "msg_update_checking": "正在在线检查...",
         "msg_update_current": "已是最新：{version}",

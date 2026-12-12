@@ -1222,6 +1222,7 @@
         "update_channel_release": "Version stable",
         "update_channel_dev": "Version de développement",
         "update_channel_custom": "Liens personnels",
+        "update_channel_prerelease": "Préversion",
         "update_needs_module": "Nécessite le module sans fil",
         "msg_update_checking": "Recherche en ligne...",
         "msg_update_current": "À jour : {version}",

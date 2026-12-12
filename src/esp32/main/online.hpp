@@ -28,9 +28,11 @@ public:
     HttpFile() = default;
     HttpFile(const HttpFile &) = delete;
     ~HttpFile();
-    bool open(const char *url, uint32_t last = 0);
+    // anyLength: also a reply without a length (chunked, as GitHub's API sends); size() is 0 then.
+    bool open(const char *url, uint32_t last = 0, bool anyLength = false);
     uint32_t size() const { return size_; }
     bool read(void *out, size_t bytes);
+    int readSome(char *out, size_t bytes); // What has come, up to bytes; 0 at the end, below 0 on an error.
 private:
     esp_http_client_handle_t client_ = nullptr;
     uint32_t size_ = 0;

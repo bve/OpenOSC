@@ -1581,6 +1581,7 @@
     "update_channel_release": "Release",
     "update_channel_dev": "Dev-Build",
     "update_channel_custom": "Eigene Links",
+    "update_channel_prerelease": "Vorabversion",
     "update_needs_module": "Braucht das Drahtlosmodul",
     "msg_update_checking": "Suche online...",
     "msg_update_current": "Aktuell: {version}",

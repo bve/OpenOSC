@@ -1347,6 +1347,7 @@
         "update_channel_release": "Реліз",
         "update_channel_dev": "Dev-збірка",
         "update_channel_custom": "Власні посилання",
+        "update_channel_prerelease": "Передреліз",
         "update_needs_module": "Потрібен бездротовий модуль",
         "msg_update_checking": "Перевірка онлайн...",
         "msg_update_current": "Актуально: {version}",

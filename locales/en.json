@@ -1382,6 +1382,7 @@
         "update_channel_release": "Release",
         "update_channel_dev": "Dev build",
         "update_channel_custom": "Own links",
+        "update_channel_prerelease": "Pre-release",
         "update_needs_module": "Needs the wireless module",
         "msg_update_checking": "Checking online...",
         "msg_update_current": {"full": "Up to date: {version}", "note": "{version} is the instrument's own firmware version"},

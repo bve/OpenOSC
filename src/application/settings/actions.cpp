@@ -96,7 +96,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
 #if defined(__arm__)
     case ui::SettingsAction::UpdateChannel: case ui::SettingsAction::UpdateCheck: {
         auto &link = companion::link();
-        const uint8_t channel[] = {companion::module_update::SetChannel, uint8_t((unsigned(link.moduleUpdate().channel) + 1) % 3)};
+        const uint8_t channel[] = {companion::module_update::SetChannel, uint8_t(companion::module_update::nextChannel(link.moduleUpdate().channel))};
         if (link.state() != companion::Link::State::On) view_.notify(Tooltip::Unavailable, tr(TextId::UpdateNeedsModule), now);
         else if (action == ui::SettingsAction::UpdateChannel) { // The module checks the new channel at once.
             if (link.request(companion::Command::ModuleUpdate, channel, sizeof channel)) updateResult_ = ui::SettingsProperties::UpdateResult::None;
