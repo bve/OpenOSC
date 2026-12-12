@@ -357,7 +357,11 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         prefs_.setCompanionWifiMode(uint8_t(confirmed));
         changed(now);
     }
-    if (state == Link::State::Unavailable || state == Link::State::Off) companionRestoreMode_ = 0xFF;
+    // A module that restarted (crash, watchdog, the link's own restarts and retries, which pass Starting) comes back
+    // with Wi-Fi off: apply the saved mode again once it answers. Off (asleep or switched off) keeps it off.
+    if (state == Link::State::Off) companionRestoreMode_ = 0xFF;
+    else if ((state == Link::State::Starting || state == Link::State::Unavailable) && prefs_.companionPower())
+        companionRestoreMode_ = prefs_.companionWifiMode();
     { // A background wake can miss a module while it is updating or running the SWD probe.
         if (state == companion::Link::State::On) companionAnswered_ = true;
         const bool fitted = companionAnswered_ || (!manualWakeFailed && prefs_.companionInstalled());
