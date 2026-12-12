@@ -63,7 +63,7 @@ private:
 
 esp_err_t error(httpd_req_t *req, Status result) {
     const char *code = "500 Internal Server Error";
-    const char *message = "SPI flash operation failed.";
+    const char *message = "The instrument could not complete the SPI flash operation.";
     switch (result) {
     case Status::Invalid: code = "400 Bad Request"; message = "Invalid file path or request."; break;
     case Status::Missing: code = "404 Not Found"; message = "The file or folder was not found."; break;
@@ -138,7 +138,8 @@ esp_err_t download(httpd_req_t *req, Session &session) {
     }
     return httpd_resp_sendstr_chunk(req, nullptr);
 }
-Status upload(httpd_req_t *req, Session &session, size_t left) {
+// interrupted: the browser stopped sending (not the instrument's storage), so the reply can say which it was.
+Status upload(httpd_req_t *req, Session &session, size_t left, bool &interrupted) {
     constexpr size_t BatchBytes = 1024; // Several wire writes from one HTTP read and mailbox call.
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[std::min(left, BatchBytes)]);
     if (left && !bytes) return Status::Busy;
@@ -148,7 +149,7 @@ Status upload(httpd_req_t *req, Session &session, size_t left) {
     if (result != Status::Ok) return result;
     while (left) {
         const unsigned take = std::min(BatchBytes, left);
-        if (!receive(req, bytes.get(), take)) return Status::Io;
+        if (!receive(req, bytes.get(), take)) { interrupted = true; return Status::Io; }
         result = session.call(Operation::Write, bytes.get(), take);
         if (result != Status::Ok) return result;
         left -= take;
@@ -167,12 +168,17 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
     if (!std::strcmp(action, "list") && !left) return list(req, session);
     if (!std::strcmp(action, "download") && !left) return download(req, session);
     Status result = Status::Invalid;
-    if (!std::strcmp(action, "upload")) result = upload(req, session, left);
+    bool interrupted = false;
+    if (!std::strcmp(action, "upload")) result = upload(req, session, left, interrupted);
     else if (!std::strcmp(action, "rename")) {
         result = session.path(req, left, 1);
         if (result == Status::Ok) result = left ? Status::Invalid : session.call(Operation::Rename);
     } else if (!left && !std::strcmp(action, "mkdir")) result = session.call(Operation::MakeDirectory);
     else if (!left && !std::strcmp(action, "remove")) result = session.call(Operation::Remove);
+    if (interrupted) {
+        httpd_resp_set_status(req, "408 Request Timeout");
+        return httpd_resp_sendstr(req, "The upload was interrupted: the file stopped arriving. Retry it.");
+    }
     if (result != Status::Ok) return error(req, result);
     return httpd_resp_sendstr(req, "OK");
 }
