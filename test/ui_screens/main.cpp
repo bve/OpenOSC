@@ -653,6 +653,23 @@ int main(int argc, char **argv) {
         view.multimeter(result, false, DataStatus::Ok, &statistics);
         view.multimeterStatus(result, false, DataStatus::Ok);
         shot(display);
+        // GitHub #242: removing the bar lowers the reading into its rows instead of leaving a hole below.
+        const auto withBar = view.meterReadingBox();
+        ui::MeterContext noBar;
+        noBar.statistics = &statistics;
+        noBar.showBar = false;
+        view.multimeter(result, false, DataStatus::Ok, noBar);
+        const auto withoutBar = view.meterReadingBox();
+        ui::MeterContext bare;
+        bare.showStatistics = false;
+        bare.showBar = false;
+        view.multimeter(result, false, DataStatus::Ok, bare);
+        const auto withoutBarOrStatistics = view.meterReadingBox();
+        if (withoutBar.y1 <= withBar.y1 || withoutBarOrStatistics.y1 <= withBar.y1) {
+            std::printf("%s: removing the bar did not lower the DMM reading\n", language.c_str());
+            ++failed;
+        }
+        view.multimeter(result, false, DataStatus::Ok, &statistics);
         begin("dmm-analog");
         view.multimeter(result, false, DataStatus::Ok, ui::MeterContext{&statistics, nullptr, nullptr, 3, true, 0, 0});
         shot(display);
