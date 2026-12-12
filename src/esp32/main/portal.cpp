@@ -405,7 +405,7 @@ esp_err_t Portal::onlineSettings(httpd_req_t *req) {
         if (links.channel == online::Channel::Custom && *link && std::strncmp(link, "https://", 8))
             return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Links must start with https://");
     if (!online::save(links)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Not saved");
-    if (action && !update_.request(module_update::Request(action))) {
+    if (action && !update_.request(module_update::Request(action), action == module_update::FetchFirmware)) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_sendstr(req, "Another update step is under way, or no module update was found.");
     }

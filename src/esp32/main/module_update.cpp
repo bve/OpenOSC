@@ -219,9 +219,9 @@ bool ModuleUpdate::request(Request request, bool device) {
         if (busy_.load()) return false;
         ask(device); // Before the check, whose end may clear it.
         return start(State::CheckingOnline, Job::CheckOnline);
-    case Request::FetchFirmware: // From the web page: its module button installs the module, not the device.
+    case Request::FetchFirmware: // The device's update, from the device or the web page: the module's follows it.
         if (!start(State::Fetching, Job::Fetch)) return false;
-        if (!device) ask(false);
+        ask(device);
         return true;
     default: return false;
     }
