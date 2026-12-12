@@ -10,3 +10,5 @@ __pycache__/
 .vscode/extensions.json
 .vscode/ipch
 .vscode/.browse.c_cpp.db*
+locales/check_json.exe
+locales/json_check_report.txt
