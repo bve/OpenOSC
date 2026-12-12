@@ -21,12 +21,13 @@ class DecoderProperties final : public PropertyList {
 public:
     enum class Row : uint8_t {
         Protocol, View, Update,
-        Line, UartBaud, DetectBaud, DataBits, Parity, StopBits, BitOrder, IdleLevel, // UART and shared line selection.
+        Line, UartBaud, DetectBaud, DataBits, Parity, StopBits, BitOrder, IdleLevel, UartFormat, // UART and shared line selection.
         Sda,                                                                     // I2C
         Sclk, SpiMode, WordBits, SpiOrder, WordStart, PauseNs, ManualStart,      // SPI
         LinBaud, LinChecksum, LinId, LinLength,                                  // LIN
         CanSource, CanBitrate, SamplePoint, DataBitrate, DataSamplePoint,        // CAN (Classical and ISO CAN FD)
         Rs485Source, Polarity,                                                   // RS-485, DMX512, Modbus (Line: RO)
+        Dcf77Mode,                                                               // DCF77: Baseband or 77.5 kHz AM carrier
         Threshold1, Threshold2, Difference, HysteresisMode, Hysteresis, MinPulse, // Hysteresis: Manual only
         SaveCsv,                                                                 // Stage 7: the shown result to a file
     };
