@@ -352,16 +352,22 @@ void ModuleUpdate::fetch() {
     if (!online::firmwareUrl(online::load(), model_, url) || !source.open(url)) { state_ = State::Failed; return; }
     if (char *query = std::strchr(url, '?')) *query = 0;
     const char *name = std::strrchr(url, '/') + 1; // The link starts with http(s)://.
-    char path[files::Chunk];
-    const int length = std::snprintf(path, sizeof path, "%c/openosc/UPDATE/%s", 128, name);
-    bool ok = *name && length > 0 && unsigned(length) < sizeof path && std::strlen(name) <= 47 &&
+    char path[sizeof "/openosc/UPDATE/" + online::UrlBytes]; // The name comes from the link.
+    const int length = std::snprintf(path, sizeof path, "/openosc/UPDATE/%s", name);
+    bool ok = *name && length > 0 && unsigned(length) < sizeof path &&
               std::strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") == std::strlen(name);
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[1024]);
     Reader file(files_, pdMS_TO_TICKS(5000));
     uint8_t size[4];
     put32(size, source.size());
-    ok = ok && bytes && file.call(Operation::Path, reinterpret_cast<uint8_t *>(path), unsigned(length)) == Status::Ok &&
-         file.call(Operation::Upload, size, sizeof size) == Status::Ok;
+    // The path in parts of a frame each, as the web page sends it: a release's long file names fit too.
+    for (unsigned at = 0, take; ok && bytes && at < unsigned(length); at += take) {
+        take = std::min<unsigned>(files::Chunk - 1, unsigned(length) - at);
+        bytes[0] = at ? 0 : 128;
+        std::memcpy(bytes.get() + 1, path + at, take);
+        ok = file.call(Operation::Path, bytes.get(), take + 1) == Status::Ok;
+    }
+    ok = ok && bytes && file.call(Operation::Upload, size, sizeof size) == Status::Ok;
     for (uint32_t at = 0; ok && at < source.size();) {
         const unsigned take = std::min<uint32_t>(1024, source.size() - at);
         ok = source.read(bytes.get(), take) && file.call(Operation::Write, bytes.get(), take) == Status::Ok;
