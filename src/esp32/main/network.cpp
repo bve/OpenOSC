@@ -87,6 +87,9 @@ bool Network::initialize() {
     sta_ = esp_netif_create_default_wifi_sta();
     ap_ = esp_netif_create_default_wifi_ap();
     if (!sta_ || !ap_) return false;
+    // The name the router lists (DHCP), as on mDNS: without it the router shows ESP-IDF's "espressif".
+    const esp_err_t named = esp_netif_set_hostname(sta_, LocalName::Host);
+    if (named != ESP_OK) ESP_LOGW(Tag, "DHCP hostname not set: %s", esp_err_to_name(named));
 #if CONFIG_LWIP_IPV6
     // The default STA_CONNECTED handler brings the netif up. Register after it for the same event.
     const esp_err_t ipv6Handler =
