@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Desktop emulator for the multimeter and scope screens on Linux with X11.
+"""Desktop emulator for the multimeter and scope screens on Linux or macOS with X11.
 Builds with gcc, g++ and the libX11 development headers, including for headless use.
+On macOS, libX11 comes from Homebrew or MacPorts (found with pkg-config); the window needs XQuartz.
 It uses the firmware's views and the same source lists as scripts/test_ui_screens.py.
 The preview does not display or validate the device's external BMP icons.
 
@@ -33,8 +34,20 @@ BUILD = ROOT / "build/emulator"
 FLAGS = ["-O1", "-g", "-DLV_CONF_INCLUDE_SIMPLE=1", "-DOPENOSC_BOARD=703", "-DOPENOSC_TEXT_DIAGNOSTICS=1",
          "-Itest/support", "-Ivendor/lvgl", "-Iinclude", "-Ivendor/arduinojson/src", f"-I{cmsis_dsp.INCLUDE}",
          "-Ivendor/cmsis", *[f"-D{d}" for d in cmsis_dsp.DEFINES]]
+
+
+def x11_flags():
+    """Compile and link flags for libX11. pkg-config finds it outside the default paths (macOS)."""
+    try:
+        return [subprocess.run(["pkg-config", option, "x11"], capture_output=True, text=True,
+                               check=True).stdout.split() for option in ("--cflags", "--libs")]
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return [], ["-lX11"]
+
+
+X11_CFLAGS, X11_LIBS = x11_flags()
 CC = ["gcc", "-std=c99", *FLAGS]
-CXX = ["g++", "-std=c++17", "-Wall", "-Wextra", *FLAGS]
+CXX = ["g++", "-std=c++17", "-Wall", "-Wextra", *FLAGS, *X11_CFLAGS]
 
 # theme.json: the firmware's parser, encoder and migration, and the JSON helpers they use.
 THEME = ["src/settings/theme_parser.cpp", "src/settings/theme_json.cpp", "src/settings/theme_migration.cpp",
@@ -100,7 +113,7 @@ def main(argv=None):
             list(pool.map(compile_object, (job for _, job in plans if job)))
         objects = [output for output, _ in plans]
         linked = binary.with_suffix(".tmp")
-        subprocess.run([*CXX, *map(str, objects), "-lX11", "-lm", "-o", str(linked)], cwd=ROOT, check=True)
+        subprocess.run([*CXX, *map(str, objects), *X11_LIBS, "-lm", "-o", str(linked)], cwd=ROOT, check=True)
         linked.replace(binary)
     shots = BUILD / "shots"
     shots.mkdir(parents=True, exist_ok=True)

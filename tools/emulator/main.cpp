@@ -49,6 +49,16 @@ uint64_t nowUs() {
     return uint64_t(duration_cast<microseconds>(steady_clock::now() - start).count());
 }
 
+// File modification time in ns. macOS names the field st_mtimespec.
+int64_t modifiedNs(const struct stat &info) {
+#if defined(__APPLE__)
+    const timespec &time = info.st_mtimespec;
+#else
+    const timespec &time = info.st_mtim;
+#endif
+    return int64_t(time.tv_sec) * 1000000000 + time.tv_nsec;
+}
+
 // ---- PNG writer: stored (uncompressed) deflate blocks, so no zlib is needed. ----
 uint32_t crc32(uint32_t crc, const uint8_t *data, size_t size) {
     static uint32_t table[256];
@@ -247,7 +257,7 @@ struct Emulator {
         lastThemePoll = now;
         struct stat info{};
         if (stat(themePath.c_str(), &info)) return;
-        const int64_t modified = int64_t(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
+        const int64_t modified = modifiedNs(info);
         if (modified == themeTime) return;
         themeTime = modified;
         loadTheme(true);
@@ -555,7 +565,7 @@ int main(int argc, char **argv) {
     if (themePath) {
         emulator.themePath = themePath;
         struct stat info{};
-        if (!stat(themePath, &info)) emulator.themeTime = int64_t(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
+        if (!stat(themePath, &info)) emulator.themeTime = modifiedNs(info);
         if (!emulator.loadTheme(!shot) && shot) return 2;
     }
     return shot ? headless(emulator, display, script, shot) : window(emulator, display);
