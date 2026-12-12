@@ -12,7 +12,7 @@
 
 namespace openosc::companion {
 struct PortalRequest {
-    enum class Action : uint8_t { Join, Mode, Services, Time, WifiPower, ApPassword, Development, StartSwd } action{};
+    enum class Action : uint8_t { Join, Mode, Services, Time, WifiPower, ApPassword, Development, StartSwd, HostName } action{};
     uint8_t mode = 0, ble = 0, tcp = 0, idle = 0, power = 0;
     uint32_t epoch = 0;
     char ssid[SsidBytes + 1]{};
@@ -55,6 +55,7 @@ public:
     bool setIdle(uint8_t value);
     bool setWifiPower(uint8_t value);
     bool setApPassword(const char *value, uint32_t now);
+    bool setHostName(const char *value, uint32_t now); // LocalName::host(), kept; Wi-Fi starts again with it.
     Mode startupMode() const { return *ssid_ ? Mode::Station : Mode::AccessPoint; }
     bool developmentAllowed() const { return developmentAllowed_.load(); }
     bool developmentEnabled() const { return developmentEnabled_.load(); }

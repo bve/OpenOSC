@@ -396,6 +396,7 @@ private:
         case PortalRequest::Action::Time: Network::setUtc(request.epoch); break;
         case PortalRequest::Action::WifiPower: network_.setWifiPower(request.power); break;
         case PortalRequest::Action::ApPassword: network_.setApPassword(request.password, now); break;
+        case PortalRequest::Action::HostName: network_.setHostName(request.password, now); break;
         case PortalRequest::Action::Development: network_.setDevelopment(request.mode, now); break;
         case PortalRequest::Action::StartSwd: break; // Handled in the main loop with the GPIO link state.
         }

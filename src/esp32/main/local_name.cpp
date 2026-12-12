@@ -1,14 +1,32 @@
 #include "local_name.hpp"
+#include "network_identity.hpp"
 #include "esp_log.h"
 #include "lwip/sockets.h"
 #include "mdns.h"
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <strings.h>
 
 namespace openosc::companion {
+bool LocalName::validHost(const char *name) {
+    const size_t length = std::strlen(name);
+    if (!length || length > HostBytes || name[0] == '-' || name[length - 1] == '-') return false;
+    for (size_t i = 0; i < length; ++i)
+        if (!std::isalnum(static_cast<unsigned char>(name[i])) && name[i] != '-') return false;
+    return true;
+}
+void LocalName::setHost(const char *name) {
+    std::snprintf(host_, sizeof host_, "%s", validHost(name) ? name : DefaultHost);
+}
+void LocalName::loadHost(nvs_handle_t nvs) {
+    char name[HostBytes + 1]{};
+    size_t size = sizeof name;
+    if (nvs && nvs_get_str(nvs, HostNameKey, name, &size) == ESP_OK) setHost(name);
+}
 bool LocalName::matchesHttpOrigin(const char *origin, uint32_t ipv4) {
-    char expected[sizeof "http://" + INET_ADDRSTRLEN];
-    std::snprintf(expected, sizeof expected, "http://%s.local", Host);
+    char expected[sizeof "http://" + HostBytes + sizeof ".local"];
+    std::snprintf(expected, sizeof expected, "http://%s.local", host_);
     if (!strcasecmp(origin, expected)) return true;
     if (!ipv4) return false;
     const in_addr ip{htonl(ipv4)};
@@ -26,9 +44,9 @@ void LocalName::start() {
         return;
     }
     running_ = true;
-    const auto named = mdns_hostname_set(Host);
+    const auto named = mdns_hostname_set(host_);
     if (named != ESP_OK) {
-        ESP_LOGW("local_name", "Cannot advertise %s.local: %s", Host, esp_err_to_name(named));
+        ESP_LOGW("local_name", "Cannot advertise %s.local: %s", host_, esp_err_to_name(named));
         stop();
     }
 }
