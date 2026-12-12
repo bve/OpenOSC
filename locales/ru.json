@@ -1644,6 +1644,8 @@
         "decoder_bit_order": "Порядок битов",
         "decoder_dshot_bidirectional": "Двунаправленный",
         "decoder_dshot_normal": "Однонаправленный",
+        "decoder_dcf77_baseband": "Импульсы",
+        "decoder_dcf77_am": "77.5kHz AM",
         "decoder_idle_level": "Уровень покоя",
         "decoder_sda_scl": "SDA / SCL",
         "decoder_sclk_data": "SCLK / данные",
