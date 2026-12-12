@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace openosc::ui {
-enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Memory, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, Count };
+enum class SettingsPage : uint8_t { Root, Display, Appearance, Files, Device, About, Storage, Memory, Performance, Power, Calibration, Gain, Interleave, ScopeKeys, Tooltips, Update, Count };
 enum class SettingsAction : uint8_t {
     None, Close, Back, Brightness, ReloadPreferences, ReloadTheme, BuiltinTheme, About, Storage, Recovery, UsbRemote,
     RunProfile, Restart, BacklightTimeout, BacklightIdleLevel, PowerOffTimeout, RestoreSettings, Images, ClearImages,
@@ -26,7 +26,10 @@ enum class SettingsAction : uint8_t {
     GeneratorReference, // Settings > Device > Power > 1 kHz reference (GitHub #362): the automatic probe-compensation square.
     Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
     AdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both.
-    MeasureInterleave // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    MeasureInterleave, // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
+    UpdateChannel, UpdateCheck, // Settings > Device > Update: the online links (release, dev or own) and their check;
+    UpdateDevice, UpdateModule, UpdateOnline, // the versions installed and found online;
+    UpdateDeviceLink, UpdateModuleLink // the own links, typed on the keyboard.
 };
 struct SettingsEntry {
     TextId name;
@@ -54,7 +57,13 @@ public:
     // The page's place: "Settings / Device / Power", each part the name of the row that leads to it
     // (`depth` parts at most, the nearest ones; the root is Settings). The number of parts written.
     unsigned path(char *output, size_t capacity, unsigned depth = 8) const;
-    unsigned count() const { return definition().count; }
+    unsigned count() const { return definition().count - (linksHidden() ? 2 : 0); }
+    // Settings > Device > Update: the own links' rows (the two before Back) only for the Own links channel.
+    bool ownLinks() const { return ownLinks_; }
+    void ownLinks(bool shown) {
+        ownLinks_ = shown;
+        if (selected() >= count()) select(count() - 1);
+    }
     const SettingsEntry &entry(unsigned row) const;
     const SettingsEntry &current() const { return entry(selected()); }
     unsigned selected() const { return selected_[unsigned(page_)]; }
@@ -64,7 +73,9 @@ public:
 private:
     static const SettingsPageDefinition &definition(SettingsPage page);
     const SettingsPageDefinition &definition() const { return definition(page_); }
+    bool linksHidden() const { return page_ == SettingsPage::Update && !ownLinks_; }
     SettingsPage page_ = SettingsPage::Root;
     uint8_t selected_[unsigned(SettingsPage::Count)]{};
+    bool ownLinks_ = true;
 };
 } // namespace openosc::ui

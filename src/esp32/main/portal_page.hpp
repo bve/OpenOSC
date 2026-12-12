@@ -14,7 +14,7 @@ inline constexpr char SettingsStart[] = R"html(
 <div class="settings-menu">
 <button class="quiet menu-toggle" type="button" aria-expanded="false" aria-controls="settings-nav" hidden>Menu</button>
 <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
-<a href="#network">Wi-Fi</a><a href="#services">Services</a><a href="#files">Files</a><a href="#firmware">)html" OPENOSC_COMPANION_CHIP R"html( Update</a>
+<a href="#network">Wi-Fi</a><a href="#services">Services</a><a href="#files">Files</a><a href="#update">Update</a><a href="#firmware">)html" OPENOSC_COMPANION_CHIP R"html( Files</a>
 )html"
 #if OPENOSC_PANEL_BUNDLE
 R"html(<a href="/panel/">OpenOSC Panel</a>)html"
@@ -109,9 +109,29 @@ inline constexpr char SwdStart[] = R"html(
 inline constexpr char SettingsEnd[] = R"html(
 </div>
 </section>
+<section id="update" aria-labelledby="update-heading">
+<h2 id="update-heading">Update</h2>
+<p class="hint update-target">The device and this Wireless Module, online, or the device's update file from this computer.</p>
+)html";
+
+// A .ZTK (ZT-702S) or .OSC from this computer into /openosc/UPDATE: the device then asks to install it.
+inline constexpr char DeviceFile[] = R"html(
+<form class="panel" id="device-file"><div class="row"><div><h3>Device file from this computer</h3>
+<p class="hint" id="device-file-status">The device asks on its screen to install it.</p></div>
+<div class="fields"><label>Device update file (.ZTK or .OSC) <input type="file" accept=".ZTK,.OSC,.ztk,.osc" required></label></div>
+<button>Upload to the device</button></div></form>
+<script>(()=>{const f=document.querySelector('#device-file'),s=f.querySelector('#device-file-status'),input=f.querySelector('input');
+f.addEventListener('submit',e=>{e.preventDefault();const file=input.files[0];if(!file)return;
+const path=new TextEncoder().encode('/openosc/UPDATE/'+file.name),x=new XMLHttpRequest();
+x.open('POST','/files');x.setRequestHeader('X-OpenOSC-Operation','upload');
+x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent=e.loaded==e.total?'Saving on the device...':'Uploading '+Math.floor(e.loaded*100/e.total)+' %';};
+x.onload=()=>{s.textContent=x.status==200?'Uploaded. Confirm the install on the device.':(x.responseText||'Upload failed.');};
+x.onerror=()=>{s.textContent='Module not reachable.';};
+x.send(new Blob([new Uint8Array([path.length&255,path.length>>8]),path,file]));});})();</script>
+</section>
 <section id="firmware" aria-labelledby="firmware-heading">
-<h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Update</h2>
-<p class="hint update-target">Update the )html" OPENOSC_COMPANION_CHIP R"html( Wireless Module here. To update the instrument, use OpenOSC Recovery on the instrument.</p>
+<h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Files</h2>
+<p class="hint update-target">This module's application or Recovery from a file: without internet, or while Recovery runs.</p>
 )html";
 
 inline esp_err_t option(httpd_req_t *req, unsigned value, bool selected, const char *label, const char *unit = "") {
@@ -155,7 +175,7 @@ inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {
 
 inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot::Reading &signal, bool development,
                           bool developmentEnabled, bool swdReady, bool swdFailed, bool relayEnabled, bool relayConnected,
-                          const char *scpiHosts) {
+                          const char *scpiHosts, const char *online = nullptr) {
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_wifi_get_mode(&mode);
     if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
@@ -176,7 +196,9 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot:
          (swdFailed && httpd_resp_sendstr_chunk(req, "<p class=\"hint\">Wireless SWD did not start. Check target power and RDP0.</p>") != ESP_OK) ||
          httpd_resp_sendstr_chunk(req, swdReady ? "<button>Start Wireless SWD</button></form>" :
                                   "<button disabled>Start Wireless SWD</button></form>") != ESP_OK)) return ESP_FAIL;
-    if (httpd_resp_sendstr_chunk(req, SettingsEnd) != ESP_OK || ota::updateControls(req, true) != ESP_OK ||
+    // Update: online, then a device file; the module's own files by hand in a section of their own.
+    if (httpd_resp_sendstr_chunk(req, SettingsEnd) != ESP_OK || (online && httpd_resp_sendstr_chunk(req, online) != ESP_OK) ||
+        httpd_resp_sendstr_chunk(req, DeviceFile) != ESP_OK || ota::updateControls(req, true) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, FilesPage) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, "</main></div>") != ESP_OK ||

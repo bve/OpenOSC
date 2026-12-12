@@ -2,6 +2,7 @@
 #include "openosc/companion/buzzer.hpp"
 #include "openosc/companion/capture_window.hpp"
 #include "openosc/companion/link_recovery.hpp"
+#include "openosc/companion/module_update.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/retry.hpp"
 #include "openosc/companion/time_zone.hpp"
@@ -25,6 +26,15 @@ public:
         BuzzerStatus buzzer;
         char ssid[SsidBytes + 1]{}, apPassword[PasswordBytes + 1]{};
     };
+    struct ModuleUpdate {
+        module_update::State state = module_update::State::Unknown;
+        uint8_t percent = 0;
+        bool online = false; // Found online, not in /openosc/UPDATE.
+        bool asked = false;  // Found by the device's own check, before a restart too.
+        module_update::Channel channel = module_update::Channel::Release;
+        char version[module_update::VersionBytes + 1]{};
+        char running[module_update::VersionBytes + 1]{}; // The module's own.
+    };
     bool start();
     bool stop(bool releaseForRestart = false);
     bool request(Command command, const uint8_t *data = nullptr, size_t size = 0);
@@ -40,6 +50,16 @@ public:
     bool captureWaitStarved(uint32_t now) const;
     State state() const { return state_; }
     const Status &status() const { return status_; }
+    const ModuleUpdate &moduleUpdate() const { return update_; } // Unknown until asked, again after each link.
+    // The Custom channel's own links (OwnLink in module_update.hpp), read from the module into the GUI heap
+    // while a page shows them, and written back. ownLink: "" until read; ownLinkLine: the line to edit in place, null
+    // while unread or a transfer runs.
+    const char *ownLink(unsigned which) const { return ownLinks_ && ownLinksLoaded_ ? ownLinks_[which & 1] : ""; }
+    char *ownLinkLine(unsigned which) { return ownLinksLoaded_ && ownLinkJob_ == OwnLinkJob::None ? ownLinks_[which & 1] : nullptr; }
+    bool ownLinksLoaded() const { return ownLinksLoaded_; } // Asked since loadOwnLinks (empty from an older module).
+    void loadOwnLinks();             // Both again, once the link is free.
+    bool saveOwnLink(unsigned which); // The edited line, then both read back.
+    void releaseOwnLinks();          // Their memory back, once no transfer needs it.
     SignalLevels signals() const { return state_ == State::On ? status_.signals : SignalLevels{}; }
     BuzzerStatus buzzerStatus() const { return state_ == State::On ? status_.buzzer : BuzzerStatus{}; }
     const Network *network(unsigned index) const { return index < networkCount_ ? networks_ + index : nullptr; }
@@ -69,6 +89,7 @@ public:
     unsigned baud() const { return uart_.baud(); }
 private:
     enum class Speed : uint8_t { Untried, Fast, Refused };
+    enum class OwnLinkJob : uint8_t { None, Load, Save };
     static constexpr uint8_t NoWifiMode = 0xff;
     // The Speeds[] index Link asks for first (4 Mbaud: CLKP 64 MHz makes 4 ticks a sample); a module
     // that refuses it is asked for the next lower one.
@@ -86,6 +107,8 @@ private:
     void launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock = false);
     void finish(InstrumentUsb &usb, State next, i18n::TextId notice = i18n::TextId::Count);
     void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb);
+    void acceptOwnLink(const Frame &frame);
+    void launchOwnLink(uint32_t now);
     void exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb);
     bool transmit(bool withRequest, uint32_t now);
     bool streaming() const;
@@ -105,6 +128,11 @@ private:
     CaptureWindow captureWindow_;
     LinkRecovery recovery_;
     Status status_;
+    ModuleUpdate update_;
+    char (*ownLinks_)[module_update::LinkBytes + 1] = nullptr; // Two links, from the GUI heap.
+    OwnLinkJob ownLinkJob_ = OwnLinkJob::None;
+    uint8_t ownLinkWhich_ = 0, ownLinkOffset_ = 0;
+    bool ownLinksLoaded_ = false;
     Network networks_[Networks]{};
     Frame queued_{}, fileReply_{};
     uint32_t fileAt_ = 0;

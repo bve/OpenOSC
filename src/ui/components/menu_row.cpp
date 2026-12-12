@@ -46,7 +46,8 @@ void MenuRow::update(lv_obj_t *parent, int y, int height, const TextCandidates &
         lv_obj_set_size(label, std::max(1, w), std::min<int>(TextHeight, lv_font_get_line_height(fit.font)));
     };
     const bool shown = value && value[0];
-    valueWidth_ = shown ? TextFit::width(value, face) : 0;
+    const auto *valueFace = trail.smallValue ? smaller : face;
+    valueWidth_ = shown ? TextFit::width(value, valueFace) : 0;
     // The value column: its usual width where the value fits it, else what the value needs.
     const int needed = std::max(valueWidth_, trail.control) + (trail.valueSwatch ? ColorSwatch::Size + ColorSwatch::Gap : 0);
     const bool trailing = shown || trail.control;
@@ -69,7 +70,11 @@ void MenuRow::update(lv_obj_t *parent, int y, int height, const TextCandidates &
     line(name_, choice, 0, room(column) + sample);
     lv_obj_set_hidden(value_,!shown);
     // The value (a setting): whole in 14, else in 12, never dotted; one the row cannot hold is reported.
-    const auto valuePolicy = [&] { auto p = TextPolicy::faces(face, smaller); p.critical = true; return p; }();
+    const auto valuePolicy = [&] {
+        auto p = trail.smallValue ? TextPolicy::faces(smaller, Elements::font(11)) : TextPolicy::faces(face, smaller);
+        p.critical = true;
+        return p;
+    }();
     const auto valueFit = shown ? TextFit::choose(TextCandidates::of(value), valuePolicy, column, TextHeight) : TextChoice{"", face};
     if (shown) TextDiagnostics::report("MenuRow.value", TextCandidates::of(value), valuePolicy, valueFit, column, TextHeight);
     lv_obj_set_style_text_align(value_, LV_TEXT_ALIGN_RIGHT, 0);

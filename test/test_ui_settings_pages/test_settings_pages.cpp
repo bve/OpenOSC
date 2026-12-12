@@ -10,6 +10,7 @@
 #include "openosc/ui/components/menu_palette.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
+#include "openosc/ui/editors/text_keyboard.hpp"
 #include "openosc/ui/settings/menu.hpp"
 #include "openosc/ui/settings/properties.hpp"
 #include "openosc/ui/settings/view.hpp"
@@ -704,6 +705,43 @@ void test_diode_tones_settings_round_trip() {
     }
 }
 
+// Settings > Device > Update: the own links as the module holds them, without https://, and typed on the
+// keyboard in the clear from the saved one on (a Wi-Fi password stays hidden).
+void test_update_own_links() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Update, ui::SettingsAction::UpdateDeviceLink);
+    Preferences prefs;
+    ui::SettingsProperties rows(settings, prefs, prefs.scope.runMode);
+    rows.update(true, 2, ui::SettingsProperties::UpdateResult::None, "", "", "https://example.org/a.ZTK", "");
+    char value[64];
+    rows.value(settings.selected(), value, sizeof value);
+    TEST_ASSERT_EQUAL_STRING("example.org/a.ZTK", value);
+    rows.value(settings.selected() + 1, value, sizeof value);
+    TEST_ASSERT_EQUAL_STRING("-", value);
+    const unsigned all = settings.count(); // Without Own links the two link rows go, Back stays last.
+    settings.ownLinks(false);
+    TEST_ASSERT_EQUAL_UINT(all - 2, settings.count());
+    TEST_ASSERT_EQUAL(ui::SettingsAction::Back, settings.entry(settings.count() - 1).action);
+    TEST_ASSERT_EQUAL(ui::SettingsAction::UpdateCheck, settings.entry(settings.count() - 2).action);
+    TEST_ASSERT_LESS_THAN_UINT(settings.count(), settings.selected());
+    settings.ownLinks(true);
+    TEST_ASSERT_EQUAL(ui::SettingsAction::UpdateModuleLink, settings.entry(all - 2).action);
+    ui::TextKeyboard keyboard;
+    char line[192] = "https://example.org/a.ZTK";
+    keyboard.edit(line, 191);
+    TEST_ASSERT_EQUAL_UINT(25, keyboard.length());
+    TEST_ASSERT_FALSE(keyboard.secret());
+    TEST_ASSERT_EQUAL_PTR(line, keyboard.text());
+    std::memset(line, 'a', sizeof line); // Unterminated: cut at the capacity.
+    keyboard.edit(line, 191);
+    TEST_ASSERT_EQUAL_UINT(191, keyboard.length());
+    TEST_ASSERT_EQUAL_CHAR(0, line[191]);
+    keyboard.begin(63);
+    TEST_ASSERT_TRUE(keyboard.secret());
+    TEST_ASSERT_EQUAL_UINT(0, keyboard.length());
+    TEST_ASSERT_TRUE(keyboard.text() != line);
+}
+
 int main() {
     lv_init();
     display = lv_display_create(320, 240);
@@ -736,5 +774,6 @@ int main() {
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
     RUN_TEST(test_voltage_warning_settings_round_trip);
     RUN_TEST(test_diode_tones_settings_round_trip);
+    RUN_TEST(test_update_own_links);
     return UNITY_END();
 }

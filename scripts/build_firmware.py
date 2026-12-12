@@ -15,6 +15,7 @@ import re
 from shutil import copyfile
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -29,6 +30,8 @@ import package_image
 ROOT = Path(__file__).resolve().parents[1]
 ESP = ROOT / "src/esp32"
 ESP_BUILD = ESP / ".pio/build"
+sys.path.insert(0, str(ESP))
+import pack_module  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -218,6 +221,7 @@ def build_stm32(version, staged):
                     recovery = build / recovery_env / bin_to_ztk.MODELS[str(board.model)].filename
                     copyfile(recovery, staged / f"{recovery.stem}-v{version}.ZTK")
                     (staged / f"{firmware.stem}-v{version}.OSC").write_bytes(data)
+                    (staged / firmware.name).write_bytes(data)  # Fixed name: the Wireless Module's online update.
                 else:
                     zip_file(translations, f"{firmware.stem}-v{version}-en-{locale.code}.OSC", data)
 
@@ -241,6 +245,8 @@ def stage_esp(version, esp_packages, staged):
             for source, name in target_members:
                 zip_file(archive, name, source.read_bytes())
         members.update(name for _, name in target_members)
+        # Fixed name: the Wireless Module's online update fetches and installs it through the instrument.
+        (staged / f"OpenOSC-Wireless-{target.chip}.OSM").write_bytes(pack_module.pack(esp_images[1].read_bytes()))
     return members
 
 
@@ -303,15 +309,16 @@ def main():
             stage_panel(target.output(panel=True), panel)
     environments = [environment for target in ESP_TARGETS
                     for environment in (target.app if panel is None else target.panel_app, target.recovery)]
+    esp_version = os.environ.get("OPENOSC_ESP_VERSION", version)  # A port's full version (src/esp32/CMakeLists.txt).
     for environment in environments:
         build = ESP_BUILD / environment
         description = build / "project_description.json"
         # PlatformIO reuses its CMake results when only the shared VERSION file changes.
-        if description.is_file() and json.loads(description.read_text(encoding="utf-8")).get("project_version") != version:
+        if description.is_file() and json.loads(description.read_text(encoding="utf-8")).get("project_version") != esp_version:
             (build / "CMakeCache.txt").unlink(missing_ok=True)
     command = ["pio", "run", "-d", str(ESP)] + [arg for environment in environments for arg in ("-e", environment)]
     subprocess.run(command, cwd=ROOT, check=True)
-    esp_packages = [(target, package(target, ESP_BUILD, version, panel=panel)) for target in ESP_TARGETS]
+    esp_packages = [(target, package(target, ESP_BUILD, esp_version, panel=panel)) for target in ESP_TARGETS]
     if options.esp32_only and options.release_dir is None:
         return
     release = options.release_dir or ROOT / "build/releases" / f"v{version}"

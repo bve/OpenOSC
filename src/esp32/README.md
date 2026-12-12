@@ -213,6 +213,29 @@ The two-wire connection supports software reset through SWD. For hardware reset 
 
 [Arm CMSIS-DAP commands](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Commands__gr.html) · [OpenOCD debug adapter configuration](https://openocd.org/doc/html/Debug-Adapter-Configuration.html)
 
+## Online update
+
+With the module on a network with internet access, the instrument and the module update themselves:
+
+1. On the instrument, **Settings > Device > Update** shows the installed and online versions. **Check for updates** asks
+   the module to look online. When a newer version is found, **DEVICE UPDATE?** > **Download** loads the instrument's file
+   into `/openosc/UPDATE`, the instrument asks to install it, Recovery installs it and the instrument restarts.
+2. After the restart the instrument offers the module's update (**WIRELESS MODULE UPDATE?** > **Install**, about
+   2 minutes). The module stages it in its own slot, Recovery installs it, and the module returns on the same network.
+3. The module's web page has the same under **Update**: **Check for updates**, then **Update** next to the device or the
+   module. The device goes first; **Device file from this computer** uploads an instrument file instead.
+4. The version online is always shown. Another channel or an older version (going back) is offered too: the instrument
+   says it is older before the download, and the web page asks first. Changing the channel checks it at once.
+
+**Update channel**: **Release** loads `OpenOSC-Firmware-ZT703S.OSC` (or `ZT706S`) and `OpenOSC-Wireless-ESP32-C3.OSM` (or
+`S3`) from the latest release, which `scripts/build_firmware.py` stages under these fixed names. **Dev build** has no
+files for the ZT703S and ZT706S yet. **Own links** takes two `https://` links, set on the web page or typed on the
+instrument (Settings > Device > Update > Device link, Module link, with the on-screen keyboard); the instrument always
+asks before it installs a file from them. On its battery under 20 % the instrument starts no update.
+
+The module's update needs a Recovery that installs the staged application. A module with an older Recovery says so on
+its web page next to the installed versions: install the release's Recovery image once under **Module Recovery** > **Update Recovery**.
+
 ## Update the module over Wi-Fi
 
 1. Open the companion's web admin page on its access point or at its station address and select **ESP32-C3 Update** or **ESP32-S3 Update**. Use the images from the ZIP for the same chip. To update the instrument, use OpenOSC Recovery on the instrument.

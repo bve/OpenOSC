@@ -2,8 +2,8 @@
 #include "openosc/companion/protocol.hpp"
 
 namespace openosc::companion {
-// The link's restarts after the module stopped answering ordinary traffic (GitHub #363). A Status or
-// Exchange that expires while the link is On restarts it as the Wireless Module menu would: the SCPI
+// The link's restarts after the module stopped answering ordinary traffic (GitHub #363). A Status,
+// Exchange, file transfer or module update that expires while the link is On restarts it as the Wireless Module menu would: the SCPI
 // session is released without sending the request again, the wake pulse and Hello go at Baud (where
 // the module returns by itself, SpeedRevertMs), Hello closes the module's bridge session, and Link
 // agrees the speed again. Other commands, and an expiry with no restarts left, end the link as before.
@@ -15,7 +15,10 @@ public:
     static constexpr uint32_t StableMs = 30000;
     // An ordinary request expired in On: true when the link restarts.
     bool expired(Command command, uint32_t now) {
-        return (command == Command::Status || command == Command::Exchange) && restart(now);
+        // ModuleUpdate: its polls span the module's restarts into Recovery and back. FileExchange: else a
+        // file transfer the module stopped answering ended the link for good, with no later start.
+        return (command == Command::Status || command == Command::Exchange || command == Command::ModuleUpdate ||
+                command == Command::FileExchange) && restart(now);
     }
     // Hello expired while starting: true when the link restarts again.
     bool helloExpired(uint32_t now) { return restarting_ && restart(now); }

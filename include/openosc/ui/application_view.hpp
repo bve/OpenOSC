@@ -118,8 +118,8 @@ public:
     void properties(const ui::PropertyList &properties, unsigned selected); // Browsing on `selected`.
     void properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator);
     void frequencyEditor(const ui::FrequencyEditor &editor);
-    // A line typed on the on-screen keyboard (a Wi-Fi password), for `target` (the network).
-    void keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keyboard);
+    // A line typed on the on-screen keyboard (a Wi-Fi password, a link), for `target` (the network); done: its last key.
+    void keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keyboard, ui::TextRef done = i18n::TextId::CompanionConnect);
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
     void information(const ui::SettingsMenu &menu, const DeviceInfo &info);

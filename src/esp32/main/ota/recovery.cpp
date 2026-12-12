@@ -3,6 +3,7 @@
 #include "local_name.hpp"
 #include "network_identity.hpp"
 #include "partition_migration.hpp"
+#include "staged.hpp"
 #include "upload.hpp"
 #include "watchdog.hpp"
 #include "web_network.hpp"
@@ -52,6 +53,7 @@ class Recovery {
 public:
     bool start(bool settingsReady) {
         if (!ota::recoveryAvailable()) return false;
+        if (ota::installStaged() && ota::selectApplication()) esp_restart(); // Staged by the application.
         handoff_ = settingsReady ? ota::loadWebNetwork() : ota::WebNetwork{};
         const bool forced = forcedRecovery();
         if (forced) {
