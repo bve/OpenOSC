@@ -808,7 +808,9 @@ void TableText::row(const ResultSet &set, unsigned index, const Unit &unit, bool
     out[0] = selected ? '>' : ' ';
     const unsigned idW = idWidth(&set), dataW = Columns - 1 - Time - 1 - idW - 1 - 1 - Status;
     char time[32] = "?", id[16], data[48];
-    if (set.samplesPerSecond.valid()) {
+    if (e.kind == Dcf77Frame && (e.flags & Note) && e.first == 0 && e.last == 0) {
+        std::snprintf(time, sizeof time, "hist");
+    } else if (set.samplesPerSecond.valid()) {
         const double value = seconds(set, int64_t(e.first) - int64_t(set.timeOrigin())) * scale(unit.exponent) * 100;
         if (std::fabs(value) <= TimeLimit) hundredths(long(std::lround(value)), time, sizeof time);
     }
@@ -830,6 +832,10 @@ bool TableText::detail(const ResultSet &set, unsigned index, const Settings &s, 
     switch (line) {
     case 0: w.add("#%u of %u  %s", index + 1, set.count(), kindName(e.kind)); return true;
     case 1:
+        if (e.kind == Dcf77Frame && (e.flags & Note) && e.first == 0 && e.last == 0) {
+            w.add("history (scrolled off Roll window)");
+            return true;
+        }
         if (rate) {
             quantity(seconds(set, int64_t(e.first) - int64_t(set.timeOrigin())), "s", a, sizeof a);
             quantity(seconds(set, int64_t(detailExtent(set, index).last) - int64_t(e.first)), "s", b, sizeof b);

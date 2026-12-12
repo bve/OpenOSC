@@ -468,7 +468,10 @@ DCF77 decodes 100 ms (`0`) / 200 ms (`1`) time-code pulses at 1 pulse/s with a
 decoding of the 77.5 kHz RF signal on unaveraged (direct-decimation) captures
 (Roll timebases `200 ms/div` to `5 s/div`, or oversampled rates `>= 155 kS/s`;
 undersampled rates whose aliased 77.5 kHz carrier falls within 80 Hz of DC or
-Nyquist return `RATE OUT`).
+Nyquist return `RATE OUT`). In live Roll mode, DCF77 streams
+incrementally across windows and retains up to 64 completed minutes in history;
+retained rows that have scrolled past the current Roll window are marked with
+the `NOTE` flag (`start_sample=0, end_sample=0`, shown as `hist` in the table).
 
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
