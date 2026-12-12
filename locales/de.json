@@ -664,6 +664,8 @@
     "decoder_bit_order": "Bitreihenfolge",
     "decoder_dshot_bidirectional": "Bidirektional",
     "decoder_dshot_normal": "Unidirektional",
+    "decoder_dcf77_baseband": "Basisband",
+    "decoder_dcf77_am": "77.5kHz AM",
     "decoder_idle_level": "Ruhepegel",
     "decoder_sda_scl": "SDA / SCL",
     "decoder_sclk_data": "SCLK / Daten",

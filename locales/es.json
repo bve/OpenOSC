@@ -2306,6 +2306,8 @@
         },
         "decoder_dshot_bidirectional": "Bidireccional",
         "decoder_dshot_normal": "Unidireccional",
+        "decoder_dcf77_baseband": "Banda base",
+        "decoder_dcf77_am": "77.5kHz AM",
         "decoder_idle_level": {
             "full": "Nivel de reposo",
             "short": "Nivel reposo"

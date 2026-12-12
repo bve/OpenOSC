@@ -463,7 +463,12 @@ DShot detects the bit rate from the capture. Select bidirectional mode to
 decode the ESC's telemetry replies.
 DCF77 decodes 100 ms (`0`) / 200 ms (`1`) time-code pulses at 1 pulse/s with a
 2 s minute-sync gap at second 59. Use `DEC:DCF77:POL` to choose idle-high
-(active-low pulses, default) or idle-low (active-high pulses).
+(active-low pulses, default) or idle-low (active-high pulses), and
+`DEC:DCF77:MODE` to choose `BASEband` pulses or direct `AM` carrier envelope
+decoding of the 77.5 kHz RF signal on unaveraged (direct-decimation) captures
+(Roll timebases `200 ms/div` to `5 s/div`, or oversampled rates `>= 155 kS/s`;
+undersampled rates whose aliased 77.5 kHz carrier falls within 80 Hz of DC or
+Nyquist return `RATE OUT`).
 
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
@@ -510,6 +515,7 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:SBUS:POL NORM\|INV` | idle high, idle low | `INV` | SBUS |
 | `DEC:DSHOT:MODE NORM\|BID` | unidirectional, bidirectional | `NORM` | DShot |
 | `DEC:DCF77:POL NORM\|INV` | idle high (active-low), idle low (active-high) | `NORM` | DCF77 |
+| `DEC:DCF77:MODE BASE\|AM` | baseband pulses, or 77.5 kHz AM/OOK carrier envelope | `BASE` | DCF77 |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |

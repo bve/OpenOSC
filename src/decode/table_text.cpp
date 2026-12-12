@@ -643,7 +643,8 @@ void protocolLine(const ResultSet &set, unsigned index, const Settings &s, unsig
         return;
     }
     case 16: {
-        const char *mode = s.dcf77Inverted ? "idle low" : "idle high";
+        const char *mode = s.dcf77Carrier ? (s.dcf77Inverted ? "77.5kHz AM inv" : "77.5kHz AM")
+                                          : (s.dcf77Inverted ? "idle low" : "idle high");
         if (e.kind != Dcf77Frame) { w.add("%s", mode); return; }
         const unsigned n = Dcf77Decoder::bits(e);
         const char *p1 = n < 29u ? "-" : Dcf77Decoder::p1Ok(e) ? "ok" : "bad";
@@ -861,7 +862,13 @@ bool TableText::detail(const ResultSet &set, unsigned index, const Settings &s, 
     }
     const unsigned own = protocolLines(set, index), levels = levelLines(set);
     if (line < 5 + own) { protocolLine(set, index, s, line - 5, w); return true; }
-    if (line < 5 + own + levels) { levelLine(set, line - 5 - own, w); return true; }
+    if (line < 5 + own + levels) {
+        if (s.protocol == Protocol::Dcf77 && s.dcf77Carrier)
+            w.add("CH%u AM envelope (auto 45/65%%)", set.channel + 1u);
+        else
+            levelLine(set, line - 5 - own, w);
+        return true;
+    }
     if (line == 5 + own + levels) { qualityLine(set, w); return true; }
     const unsigned first = 6 + own + levels; // The first data line.
     // Then every element: HEX, eight a line with their ASCII (bytes), six a line (16-bit words).

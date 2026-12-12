@@ -253,7 +253,7 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
            number(can, "difference_mv", d.can.differenceMv) && number(can, "data_bitrate", d.can.dataBitrate) &&
            small(can, "data_sample_point", d.can.dataSamplePointPermille) && rs485Of(object, d.rs485) &&
            flag(object, "sbus_normal", d.sbusNormal) && flag(object, "dshot_bidirectional", d.dshotBidirectional) &&
-           flag(object, "dcf77_inverted", d.dcf77Inverted);
+           flag(object, "dcf77_inverted", d.dcf77Inverted) && flag(object, "dcf77_carrier", d.dcf77Carrier);
 }
 void decoder(JsonObjectConst object, decoding::Settings &output) {
     using decoding::Protocols;
@@ -312,6 +312,7 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     if (d.sbusNormal) object["sbus_normal"] = true;
     if (d.dshotBidirectional) object["dshot_bidirectional"] = true;
     if (d.dcf77Inverted) object["dcf77_inverted"] = true;
+    if (d.dcf77Carrier) object["dcf77_carrier"] = true;
     if (d.rs485 == decoding::Rs485Settings()) return; // Written only once changed: the file's budget.
     auto rs485 = object.createNestedArray("rs485");
     rs485.add(d.rs485.thresholdMv); rs485.add(rs485Sources[unsigned(d.rs485.source)]); rs485.add(bool(d.rs485.inverted));

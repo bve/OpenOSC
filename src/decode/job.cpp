@@ -68,6 +68,21 @@ DecodeStatus DecodeJob::prepare(const scope::FrameMetadata &m, ResultSet &set) {
     block_ = lines_ == 2 ? PairBlock : ThresholdStream::Block;
     set.lines = uint8_t(sources); set.difference = difference; set.hysteresisAuto = automatic;
     streams_[0] = streams_[1] = ThresholdStream{};
+    if (settings_.protocol == Protocol::Dcf77 && settings_.dcf77Carrier) {
+        const unsigned c = settings_.channel;
+        if (!EnvelopeStream::supportedRate(m.samplesPerSecond) || !machine_.configure(settings_, m))
+            return DecodeStatus::Timing;
+        lineChannel_[0] = uint8_t(c);
+        set.thresholdMv[c] = 0;
+        set.hysteresisMv[c] = 0;
+        set.levelsKnown = true;
+        envelope_.begin(m.samplesPerSecond, scope::Channel(c));
+        levelGiven_[0] = levelGiven_[1] = false;
+        started_ = false;
+        position_ = 0; set.processed = 0;
+        measuring_ = set.measuring = false;
+        return DecodeStatus::Decoding;
+    }
     if (difference) {
         if (!DifferenceScale::of(m, difference_)) return DecodeStatus::NoScale; // Both enabled and calibrated.
         set.thresholdMv[0] = settings_.differenceThreshold();
@@ -311,6 +326,26 @@ bool DecodeJob::step(const Budget &budget) {
         return true; // The decode in the next slice.
     }
     auto &decoder = machine_.decoder();
+    if (settings_.protocol == Protocol::Dcf77 && settings_.dcf77Carrier) {
+        while (position_ < samples) {
+            const uint32_t n = samples - position_ < block_ ? samples - position_ : block_;
+            const unsigned count = envelope_.scan(frame, position_, n, transitions_);
+            if (!started_ && envelope_.initialLevel() >= 0) {
+                decoder.start(set, envelope_.initialLevel());
+                started_ = true;
+            }
+            if (started_ && count) decoder.feed(transitions_, count, set);
+            position_ += n;
+            if (budget.cycles && budget.cycles() - start >= budget.limit) break;
+        }
+        if (budget.cycles) set.cycles += budget.cycles() - start;
+        set.processed = position_;
+        if (position_ < samples) return true;
+        if (started_) decoder.finish(samples, set);
+        set.initialLevel = int8_t(envelope_.initialLevel());
+        finishRecord(DecodeStatus::Done, budget.nowMs);
+        return false;
+    }
     while (position_ < samples) {
         const uint32_t n = samples - position_ < block_ ? samples - position_ : block_;
         const unsigned count = scanBlock(frame, n);
@@ -336,8 +371,12 @@ void DecodeJob::finishRecord(DecodeStatus status, uint32_t nowMs) {
     auto &set = results_.building();
     set.status = status;
     set.glitches = set.skipped = set.clipped = 0;
-    for (unsigned k = 0; k < lines_; ++k) {
-        set.glitches += streams_[k].glitches(); set.skipped += streams_[k].skippedPoints(); set.clipped += streams_[k].clipped();
+    if (settings_.protocol == Protocol::Dcf77 && settings_.dcf77Carrier) {
+        set.clipped = envelope_.clipped();
+    } else {
+        for (unsigned k = 0; k < lines_; ++k) {
+            set.glitches += streams_[k].glitches(); set.skipped += streams_[k].skippedPoints(); set.clipped += streams_[k].clipped();
+        }
     }
     set.dropped = machine_.dropped(); set.overflows = machine_.overflows();
     set.flagsSeen = 0;

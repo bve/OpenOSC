@@ -120,6 +120,7 @@ private:
     static constexpr uint32_t PairBlock = ThresholdStream::Block / 2;
     ProtocolMachine machine_;
     ThresholdStream streams_[2];
+    EnvelopeStream envelope_;
     LevelRange ranges_[2];      // Auto hysteresis: each line's swing in the record (measuring_).
     uint8_t lineChannel_[2] = {0, 1};
     uint32_t minPulse_ = 0;     // In points of the running record.

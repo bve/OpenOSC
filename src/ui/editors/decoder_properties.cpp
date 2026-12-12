@@ -108,7 +108,9 @@ void DecoderProperties::layout() {
     case Protocol::Sbus: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 100 kBd 8E2; the toggle picks the polarity.
     case Protocol::Crsf: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 420 kBd 8N1; idle high by default.
     case Protocol::Dshot: for (R r : {R::Line, R::IdleLevel}) add(r); break; // Auto bit rate.
-    case Protocol::Dcf77: for (R r : {R::Line, R::IdleLevel}) add(r); break; // Idle high (active-low) or idle low (active-high).
+    case Protocol::Dcf77:
+        for (R r : {R::Line, R::Dcf77Mode, R::IdleLevel}) add(r);
+        break; // Baseband or 77.5 kHz AM envelope; idle high (active-low) or idle low (active-high).
     case Protocol::Can: for (R r : {R::CanSource, R::CanBitrate, R::SamplePoint, R::DataBitrate, R::DataSamplePoint}) add(r); break;
     case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus:
         add(R::Rs485Source);
@@ -119,15 +121,18 @@ void DecoderProperties::layout() {
         break;
     default: break;
     }
-    if (s.difference()) add(R::Difference);
-    else {
-        const unsigned sources = s.sources();
-        if (sources & 1) add(R::Threshold1);
-        if (sources & 2) add(R::Threshold2);
+    const bool envelopeOnly = s.protocol == Protocol::Dcf77 && s.dcf77Carrier;
+    if (!envelopeOnly) {
+        if (s.difference()) add(R::Difference);
+        else {
+            const unsigned sources = s.sources();
+            if (sources & 1) add(R::Threshold1);
+            if (sources & 2) add(R::Threshold2);
+        }
+        add(R::HysteresisMode);
+        if (s.hysteresis == decoding::Hysteresis::Manual) add(R::Hysteresis);
+        add(R::MinPulse);
     }
-    add(R::HysteresisMode);
-    if (s.hysteresis == decoding::Hysteresis::Manual) add(R::Hysteresis);
-    add(R::MinPulse);
     if (s.enabled) add(R::SaveCsv);
 }
 void DecoderProperties::baudHint(const char *state) { std::snprintf(hint_, sizeof hint_, "%s", state ? state : ""); }
@@ -190,6 +195,7 @@ TextId DecoderProperties::nameId(unsigned i) const {
     case R::DataBitrate: return T::DecoderFdRate;
     case R::DataSamplePoint: return T::DecoderFdSamplePoint;
     case R::Polarity: return T::TriggerPolarity;
+    case R::Dcf77Mode: return T::Mode;
     case R::HysteresisMode: return T::DecoderHysteresis;
     case R::Hysteresis: return T::DecoderHysteresisMv;
     case R::MinPulse: return T::DecoderMinPulse;
@@ -247,7 +253,7 @@ unsigned DecoderProperties::options(unsigned i) const {
     case R::View: return unsigned(decoding::View::Count);
     case R::Update: return unsigned(decoding::Update::Count);
     case R::Line: case R::Sda: case R::Sclk: case R::BitOrder: case R::SpiOrder: case R::IdleLevel: case R::WordStart:
-    case R::LinChecksum: case R::HysteresisMode: case R::Polarity: return 2;
+    case R::LinChecksum: case R::HysteresisMode: case R::Polarity: case R::Dcf77Mode: return 2;
     case R::Rs485Source: return unsigned(Rs485Source::Count);
     case R::DataBits: case R::Parity: return 5;
     case R::StopBits: return 3;
@@ -285,6 +291,7 @@ unsigned DecoderProperties::option(unsigned i) const {
     case R::CanSource: return unsigned(s.can.source);
     case R::Rs485Source: return unsigned(s.rs485.source);
     case R::Polarity: return s.rs485.inverted;
+    case R::Dcf77Mode: return s.dcf77Carrier;
     case R::HysteresisMode: return unsigned(s.hysteresis);
     default: return 0;
     }
@@ -326,6 +333,7 @@ void DecoderProperties::optionName(unsigned i, unsigned index, char *output, siz
         break;
     case R::Rs485Source: text(index ? T::DecoderReceiverRo : T::DecoderDifferential); break;
     case R::Polarity: text(index ? T::DecoderInvertedIdleLow : T::DecoderNormalIdleHigh); break;
+    case R::Dcf77Mode: text(index ? T::DecoderDcf77Am : T::DecoderDcf77Baseband); break;
     case R::HysteresisMode:
         if (index) text(T::DecoderManualMillivolts);
         else if (const uint32_t floor = Protocols::autoHysteresisFloorMv(settings_.protocol, settings_.threshold(settings_.channel))) {
@@ -376,6 +384,7 @@ bool DecoderProperties::choose(unsigned i, unsigned index) {
     case R::CanSource: s.can.source = CanSource(index); break;
     case R::Rs485Source: s.rs485.source = Rs485Source(index); break;
     case R::Polarity: s.rs485.inverted = uint8_t(index); break;
+    case R::Dcf77Mode: s.dcf77Carrier = uint8_t(index); break;
     case R::HysteresisMode: s.hysteresis = decoding::Hysteresis(index); break;
     default: return false;
     }

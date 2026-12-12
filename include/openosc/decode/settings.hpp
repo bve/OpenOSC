@@ -96,6 +96,7 @@ struct Settings {
     uint8_t sbusNormal = 0; // Standard SBUS is inverted (idle low).
     uint8_t dshotBidirectional = 0;
     uint8_t dcf77Inverted = 0; // 0: idle high (active-low pulses); 1: idle low (active-high pulses).
+    uint8_t dcf77Carrier = 0;  // 0: baseband pulses; 1: 77.5 kHz AM carrier envelope.
     int32_t thresholdMv[2] = {1650, 1650}; // At the probe tip, per channel.
     uint32_t hysteresisMv = 200;        // Manual: the total width around the threshold.
     uint32_t minPulseNs = 0;            // Anti-glitch: 0 off everywhere (plan §6.2).

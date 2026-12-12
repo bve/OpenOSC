@@ -1,7 +1,9 @@
 #include "openosc/decode/export/csv_stream.hpp"
 #include "openosc/decode/protocols/dcf77.hpp"
 #include "openosc/decode/table_text.hpp"
+#include "openosc/decode/threshold.hpp"
 #include <unity.h>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -396,6 +398,110 @@ void test_independent_polarity_setting_and_rebuild_from_bits() {
     TEST_ASSERT_EQUAL_UINT(3, groupOf(rebuilt));
 }
 
+void test_envelope_77k5_ook_am_alias_guard_and_squelch() {
+    // Verify Fs alias guard rejects unusable rates (exact 500 S/s -> DC alias, 1000 S/s -> Nyquist
+    // alias, 163.8 S/s -> < 250 S/s, 327.665 S/s -> 7.3 Hz from Nyquist) and accepts clean Roll rates.
+    TEST_ASSERT_FALSE(EnvelopeStream::supportedRate(Rational{500, 1}));
+    TEST_ASSERT_FALSE(EnvelopeStream::supportedRate(Rational{1000, 1}));
+    TEST_ASSERT_FALSE(EnvelopeStream::supportedRate(Rational{1638, 10}));
+    TEST_ASSERT_FALSE(EnvelopeStream::supportedRate(Rational{10000000, 30519})); // 327.665 S/s (10 s/div, near Nyquist)
+    TEST_ASSERT_TRUE(EnvelopeStream::supportedRate(Rational{65536, 100}));       // 655.36 S/s (5 s/div)
+    TEST_ASSERT_TRUE(EnvelopeStream::supportedRate(Rational{16384, 10}));        // 1638.4 S/s (2 s/div)
+    TEST_ASSERT_TRUE(EnvelopeStream::supportedRate(Rational{16384, 1}));         // 16.384 kS/s (200 ms/div)
+    TEST_ASSERT_TRUE(EnvelopeStream::supportedRate(Rational{200000, 1}));        // 200 kS/s (oversampled)
+
+    const auto bits = makeFrameBits(2026, 12, 12, 6, 14, 15, false);
+    const auto runCase = [&](Rational fs, double modDepth, bool squareWave, int ampCodes) {
+        const double rate = fs.value();
+        const uint32_t total = uint32_t(rate * 64.5);
+        std::vector<uint16_t> samples(total);
+        constexpr double TwoPi = 6.28318530717958647692;
+        for (uint32_t i = 0; i < total; ++i) {
+            const double t = double(i) / rate;
+            bool inPulse = false;
+            if (t >= 1.0 && t < 1.1) inPulse = true;
+            else if (t >= 3.0 && t < 62.0) {
+                const int sec = int(t - 3.0);
+                const double frac = (t - 3.0) - sec;
+                if (sec >= 0 && sec < 59 && frac < (bits[size_t(sec)] ? 0.200 : 0.100)) inPulse = true;
+            } else if (t >= 63.0 && t < 63.1) {
+                inPulse = true;
+            }
+            const double amp = ampCodes * (inPulse ? (1.0 - modDepth) : 1.0);
+            const double s = std::sin(TwoPi * 77500.0 * t + 0.7);
+            const double v = squareWave ? (s >= 0.0 ? amp * 0.5 : -amp * 0.5) : (amp * 0.5 * s);
+            const int c = int(std::lround(v));
+            const int8_t sc = int8_t(c < -127 ? -127 : c > 127 ? 127 : c);
+            samples[i] = uint16_t(uint8_t(sc));
+        }
+        scope::FrameMetadata m;
+        m.layout = scope::Layout::Linear;
+        m.samples = total;
+        m.ring = total;
+        m.samplesPerSecond = fs;
+        m.channels[0].enabled = true;
+        m.channels[0].calibrated = true;
+        m.channels[0].voltsPerCode = 0.03125;
+        m.channels[0].zeroCode = 0.0;
+        m.channels[0].coupling = scope::Coupling::Ac;
+        const uint16_t *banks[4] = {samples.data(), nullptr, nullptr, nullptr};
+        scope::FrameView frame(m, banks, total);
+        TEST_ASSERT_TRUE(frame.valid());
+
+        EnvelopeStream env;
+        env.begin(fs, scope::Channel::Ch1);
+        Dcf77Decoder dec;
+        Dcf77Options opt;
+        TEST_ASSERT_TRUE(dec.configure(opt, fs));
+        result.reset(RecordKey{1, 1, 0, 0, total, 0xABCD, true}, 0, Protocol::Dcf77);
+        result.samplesPerSecond = fs;
+        Transition tr[ThresholdStream::Block + 1];
+        bool started = false;
+        for (uint32_t pos = 0; pos < total; pos += ThresholdStream::Block) {
+            const uint32_t n = (total - pos < ThresholdStream::Block) ? (total - pos) : ThresholdStream::Block;
+            const unsigned cnt = env.scan(frame, pos, n, tr);
+            if (!started && env.initialLevel() >= 0) {
+                dec.start(result, env.initialLevel());
+                started = true;
+            }
+            if (started && cnt) dec.feed(tr, cnt, result);
+        }
+        TEST_ASSERT_TRUE(started);
+        dec.finish(total, result);
+        const DecodeEvent *e = firstOf(Dcf77Frame);
+        TEST_ASSERT_NOT_NULL(e);
+        TEST_ASSERT_BITS_LOW(Problems, e->flags);
+        TEST_ASSERT_EQUAL_UINT(59, Dcf77Decoder::bits(*e));
+        TEST_ASSERT_EQUAL_UINT(14, Dcf77Decoder::hour(*e));
+        TEST_ASSERT_EQUAL_UINT(15, Dcf77Decoder::minute(*e));
+    };
+    runCase(Rational{16384, 10}, 1.0, true, 110);          // OOK square at 2 s/div
+    runCase(Rational{16384, 10}, 0.80, false, 100);        // 80% AM sine at 2 s/div
+    runCase(Rational{65536, 100}, 1.0, true, 110);         // OOK square at 5 s/div
+    runCase(Rational{65536, 100}, 0.80, false, 100);       // 80% AM sine at 5 s/div
+
+    // Squelch check: +-2 code ADC noise alone must produce zero transitions.
+    const Rational fs{16384, 10};
+    const uint32_t nNoise = 8192;
+    std::vector<uint16_t> noise(nNoise);
+    for (uint32_t i = 0; i < nNoise; ++i) noise[i] = uint16_t(uint8_t(int8_t((i % 5u) - 2)));
+    scope::FrameMetadata nm;
+    nm.layout = scope::Layout::Linear;
+    nm.samples = nm.ring = nNoise;
+    nm.samplesPerSecond = fs;
+    nm.channels[0].enabled = nm.channels[0].calibrated = true;
+    nm.channels[0].voltsPerCode = 0.03125;
+    const uint16_t *nbanks[4] = {noise.data(), nullptr, nullptr, nullptr};
+    scope::FrameView nframe(nm, nbanks, nNoise);
+    EnvelopeStream nenv;
+    nenv.begin(fs, scope::Channel::Ch1);
+    Transition tr[ThresholdStream::Block + 1];
+    unsigned totalEdges = 0;
+    for (uint32_t pos = 0; pos < nNoise; pos += ThresholdStream::Block)
+        totalEdges += nenv.scan(nframe, pos, (nNoise - pos < ThresholdStream::Block) ? (nNoise - pos) : ThresholdStream::Block, tr);
+    TEST_ASSERT_EQUAL_UINT(0, totalEdges);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_complete_minute_idle_high_d4);
@@ -407,5 +513,6 @@ int main() {
     RUN_TEST(test_glitch_ignored_and_wide_pulse_does_not_false_sync);
     RUN_TEST(test_leap_second_60_pulse_minute);
     RUN_TEST(test_independent_polarity_setting_and_rebuild_from_bits);
+    RUN_TEST(test_envelope_77k5_ook_am_alias_guard_and_squelch);
     return UNITY_END();
 }
