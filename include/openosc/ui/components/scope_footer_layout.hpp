@@ -24,7 +24,7 @@ struct ScopeFooterLayout {
     static constexpr int CellWidth = TextWidth / PerChannel, CellGap = Bar::Tight;
     static constexpr int RailY = PanelY + PanelHeight - Border; // The bottom frame row.
     static constexpr Column rail(int channel) { return {panel(channel).x + Border, PanelWidth - 2 * Border}; }
-    static constexpr int PageDot = 2, PageDotStep = 4, MaximumPages = 4;
+    static constexpr int PageDot = 2, PageDotStep = 4, MaximumPages = 5;
     static constexpr Column Pager{Bar::Margin + PanelWidth + (PanelGap - PageDot) / 2, PageDot}; // Centred in the gap.
     // The first row past the waveform: one free row above the footer, as under the parameter cards.
     static constexpr int PlotEnd = Y - 1;

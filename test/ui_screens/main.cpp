@@ -683,6 +683,65 @@ bool decodeAnnotationInsets(ApplicationView &view, lv_display_t *display, const 
 }
 } // namespace
 
+bool scopeFooterCursors(ApplicationView &view, const scope::FrameView &frame, const scope::FrameMetadata &metadata) {
+    ApplicationState state;
+    state.mode = MeasurementMode::Oscilloscope;
+    view.measurement(state);
+    plot::Options options;
+    options.mode = plot::Mode::Time;
+    options.cursors.time = true;
+    options.cursors.voltage = true;
+    options.cursors.channel = 0;
+    view.waveform().configure(options);
+    view.capture(frame, false, 0, DataStatus::Ok);
+    char text[160];
+    view.scopeFooter().describe(text, sizeof text);
+    const bool ytAll = view.scopeFooter().pages().kind() == ui::FooterPages::Kind::Cursors &&
+                       std::strstr(text, "A|") && std::strstr(text, "B|") &&
+                       std::strstr(text, "a|") && std::strstr(text, "b|") && !std::strstr(text, "OVR");
+
+    options.cursors.voltage = false;
+    view.cursorLines(options.cursors);
+    view.scopeFooter().describe(text, sizeof text);
+    const bool ytTimeOnly = std::strstr(text, "a|-|b|-|") != nullptr;
+
+    options.cursors.voltage = true;
+    options.channels[0].visible = false;
+    view.waveform().configure(options);
+    view.scopeFooterRefresh();
+    view.scopeFooter().describe(text, sizeof text);
+    const bool hiddenChannel = std::strstr(text, "a|-|b|-|") != nullptr;
+    options.channels[0].visible = true;
+
+    options.mode = plot::Mode::Spectrum;
+    view.waveform().configure(options);
+    view.capture(frame, false, 0, DataStatus::Ok);
+    view.scopeFooter().describe(text, sizeof text);
+    const bool fft = view.scopeFooter().pages().kind() == ui::FooterPages::Kind::Cursors &&
+                     std::strstr(text, "Hz|") && std::strstr(text, "dB|") && !std::strstr(text, "OVR");
+
+    const auto hasCursorsPage = [&]() {
+        const auto &pages = view.scopeFooter().pages();
+        for (unsigned i = 0; i < pages.count(); ++i)
+            if (pages.kind(i) == ui::FooterPages::Kind::Cursors) return true;
+        return false;
+    };
+    options.mode = plot::Mode::XY;
+    view.waveform().configure(options);
+    view.capture(frame, false, 0, DataStatus::Ok);
+    const bool xyHidden = !hasCursorsPage();
+
+    options.mode = plot::Mode::Waterfall;
+    view.waveform().configure(options);
+    view.capture(frame, false, 0, DataStatus::Ok);
+    const bool waterfallHidden = !hasCursorsPage();
+
+    const bool ok = ytAll && ytTimeOnly && hiddenChannel && fft && xyHidden && waterfallHidden;
+    std::printf("ScopeFooter Cursors page: %s\n", ok ? "passed" : "FAILED");
+    (void)metadata;
+    return ok;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     directory = argv[1];
@@ -789,6 +848,7 @@ int main(int argc, char **argv) {
     if (!meterPalettes(view, display, theme)) return 1;
     if (!generatorStates(view, theme)) return 1;
     if (!decodeAnnotationInsets(view, display, theme, frame, metadata)) return 1;
+    if (!scopeFooterCursors(view, frame, metadata)) return 1;
     auto *report = std::fopen((directory + "/report.tsv").c_str(), "w");
     if (!report) return 2;
     std::fprintf(report, "language\tscreen\tcomponent\toutcome\tcritical\tbox_w\ttext_w\ttext\n");

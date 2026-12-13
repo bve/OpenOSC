@@ -26,7 +26,7 @@ void ScopeScreen::activate(const ApplicationState &state) {
         next.timebaseNs = state.scope.timebaseNs;
         for (unsigned c = 0; c < 2; ++c) { next.channels[c].millivoltsPerDivision = state.scope.millivoltsPerDivision[c]; next.channels[c].calibrated = true; }
         next_ = next;
-    }
+    } else host_.scopeFooter().cursorsChanged();
     cards();
 }
 void ScopeScreen::settings(const scope::FrameMetadata &next, unsigned channel) {

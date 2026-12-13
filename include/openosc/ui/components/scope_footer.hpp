@@ -27,6 +27,9 @@ public:
     void readouts(const scope::ReadoutResult &result, const ReadoutState &state);
     void counters(const scope::CounterSnapshot &counters);
     void nextPage();
+    // The cursor lines moved or changed (also while held): the Cursors page repaints, and shows itself
+    // when the cursor mode changed.
+    void cursorsChanged();
     const FooterPages &pages() const { return pages_; }
     // What the rails and value shades show now (Screen until a Full result is painted).
     const ReadoutIndicator &indicator() const { return indicator_; }
@@ -47,6 +50,7 @@ private:
     void readoutPanel(unsigned panel);
     void scalesPage();
     void spectrumPage();
+    void cursorsPage();
     // A panel's look: tinted in `color` (a channel's), or plain (theme grid) for no channel.
     void look(unsigned channel, const uint32_t *color);
     bool enabled(unsigned channel) const;
