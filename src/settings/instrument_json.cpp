@@ -49,7 +49,7 @@ unsigned trendSpanIndex(uint32_t seconds, unsigned from, unsigned to) {
 constexpr const char *presets[] = {"custom", "hybrid"}; // meter.appearance_preset (MeterPreferences::preset).
 // scope.keys (ScopeKeys): AUTO and the F2/F4 holds, in the order of their enums.
 constexpr const char *autoKeys[] = {"quick", "classic"}, *resetHolds[] = {"home_view", "reset_zoom_pan"};
-constexpr const char *shortcuts[] = {"cursor_settings", "measurements", "acquisition", "record_memory", "interleave_ch1"};
+constexpr const char *shortcuts[] = {"cursor_settings", "measurements", "acquisition", "decoder", "record_memory", "interleave_ch1"};
 static_assert(sizeof autoKeys / sizeof *autoKeys == unsigned(ScopeKeys::Auto::Count) &&
               sizeof resetHolds / sizeof *resetHolds == unsigned(ScopeKeys::Reset::Count) &&
               sizeof shortcuts / sizeof *shortcuts == unsigned(ScopeKeys::Shortcut::Count));

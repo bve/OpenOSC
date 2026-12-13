@@ -238,6 +238,17 @@ void test_every_settings_page_in_every_language() {
             TEST_ASSERT_TRUE(choices.choose(settings.selected(), option));
             page(settings, choices.preferences(), palette);
         }
+        { // Scope shortcuts > F4 hold's other values (Measurements through Interleave CH1, including Decoder).
+            settings.open(ui::SettingsPage::ScopeKeys, ui::SettingsAction::ShortcutHold);
+            const unsigned row = settings.selected();
+            const unsigned count = ui::SettingsProperties(settings, prefs, prefs.scope.runMode).options(row);
+            for (unsigned option = 1; option < count; ++option) {
+                Preferences chosen = prefs;
+                ui::SettingsProperties choices(settings, chosen, chosen.scope.runMode);
+                TEST_ASSERT_TRUE(choices.choose(row, option));
+                page(settings, choices.preferences(), palette);
+            }
+        }
         settings.open(); // The Language list open, in each language's own name.
         unsigned row = 0;
         while (settings.entry(row).action != ui::SettingsAction::Language) ++row;
@@ -555,6 +566,78 @@ void test_scope_auto_offset_setting_round_trip() {
     TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Quick), int(decoded.scope.keys.automatic));
 }
 
+// Settings > Display > Scope shortcuts > F4 hold: all destinations including Decoder round-trip through
+// settings.json, and unknown or malformed values fall back to Cursor settings without dropping sibling keys.
+void test_scope_f4_hold_shortcuts_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::ScopeKeys, Action::ShortcutHold);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::ShortcutHold), int(settings.entry(row).action));
+    TEST_ASSERT_EQUAL(int(TextId::SettingsF4Hold), int(settings.entry(row).name));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_EQUAL(int(ScopeKeys::Shortcut::Cursors), int(initial.scope.keys.shortcut));
+    initial.scope.keys.automatic = ScopeKeys::Auto::Classic;
+    initial.scope.keys.keepZoom = true;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+
+    struct Case { ScopeKeys::Shortcut shortcut; const char *label; const char *key; };
+    const Case expected[] = {
+        {ScopeKeys::Shortcut::Cursors, "Cursor settings", "cursor_settings"},
+        {ScopeKeys::Shortcut::Measurements, "Measurements", "measurements"},
+        {ScopeKeys::Shortcut::Acquisition, "Acquisition", "acquisition"},
+        {ScopeKeys::Shortcut::Decoder, "Decoder", "decoder"},
+        {ScopeKeys::Shortcut::RecordMemory, "Record memory", "record_memory"},
+        {ScopeKeys::Shortcut::Interleave, "Interleave CH1", "interleave_ch1"},
+    };
+    unsigned count = 0;
+    for (const auto &c : expected) count += ScopeKeys::available(c.shortcut);
+    TEST_ASSERT_EQUAL_UINT(count, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    TEST_ASSERT_FALSE(rows.choose(row, count));
+
+    static char json[PreferencesJson::MaxBytes + 1];
+    unsigned option = 0;
+    for (const auto &c : expected) {
+        if (!ScopeKeys::available(c.shortcut)) continue;
+        char name[32];
+        rows.optionName(row, option, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(c.label, name);
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL(int(c.shortcut), int(rows.preferences().scope.keys.shortcut));
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        char needle[40];
+        std::snprintf(needle, sizeof needle, "\"f4_hold\": \"%s\"", c.key);
+        TEST_ASSERT_NOT_NULL_MESSAGE(std::strstr(json, needle), c.key);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(int(c.shortcut), int(decoded.scope.keys.shortcut));
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom);
+        TEST_ASSERT_TRUE(decoded.scope.keys == rows.preferences().scope.keys);
+        ++option;
+    }
+
+    const char *invalid[] = {nullptr, "\"unknown_panel\"", "1", "true", "null", "{}"};
+    for (const char *value : invalid) {
+        const int bytes = value
+            ? std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\","
+                  "\"keep_zoom\":true,\"f4_hold\":%s}}}", value)
+            : std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\",\"keep_zoom\":true}}}");
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, size_t(bytes), decoded));
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Shortcut::Cursors), int(decoded.scope.keys.shortcut));
+        TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom);
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    }
+}
+
 // Issue #362: Settings > Device > Power > 1 kHz reference, after Generator at startup. On by default; the
 // toggle changes only the automatic reference square, never the manual generator settings, and is saved.
 void test_power_generator_reference_setting_round_trip() {
@@ -732,6 +815,7 @@ int main() {
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
     RUN_TEST(test_scope_auto_offset_setting_round_trip);
+    RUN_TEST(test_scope_f4_hold_shortcuts_round_trip);
     RUN_TEST(test_power_generator_reference_setting_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
     RUN_TEST(test_voltage_warning_settings_round_trip);
