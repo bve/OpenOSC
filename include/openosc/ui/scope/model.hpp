@@ -44,6 +44,11 @@ struct CursorReadout {
     bool frequencyValid=false;
     double deltaDecibels=0;
     bool decibelsValid=false;
+    // The actual values at A, B (time or frequency) and a, b (level), each valid with its delta's flag.
+    // Time is 0 at the trigger (Roll: the newest point); level is in volts when voltsValid, else codes
+    // (or dBFS with decibelsValid).
+    double timeA = 0, timeB = 0, frequencyA = 0, frequencyB = 0;
+    double levelACodes = 0, levelBCodes = 0, levelAVolts = 0, levelBVolts = 0, levelADecibels = 0, levelBDecibels = 0;
 };
 struct Statistics {
     uint32_t frames = 0, projections = 0, sourceReads = 0, columns = 0, drawBatches = 0, fftCalculations = 0;
