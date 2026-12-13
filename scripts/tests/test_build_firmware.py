@@ -103,12 +103,14 @@ def write_builds(build, target, app_environment, version="0.23.4", chip_id=None)
 
 class WirelessModuleTargets(unittest.TestCase):
     def test_release_names_keep_the_esp32_c3_layout(self):
-        self.assertEqual([target.key for target in fw.ESP_TARGETS], ["esp32c3", "esp32s3"])
+        self.assertEqual([target.key for target in fw.ESP_TARGETS], ["esp32c3", "esp32s3", "esp32c5"])
         expected = {
             "esp32c3": ("OpenOSC-ESP32-C3-v1.2.3.zip", "OpenOSC-Companion-ESP32-C3-USB.bin",
                         "esp32c3-supermini", "esp32c3-supermini-panel", "esp32c3-recovery"),
             "esp32s3": ("OpenOSC-ESP32-S3-v1.2.3.zip", "OpenOSC-Companion-ESP32-S3-USB.bin",
                         "esp32s3-supermini", "esp32s3-supermini-panel", "esp32s3-recovery"),
+            "esp32c5": ("OpenOSC-ESP32-C5-v1.2.3.zip", "OpenOSC-Companion-ESP32-C5-USB.bin",
+                        "esp32c5-supermini", "esp32c5-supermini-panel", "esp32c5-recovery"),
         }
         for target in fw.ESP_TARGETS:
             with self.subTest(target=target.chip):
@@ -127,8 +129,8 @@ class WirelessModuleTargets(unittest.TestCase):
             self.assertIn(f"custom_panel_bundle = ../../build/{target.key}/panel/{fw.PANEL_ASSET}", config)
 
     def test_packaging_rejects_images_for_the_other_target(self):
-        c3, s3 = fw.ESP_TARGETS
-        for target, other in ((c3, s3), (s3, c3)):
+        for target in fw.ESP_TARGETS:
+            other = next(item for item in fw.ESP_TARGETS if item is not target)
             with self.subTest(target=target.chip), TemporaryDirectory() as directory, \
                  patch.object(fw, "ROOT", Path(directory)):
                 build = Path(directory) / "pio"
@@ -138,8 +140,8 @@ class WirelessModuleTargets(unittest.TestCase):
                 self.assertFalse(target.output().exists())
 
     def test_packaging_merges_each_target_at_its_partitions(self):
-        layout = fw.partitions()
         for target in fw.ESP_TARGETS:
+            layout = fw.partitions(target)
             with self.subTest(target=target.chip), TemporaryDirectory() as directory, \
                  patch.object(fw, "ROOT", Path(directory)):
                 build = Path(directory) / "pio"
@@ -149,7 +151,8 @@ class WirelessModuleTargets(unittest.TestCase):
                                  [target.image("-USB"), target.image(), target.image("-Recovery")])
                 merged = usb.read_bytes()
                 bootloader = (build / target.recovery / "bootloader.bin").read_bytes()
-                self.assertEqual(merged[:len(bootloader)], bootloader)
+                offset = target.bootloader_offset
+                self.assertEqual(merged[offset:offset + len(bootloader)], bootloader)
                 for name, image in (("factory", recovery), ("companion", ota)):
                     offset = layout[name][0]
                     self.assertEqual(merged[offset:offset + image.stat().st_size], image.read_bytes())
@@ -200,7 +203,8 @@ class ReleaseStaging(unittest.TestCase):
             fw.stage_release(self.version, self.esp_packages(root), release)
             assets = release / "assets"
             names = sorted(path.name for path in assets.iterdir())
-            self.assertEqual(names, [f"OpenOSC-ESP32-C3-v{self.version}.zip", f"OpenOSC-ESP32-S3-v{self.version}.zip",
+            self.assertEqual(names, [f"OpenOSC-ESP32-C3-v{self.version}.zip", f"OpenOSC-ESP32-C5-v{self.version}.zip",
+                                     f"OpenOSC-ESP32-S3-v{self.version}.zip",
                                      f"OpenOSC-Firmware-ZT703S-v{self.version}.OSC"])
             self.assertEqual(list(self.manifest(release)), names)
             for name, digest in self.manifest(release).items():
@@ -225,6 +229,7 @@ class ReleaseStaging(unittest.TestCase):
             manifest = self.manifest(release)
             self.assertEqual(list(manifest), sorted(path.name for path in assets.iterdir()))
             self.assertEqual(set(manifest), {firmware.name, f"OpenOSC-ESP32-C3-v{self.version}.zip",
+                                             f"OpenOSC-ESP32-C5-v{self.version}.zip",
                                              f"OpenOSC-ESP32-S3-v{self.version}.zip"})
             for name, digest in manifest.items():
                 self.assertEqual(digest, sha256((assets / name).read_bytes()).hexdigest())

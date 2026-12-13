@@ -43,12 +43,13 @@ jobs:
                 "esp32c3-addon.bin": "ESP32C3",
                 "esp32c3-addon-app.bin": "ESP32C3",
                 "esp32c3-addon-recovery.bin": "ESP32C3",
-                "openosc-esp32-s3.zip": "ESP32S3"
+                "openosc-esp32-s3.zip": "ESP32S3",
+                "openosc-esp32-c5.zip": "ESP32C5"
               }[.];
 
             reduce (.[][] | select(.draft == false) | .assets[]) as $asset (
               # Historical downloads include 17 from the replaced v0.23.3 ESP32-C3 ZIP.
-              {total: 46, ZT703S: 9, ZT706S: 4, localized: 0, ESP32C3: 17, ESP32S3: 0};
+              {total: 46, ZT703S: 9, ZT706S: 4, localized: 0, ESP32C3: 17, ESP32S3: 0, ESP32C5: 0};
               .total += $asset.download_count |
               ($asset.name | download_bucket) as $bucket |
               if $bucket then .[$bucket] += $asset.download_count else . end

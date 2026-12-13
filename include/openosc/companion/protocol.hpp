@@ -16,8 +16,17 @@ inline constexpr unsigned NetworkNameOffset = LegacyApPasswordOffset + LegacyApP
 inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
-    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold
+    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold,
+    WifiBand
 };
+// WifiBand: an empty request reads the access-point band; one byte (WifiBand) sets it. The reply is
+// {result, band, support}. support bit WifiBand5GHz means the module can use 5 GHz. Station mode is
+// not locked to this band. A module that does not know the command answers Failed.
+// Network: one byte {index} replies with the name at data[4]. Two bytes {index, 1} reply
+// {index, security, rssi, band mask, generation, 2.4 GHz channel, 5 GHz channel, name}.
+// The mask is WifiBand24Bit and/or WifiBand5Bit. Older modules answer Failed to the two-byte form.
+// Join: {ssid length, ssid, password}. A module that answered WifiBand also accepts
+// {0, ssid length, channel, ssid, password}; channel 0 leaves the band to the scan.
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks
 // for a lower one). After its Ok reply the module runs at the agreed speed. It returns to Baud by

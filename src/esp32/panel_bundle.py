@@ -9,6 +9,6 @@ if not env.IsCleanTarget() and not bundle.is_file():  # noqa: F821
     print(
         f"Error: OpenOSC Panel bundle not found at {bundle}\n"
         "Run `python3 scripts/build_firmware.py --esp32-only --panel` from the repository root to download "
-        "the official OpenOSC Panel release and build the ESP32-C3 and ESP32-S3 images."
+        "the official OpenOSC Panel release and build the ESP32-C3, ESP32-S3 and ESP32-C5 images."
     )
     env.Exit(1)  # noqa: F821

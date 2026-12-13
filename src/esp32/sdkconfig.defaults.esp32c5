@@ -1,0 +1,6 @@
+# ESP32-C5 (2.4 GHz and 5 GHz Wi-Fi 6), 4 MiB flash. ESP-IDF loads this after sdkconfig.defaults.
+# Recovery is larger than on the ESP32-C3, so this target has its own partition table.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-esp32c5.csv"
+# GPIO7 is a strapping pin on the ESP32-C5. The factory-reset (ESP Recovery) pin is GPIO10.
+CONFIG_BOOTLOADER_NUM_PIN_FACTORY_RESET=10
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
