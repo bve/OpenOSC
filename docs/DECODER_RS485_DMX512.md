@@ -131,6 +131,18 @@ strip label is the START code and the slot count, for example `SC00 512`.
 
 RS-485 shows the UART results: `PE`, `FE`, `BRK`, `?` and so on.
 
+In **Table** during **RUN** with finite captures, RS-485 keeps up to 12 recent rows from
+bursts with at least one character time of idle visible on both sides. Earlier rows are
+marked `hist`. A cut burst produces a warning and its fragment remains in the current
+result. Capture-relative times and Detail apply to the current record. **HOLD**, **Roll**
+and **Split** show the current result.
+
+For sparse traffic, set the baud rate and polarity, then press **AUTO** in the live RS-485
+**Table**. The preset uses the end of idle as the trigger and sets the timebase for at least
+32 characters and a trailing idle gap, subject to the available sampling rate. With **Receiver
+RO**, it uses the decoder's input and threshold. With **CH1 − CH2**, first set the Scope trigger
+source and level to cross the signal on either bus line. Increase the timebase for longer bursts.
+
 ## CSV and SCPI
 
 - `DEC:PROT?` reports `RS485` or `DMX512`. The CSV protocol names are `rs485` and `dmx512`.
