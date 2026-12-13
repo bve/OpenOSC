@@ -24,7 +24,7 @@ constexpr int32_t BatteryOffsetStepMv = 5;
 constexpr TextId AutoKeys[] = {TextId::AutoKeyQuick, TextId::AutoKeyClassic};
 constexpr TextId ResetHolds[] = {TextId::ResetHomeView, TextId::ResetZoomPan};
 constexpr TextId Shortcuts[] = {TextId::ShortcutCursorSettings, TextId::ShortcutMeasurements, TextId::ShortcutAcquisition,
-                                TextId::SettingsRecordMemory, TextId::SettingsInterleaveCh1};
+                                TextId::AnalyzeDecoder, TextId::SettingsRecordMemory, TextId::SettingsInterleaveCh1};
 static_assert(sizeof AutoKeys / sizeof *AutoKeys == unsigned(ScopeKeys::Auto::Count) &&
               sizeof ResetHolds / sizeof *ResetHolds == unsigned(ScopeKeys::Reset::Count) &&
               sizeof Shortcuts / sizeof *Shortcuts == unsigned(ScopeKeys::Shortcut::Count));

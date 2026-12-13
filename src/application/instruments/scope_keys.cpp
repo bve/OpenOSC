@@ -529,6 +529,9 @@ void ApplicationController::openShortcut(uint32_t) {
         openPanel(Panel::Acquisition, acquisitionEditor_,
                   destination == Shortcut::RecordMemory ? ui::AcquisitionEditor::Memory : ui::AcquisitionEditor::Timebase);
         return;
+    case Shortcut::Decoder:
+        openDecoder(0);
+        return;
     case Shortcut::Interleave: // Settings > Device > Performance, where the board has that control.
         state_.settingsOpen = true;
         settingsMenu_.open(ui::SettingsPage::Performance, ui::SettingsAction::Interleave);

@@ -11,7 +11,7 @@ struct ScopeKeys {
     // F2 hold: Home view (both zero lines centred, pan and zoom reset) or only the zoom and pan.
     enum class Reset : uint8_t { Home, ZoomPan, Count };
     // F4 hold: the editor it opens for review. Interleave only where the board has that control.
-    enum class Shortcut : uint8_t { Cursors, Measurements, Acquisition, RecordMemory, Interleave, Count };
+    enum class Shortcut : uint8_t { Cursors, Measurements, Acquisition, Decoder, RecordMemory, Interleave, Count };
     Auto automatic = Auto::Quick;
     Reset reset = Reset::Home;
     Shortcut shortcut = Shortcut::Cursors;
