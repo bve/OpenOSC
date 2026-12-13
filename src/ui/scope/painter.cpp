@@ -1,4 +1,5 @@
 #include "openosc/ui/scope/painter.hpp"
+#include "openosc/ui/text_direction.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/i18n/text.hpp"
 #include <algorithm>
@@ -21,7 +22,7 @@ void Painter::draw() {
     const auto &view = model_.viewport();
     const bool ready = model_.hasFrame() && view.width == lv_area_get_width(&area_) && view.height == lv_area_get_height(&area_);
     const auto mode = model_.options().mode;
-    const bool plot = !empty(clipped), spectrumOnly = mode == Mode::Spectrum;
+    const bool plot = !empty(clipped), spectrumOnly = model_.options().spectrumOnly();
     if (plot) {
         layer_->_clip_area = clipped;
         model_.statistics().drawBatches = 0;
@@ -34,6 +35,7 @@ void Painter::draw() {
         if (!ready)
             text(tr(TextId::NoData), std::max<int>(2, (lv_area_get_width(&area_) - 60) / 2),
                  lv_area_get_height(&area_) / 2 - 6, palette_.readout);
+        else if (mode == Mode::Waterfall) waterfall();
         else if (spectrumOnly) spectrum();
         else traces();
         // The overlay's spectrum spans the whole width over its own frequency axis: the words
@@ -90,7 +92,7 @@ void Painter::text(const char *value, int x, int y, uint32_t color, int width, b
     lv_area_t box = {area_.x1 + x, area_.y1 + y, area_.x1 + x + width - 1, area_.y1 + y + 13};
     if (solid) fill(box, palette_.background);
     lv_draw_label_dsc_t descriptor;
-    lv_draw_label_dsc_init(&descriptor);
+    ui::TextDirection::init(descriptor);
     descriptor.font = ui::Elements::font(size);
     descriptor.color = lv_color_hex(color);
     descriptor.text = value;

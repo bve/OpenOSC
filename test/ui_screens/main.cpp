@@ -1,5 +1,5 @@
 // The main screens in every language of locales/languages.json, drawn by the real views
-// (scripts/test_ui_screens.py builds and runs this): Scope with a record, its FFT and Trigger panel,
+// (scripts/test_ui_screens.py builds and runs this): Scope with a record, its FFT, FFT waterfall and Trigger panel,
 // the DMM digital, analog and live trend, the generator and its Wave panel, the Bode plot, results and table, the
 // decoder's panel, table and strip with decoded events, and a long notice.
 // Gate for each language: no critical overflow (a setting, value, reading, state or warning that does
@@ -21,6 +21,8 @@
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
 #include "openosc/ui/screens/meter_screen.hpp"
+#include "openosc/ui/scope/controls.hpp"
+#include "src/display/lv_display_private.h" // The display's invalidated areas (the waterfall's repaint).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -426,6 +428,260 @@ bool generatorStates(ApplicationView &view, const Theme &theme) {
     if (ok) std::puts("Generator state: localized badge and Output card, including communication and hardware status");
     return ok;
 }
+// The FFT waterfall (GitHub #571) through the real Scope view: one row per record and none for a repaint
+// or a held repaint; a new row repaints its band and the sweep marker only; the waterfall's own settings
+// and another frequency axis clear it, a trace's settings keep it; rows are drawn from its palette; the
+// trails it borrowed are zero again in Y-T.
+bool waterfallView(ApplicationView &view, lv_display_t *display, const Theme &theme, scope::FrameMetadata m,
+                   const uint16_t *const *banks, unsigned samples) {
+    bool ok = true;
+    const auto fail = [&](const char *what) { std::printf("Waterfall FAILED: %s\n", what); ok = false; };
+    view.build(theme);
+    view.measurement(ApplicationState{});
+    auto &widget = view.waveform();
+    const auto &model = widget.model();
+    const auto record = [&](uint32_t sequence, bool held) {
+        m.sequence = sequence;
+        widget.trigger(scope::Channel::Ch1, 12); // The controller passes the level with every frame (showTrigger).
+        view.capture(scope::FrameView(m, banks, samples), held, 0, DataStatus::Ok);
+        return model.waterfall().count();
+    };
+    auto options = widget.options();
+    options.persistenceMs = plot::InfinitePersistence; // Y-T trails first, in the bitmap the waterfall borrows.
+    widget.configure(options);
+    record(1, false);
+    if (!model.storage().persistence.hasPixels()) fail("Y-T drew no trail");
+    plot::Controls controls;
+    controls.options = options;
+    controls.adjust(plot::Controls::View, -1); // Y-T steps back to the last view.
+    char name[32];
+    controls.choiceName(plot::Controls::View, controls.choice(plot::Controls::View), name, sizeof name);
+    if (controls.options.mode != plot::Mode::Waterfall || controls.choices(plot::Controls::View) != 5 ||
+        std::strcmp(name, tr(TextId::ControlsWaterfall)) != 0)
+        fail("View does not list Waterfall last");
+    options = controls.options;
+    widget.configure(options);
+    if (record(1, false) != 1 || model.storage().persistence.hasPixels()) fail("the shown record did not make the first row");
+    if (record(2, false) != 2 || record(2, false) != 2) fail("a record added no row, or a repaint added one");
+    const auto plot = widget.plotArea();
+    const unsigned first = model.waterfall().head();
+    lv_refr_now(display);
+    if (record(3, false) != 3) fail("the third record added no row");
+    bool repainted = false;
+    for (uint32_t i = 0; i < display->inv_p; ++i) {
+        const auto &a = display->inv_areas[i];
+        if (a.x2 < plot.x1 || a.x1 > plot.x2 || a.y2 < plot.y1 || a.y1 > plot.y2) continue;
+        repainted = true;
+        if (a.y1 < plot.y1 + int(first) || a.y2 > plot.y1 + int(first) + 1) fail("a new row repainted more than its band and the marker");
+    }
+    if (!repainted) fail("a new row repainted nothing");
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(display);
+    // The 16 kHz tone at 1 kHz bins, 300 columns over 1024 bins: a bright column near x = 5, a dark floor.
+    const uint8_t *row = model.waterfall().row(0);
+    const unsigned width = model.viewport().width;
+    const auto peak = row ? std::max_element(row, row + width) - row : -1;
+    if (!row || peak < 3 || peak > 7 || row[peak] < 48 || row[width / 2] > 8) fail("the first row's levels do not show the tone");
+    bool palette = true;
+    for (unsigned x = 0; row && x < width; ++x)
+        palette &= front[(plot.y1) * 320 + plot.x1 + int(x)] == plot::WaterfallPalette[row[x]];
+    if (!palette) fail("the first row is not drawn from the palette");
+    const auto readout = widget.palette().readout;
+    const uint16_t ink = uint16_t(((readout >> 8) & 0xf800) | ((readout >> 5) & 0x07e0) | ((readout >> 3) & 0x001f));
+    if (front[(plot.y1 + int(model.waterfall().head())) * 320 + plot.x1 + int(width / 2)] != ink) fail("no sweep marker under the newest row");
+    // A trace's scale keeps the rows; the waterfall's zoom and grid shape clear them, and the shown record
+    // makes the first row again.
+    options.channels[1].gainPercent = 200;
+    widget.configure(options);
+    if (record(3, false) != 3) fail("a CH2 gain change cleared the rows");
+    options.zoom = 2;
+    widget.configure(options);
+    if (record(3, false) != 1) fail("zoom kept rows of another frequency axis");
+    options.squareGrid = true;
+    widget.configure(options);
+    if (record(3, false) != 1 || model.waterfall().width() != model.viewport().width) fail("the square grid kept the old rows");
+    // The analog gain changes the meaning of the levels even with the same frequency bins.
+    record(4, false);
+    const double spacing = model.spectrum().binHz;
+    m.channels[0].millivoltsPerDivision *= 2;
+    m.channels[0].voltsPerCode *= 2;
+    if (record(5, false) != 1 || model.spectrum().binHz != spacing)
+        fail("another input range with the same bins kept the old rows");
+    // Another sample rate is another axis: its first record starts again.
+    record(6, false);
+    m.samplesPerSecond = {1024000, 1};
+    if (record(7, false) != 1) fail("another sample rate kept the rows");
+    // HOLD: a held repaint adds nothing; a Single (a new held record) adds its row.
+    if (record(8, false) != 2 || record(8, true) != 2 || record(9, true) != 3) fail("HOLD added a row or Single did not");
+    widget.clearHistory();
+    if (model.waterfall().count() || record(10, false) != 1) fail("Clear kept rows");
+    // Back to Y-T: the borrowed bitmap is zero before any trail.
+    options.mode = plot::Mode::Time;
+    widget.configure(options);
+    const auto &bitmap = model.storage().persistence;
+    if (std::any_of(bitmap.bytes(), bitmap.bytes() + bitmap.byteCount(), [](uint8_t b) { return b != 0; }))
+        fail("Y-T inherited waterfall bytes");
+    if (ok) std::puts("Waterfall: a row a record, band repaints, palette, clears on its own settings and axis, HOLD, Y-T trails clean");
+    return ok;
+}
+
+// Decoder annotation strip insets: all bottom-aligned plot overlays and Y-T+FFT stay above
+// DecodeStrip in Time and SpectrumOverlay modes, while Spectrum, XY and Waterfall hide the strip.
+bool decodeAnnotationInsets(ApplicationView &view, lv_display_t *display, const Theme &theme,
+                            const scope::FrameView &sineFrame, const scope::FrameMetadata &sineMetadata) {
+    const auto render = [&] {
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(display);
+    };
+    const auto drawn = [](uint32_t color) { return lv_color_to_u16(lv_color_hex(color)); };
+    const auto hasColor = [&](int x1, int y1, int x2, int y2, uint32_t color) {
+        const uint16_t want = drawn(color);
+        for (int y = y1; y <= y2; ++y)
+            for (int x = x1; x <= x2; ++x)
+                if (front[y * 320 + x] == want) return true;
+        return false;
+    };
+
+    static uint16_t zeros[4096]{};
+    const uint16_t *zeroBanks[] = {zeros, nullptr, nullptr, nullptr};
+    auto zeroMeta = sineMetadata;
+    zeroMeta.channels[1].enabled = false;
+    zeroMeta.sequence = 10;
+    const scope::FrameView zeroFrame(zeroMeta, zeroBanks, 4096);
+
+    view.build(theme);
+    view.measurement(ApplicationState{});
+    auto options = view.waveform().options();
+    options.mode = plot::Mode::Time;
+    options.squareGrid = false;
+    options.averaging = 1;
+    options.cursors = {};
+    view.waveform().inlineScales(false);
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+
+    const auto area = view.waveform().plotArea();
+    lv_area_t strip;
+    lv_obj_get_coords(view.decodeStrip().object(), &strip);
+    const int stripTop = area.y2 - ui::ScreenLayout::AnnotationStrip + 1;
+
+    bool ok = true;
+    const auto report = [&](const char *name, bool passed) {
+        std::printf("  decodeAnnotationInsets[%s]: %s\n", name, passed ? "PASS" : "FAIL");
+        ok &= passed;
+    };
+    const auto snap = [&](const char *name) {
+        if (screenshots) bmp(directory + "/decode-inset-" + std::string(name) + ".bmp");
+    };
+
+    // 1. Strip visibility by plot mode.
+    const bool timeShown = view.decodeStrip().visible() && strip.y2 == area.y2 &&
+                           lv_area_get_height(&strip) == ui::ScreenLayout::AnnotationStrip;
+    options.mode = plot::Mode::Spectrum;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    const bool fftHidden = !view.decodeStrip().visible();
+    options.mode = plot::Mode::XY;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    const bool xyHidden = !view.decodeStrip().visible();
+    options.mode = plot::Mode::Waterfall;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    const bool waterfallHidden = !view.decodeStrip().visible();
+    options.mode = plot::Mode::SpectrumOverlay;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    const bool overlayShown = view.decodeStrip().visible();
+    report("mode_visibility", timeShown && fftHidden && xyHidden && waterfallHidden && overlayShown);
+
+    // 2. Cursor readouts above strip.
+    options.mode = plot::Mode::Time;
+    options.averaging = 1;
+    options.cursors.time = true;
+    options.cursors.voltage = true;
+    options.cursors.xA = 350;
+    options.cursors.xB = 650;
+    options.cursors.yA = 250;
+    options.cursors.yB = 450;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+    snap("cursor_readouts");
+    const bool dtAbove = hasColor(area.x1 + 4, stripTop - 15, area.x1 + 60, stripTop - 1, theme.cursor);
+    const bool dvAbove = hasColor(area.x1 + 4, stripTop - 29, area.x1 + 60, stripTop - 16, theme.cursor);
+    report("cursor_readouts", dtAbove && dvAbove);
+
+    // 3. Bottom-edge level cursor 'a' tag flipped above strip.
+    options.cursors.time = false;
+    options.cursors.voltage = true;
+    options.cursors.yA = 960;
+    options.cursors.yB = 200;
+    view.waveform().configure(options);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+    snap("level_cursor_tag");
+    report("level_cursor_tag", hasColor(area.x2 - 14, stripTop - 15, area.x2, stripTop - 1, theme.cursor));
+
+    // 4. AVG indicator + cursor readout stacking.
+    options.averaging = 4;
+    options.cursors.time = true;
+    options.cursors.voltage = false;
+    options.cursors.xA = 350;
+    options.cursors.xB = 650;
+    view.waveform().configure(options);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+    snap("avg_and_cursors");
+    const bool avgShown = hasColor(area.x1 + 8, stripTop - 14, area.x1 + 38, stripTop - 1, theme.foreground);
+    const bool dtStacked = hasColor(area.x1 + 4, stripTop - 29, area.x1 + 60, stripTop - 15, theme.cursor);
+    report("avg_and_cursors", avgShown && dtStacked);
+
+    // 5. Bottom clip arrow 'v' above strip.
+    options.averaging = 1;
+    options.cursors.time = false;
+    options.cursors.voltage = false;
+    options.channels[0].positionPermille = 1200;
+    view.waveform().configure(options);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+    snap("clip_arrow");
+    report("clip_arrow", hasColor(area.x2 - 14, stripTop - 14, area.x2, stripTop - 1, theme.channel1));
+
+    // 6. Y-T+FFT scaled spectrum baseline & -80 label above strip.
+    options.channels[0].positionPermille = 500;
+    options.mode = plot::Mode::SpectrumOverlay;
+    options.spectrum.window = scope::SpectrumWindow::Blackman;
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    view.capture(sineFrame, true, 0, DataStatus::Ok);
+    render();
+    snap("ytfft_overlay");
+    const int width = lv_area_get_width(&area);
+    const bool baselineAbove = hasColor(area.x1 + width / 2, stripTop - 3, area.x2 - 40, stripTop - 1, theme.math);
+    const bool dbLabelAbove = hasColor(area.x2 - 36, stripTop - 28, area.x2 - 2, stripTop - 15, theme.foreground);
+    report("ytfft_overlay", baselineAbove && dbLabelAbove);
+
+    // 7. Legacy inline scales above strip.
+    options.mode = plot::Mode::Time;
+    view.waveform().inlineScales(true);
+    view.waveform().configure(options);
+    view.decoder(true, decoding::View::Annotations);
+    view.capture(zeroFrame, false, 0, DataStatus::Ok);
+    render();
+    snap("legacy_scales");
+    const bool chScaleAbove = hasColor(area.x1 + 4, stripTop - 14, area.x1 + 60, stripTop - 1, theme.channel1);
+    const bool tbScaleAbove = hasColor(area.x2 - 98, stripTop - 14, area.x2 - 4, stripTop - 1, theme.foreground);
+    report("legacy_scales", chScaleAbove && tbScaleAbove);
+
+    view.decoder(false, decoding::View::Annotations);
+    view.waveform().inlineScales(false);
+    std::printf("Decoder annotation strip insets: %s\n", ok ? "passed" : "FAILED");
+    return ok;
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -530,8 +786,10 @@ int main(int argc, char **argv) {
         }
         std::puts("Auto HD/Peak: a clean Single after a noisy RUN shows aHD, graded and not, after a repaint too");
     }
+    if (!waterfallView(view, display, theme, metadata, banks, Samples)) return 1;
     if (!meterPalettes(view, display, theme)) return 1;
     if (!generatorStates(view, theme)) return 1;
+    if (!decodeAnnotationInsets(view, display, theme, frame, metadata)) return 1;
     auto *report = std::fopen((directory + "/report.tsv").c_str(), "w");
     if (!report) return 2;
     std::fprintf(report, "language\tscreen\tcomponent\toutcome\tcritical\tbox_w\ttext_w\ttext\n");
@@ -636,6 +894,16 @@ int main(int argc, char **argv) {
         }
         shot(display);
         view.decoder(false, decoding::View::Split);
+        // The FFT waterfall with a sweep of rows, its frequency strip and the Analyze card's view name.
+        fresh();
+        begin("scope-waterfall");
+        view.measurement(state);
+        auto waterfall = view.waveform().options();
+        waterfall.mode = plot::Mode::Waterfall;
+        view.waveform().configure(waterfall);
+        auto rows = metadata;
+        for (unsigned i = 0; i < 40; ++i, ++rows.sequence) view.capture(scope::FrameView(rows, banks, Samples), false, 0, DataStatus::Ok);
+        shot(display);
         // The decoder over the record: its table and strip, then its panel.
         fresh();
         begin("decoder");

@@ -10,6 +10,9 @@
         {"code": "fr", "complete": true},
         {"code": "sk", "complete": true},
         {"code": "it", "complete": true},
-        {"code": "ko", "complete": true}
+        {"code": "ko", "complete": true},
+        {"code": "nl", "complete": true},
+        {"code": "pl", "complete": true},
+        {"code": "fa", "complete": true, "default_build": false}
     ]
 }

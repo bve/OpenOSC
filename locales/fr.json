@@ -1390,6 +1390,7 @@
         "controls_rendering": "Rendu acquisition",
         "controls_history": "Historique",
         "controls_fft": "FFT",
+        "controls_waterfall": "Cascade",
         "controls_counter": "Fréquencemètre",
         "controls_section": "Section",
         "controls_trace": "Tracé",
