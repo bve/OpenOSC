@@ -1,6 +1,6 @@
 set(common_sources "http_origin.cpp" "local_name.cpp" "network_identity.cpp" "ota/boot.cpp" "ota/upload.cpp" "ota/web_network.cpp")
 set(common_requires esp_driver_gpio esp_http_server esp_hw_support esp_wifi esp_event
-                    esp_netif esp_timer nvs_flash lwip bootloader_support app_update)
+                    esp_netif esp_timer nvs_flash lwip bootloader_support app_update spi_flash)
 if(OPENOSC_COMPANION_RECOVERY)
     idf_component_register(SRCS ${common_sources} "ota/recovery.cpp" "ota/partition_migration.cpp"
         INCLUDE_DIRS "." "../../../include" REQUIRES ${common_requires})
@@ -24,3 +24,9 @@ else()
     endif()
 endif()
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
+if(IDF_TARGET STREQUAL "esp32c5" AND NOT OPENOSC_COMPANION_RECOVERY)
+    # ESP-IDF 5.5's esp32c5 hal/gpio_ll.h leaves fields of a register union unset. C++ reports that
+    # from the SWD probe, which includes the header. The ESP32-C3 and ESP32-S3 headers do not.
+    set_source_files_properties("swd/dap_probe.cpp" "swd/swd_service.cpp"
+        TARGET_DIRECTORY ${COMPONENT_LIB} PROPERTIES COMPILE_OPTIONS "-Wno-missing-field-initializers")
+endif()

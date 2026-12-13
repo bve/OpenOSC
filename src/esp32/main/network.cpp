@@ -82,6 +82,9 @@ bool Network::initialize() {
     wifiPower_ = savedWifiPower(nvs_);
     uint32_t policy;
     if (nvs_get_u32(nvs_, RoamingKey, &policy) == ESP_OK) roamingPolicy_ = RoamingSettings::fromWord(policy).word();
+    wifiBand_ = savedWifiBand(nvs_);
+    uint8_t channel = 0;
+    if (nvs_get_u8(nvs_, StationChannelKey, &channel) == ESP_OK) stationChannel_ = channel;
     uint8_t user = 0;
     if (nvs_get_u8(nvs_, "idle", &user) == ESP_OK && idleValid(user)) idle_ = user;
     if (nvs_get_u8(nvs_, "tcp", &user) == ESP_OK) tcp_ = user == 1;
@@ -107,6 +110,11 @@ bool Network::start(wifi_mode_t value) {
     if (!up_) {
         if (esp_wifi_start() != ESP_OK) return false;
         up_ = true;
+        // 2.4 GHz chips leave the radio as the driver started it. A dual-band chip keeps both bands.
+        if (wifiSupports5GHz() && enableDualBand() != ESP_OK) {
+            wifiOff();
+            return false;
+        }
         if (esp_wifi_set_max_tx_power(wifiPower()) != ESP_OK) {
             wifiOff();
             return false;
@@ -146,8 +154,8 @@ bool Network::mode(Mode value, uint32_t now) {
     if (value == Mode::Off) return true;
     wifi_config_t config{};
     const bool access = value == Mode::AccessPoint;
-    if (access) accessPointSettings(config, name_, apPassword_);
-    else stationSettings(config, ssid_, password_);
+    if (access) accessPointSettings(config, name_, apPassword_, wifiBand());
+    else stationSettings(config, ssid_, password_, stationChannel_);
     const auto radioMode = access ? WIFI_MODE_AP : WIFI_MODE_STA;
     announceHostname();
     if (esp_wifi_set_mode(radioMode) != ESP_OK ||
@@ -166,14 +174,16 @@ bool Network::mode(Mode value, uint32_t now) {
     return true;
 }
 
-bool Network::join(const char *ssid, const char *password, uint32_t now) {
+bool Network::join(const char *ssid, const char *password, uint32_t now, uint8_t channel) {
     const size_t size = std::strlen(ssid), secret = std::strlen(password);
     if (!size || size > SsidBytes || secret > PasswordBytes || (secret && secret < 8)) return false;
     std::memcpy(ssid_, ssid, size + 1);
     std::memcpy(password_, password, secret + 1);
+    stationChannel_ = channel;
     return mode(Mode::Station, now) &&
            nvs_set_str(nvs_, "ssid", ssid_) == ESP_OK &&
            nvs_set_str(nvs_, "password", password_) == ESP_OK &&
+           nvs_set_u8(nvs_, StationChannelKey, channel) == ESP_OK &&
            nvs_commit(nvs_) == ESP_OK;
 }
 
@@ -283,6 +293,15 @@ bool Network::saveRoamingSettings(const RoamingSettings &settings) {
     roamingPolicy_ = policy;
     return true;
 }
+bool Network::wifiBandSupported() const { return wifiSupports5GHz(); }
+bool Network::setWifiBand(uint8_t value, uint32_t now) {
+    if (!wifiBandValid(value) || (wifiBandIs5GHz(value) && !wifiSupports5GHz())) return false;
+    if (value == wifiBand()) return true;
+    if (nvs_set_u8(nvs_, WifiBandKey, value) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
+    wifiBand_ = value;
+    // The choice is the access point's channel. Station mode keeps both bands.
+    return mode_ != Mode::AccessPoint || mode(Mode::AccessPoint, now);
+}
 bool Network::setWifiPower(uint8_t value) {
     if (!wifiPowerValid(value)) return false;
     const uint8_t previous = wifiPower();
@@ -334,11 +353,46 @@ bool Network::setDevelopment(bool enabled, uint32_t now) {
     developmentEnabled_.store(enabled);
     return true;
 }
+void Network::publishScan() {
+    static wifi_ap_record_t found[32];
+    uint16_t count = 32;
+    if (esp_wifi_scan_get_ap_records(&count, found) != ESP_OK) { count_ = 0; return; }
+    ScannedNetwork grouped[32]{};
+    unsigned used = 0;
+    for (uint16_t i = 0; i < count; ++i) {
+        const auto &ap = found[i];
+        const auto length = strnlen(reinterpret_cast<const char *>(ap.ssid), SsidBytes);
+        if (!length) continue;
+        ScannedNetwork *row = nullptr;
+        for (unsigned g = 0; g < used; ++g)
+            if (!std::strncmp(grouped[g].ssid, reinterpret_cast<const char *>(ap.ssid), SsidBytes)) { row = grouped + g; break; }
+        if (!row) {
+            if (used == sizeof grouped / sizeof *grouped) continue;
+            row = grouped + used++;
+            std::memcpy(row->ssid, ap.ssid, length);
+        }
+        const bool five = bandOf(ap) == WifiBand::GHz5;
+        const bool had = row->bands & (five ? WifiBand5Bit : WifiBand24Bit);
+        row->bands |= five ? WifiBand5Bit : WifiBand24Bit;
+        auto &bandRssi = five ? row->rssi5 : row->rssi24;
+        auto &channel = five ? row->channel5 : row->channel24;
+        if (!had || ap.rssi >= bandRssi) { bandRssi = ap.rssi; channel = ap.primary; }
+        const auto security = uint8_t(wifiSecurity(ap.authmode));
+        if (ap.rssi >= row->rssi) {
+            row->rssi = ap.rssi;
+            if (security) row->security = security;
+        } else if (!row->security && security) row->security = security;
+        if (wifiGeneration(ap) > row->generation) row->generation = wifiGeneration(ap);
+    }
+    std::sort(grouped, grouped + used, [](const ScannedNetwork &a, const ScannedNetwork &b) { return a.rssi > b.rssi; });
+    count_ = std::min(used, unsigned(Networks));
+    std::copy_n(grouped, count_, networks_);
+}
 void Network::poll(uint32_t now, int8_t stationRssi) {
     const auto result = scanResult_.exchange(ScanResult::Pending);
     if (scanning_ && !roaming_.scanning() && result != ScanResult::Pending) {
-        uint16_t count = Networks;
-        count_ = result == ScanResult::Success && esp_wifi_scan_get_ap_records(&count, networks_) == ESP_OK ? count : 0;
+        if (result == ScanResult::Success) publishScan();
+        else count_ = 0;
         if (!count_) esp_wifi_clear_ap_list();
         scanning_ = false;
         if (mode_ == Mode::Off) wifiOff();

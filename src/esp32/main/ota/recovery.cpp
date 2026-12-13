@@ -68,7 +68,10 @@ public:
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
         const bool station = handoff_.mode == Mode::Station && nvs && savedStation(nvs, ssid, password);
         loadApPassword(nvs, apPassword_);
-        if (!forced) wifiPower_ = savedWifiPower(nvs);
+        if (!forced) {
+            wifiPower_ = savedWifiPower(nvs);
+            wifiBand_ = savedWifiBand(nvs);
+        }
         // The page a browser left for the update is found again under the saved name. A forced
         // Recovery answers at the default one, as the installation guide says.
         loadHostname(forced ? 0 : nvs, host_);
@@ -123,13 +126,15 @@ private:
             }
             if (esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, stationDisconnected, nullptr) != ESP_OK) return false;
             stationSettings(wifi, ssid, password);
-        } else accessPointSettings(wifi, name_, apPassword_);
+        } else accessPointSettings(wifi, name_, apPassword_, wifiBand_);
         if (sta) esp_netif_set_hostname(iface, host_); // The DHCP client name, for a lease taken afresh.
         localName_.advertise(host_);
         if (esp_wifi_init(&defaults) != ESP_OK || esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK ||
             esp_wifi_set_mode(sta ? WIFI_MODE_STA : WIFI_MODE_AP) != ESP_OK ||
             esp_wifi_set_config(sta ? WIFI_IF_STA : WIFI_IF_AP, &wifi) != ESP_OK ||
-            esp_wifi_start() != ESP_OK || esp_wifi_set_max_tx_power(wifiPower_) != ESP_OK ||
+            esp_wifi_start() != ESP_OK ||
+            (wifiSupports5GHz() && enableDualBand() != ESP_OK) ||
+            esp_wifi_set_max_tx_power(wifiPower_) != ESP_OK ||
             (sta && esp_wifi_connect() != ESP_OK)) {
             localName_.stop();
             return false;
@@ -171,6 +176,7 @@ private:
     ota::WebNetwork handoff_{};
     Mode mode_ = Mode::Off;
     uint8_t wifiPower_ = DefaultWifiPower;
+    uint8_t wifiBand_ = uint8_t(DefaultWifiBand);
     char name_[ApNameBytes + 1]{}, apPassword_[PasswordBytes + 1]{};
     httpd_handle_t server_ = nullptr;
     esp_netif_t *pinnedStation_ = nullptr;

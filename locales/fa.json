@@ -861,6 +861,60 @@
         "companion_wifi_mode": {
             "full": "حالت Wi-Fi"
         },
+        "companion_wifi_band": {
+            "full": "باند AP"
+        },
+        "companion_band_24": {
+            "full": "\u200E2.4 GHz\u200E"
+        },
+        "companion_band_5": {
+            "full": "\u200E5 GHz\u200E"
+        },
+        "companion_wifi_wep": {
+            "full": "\u200EWEP\u200E"
+        },
+        "companion_wifi_wpa": {
+            "full": "\u200EWPA\u200E"
+        },
+        "companion_wifi_wpa2": {
+            "full": "\u200EWPA2\u200E"
+        },
+        "companion_wifi_wpa_wpa2": {
+            "full": "\u200EWPA/WPA2\u200E"
+        },
+        "companion_wifi_wpa2_enterprise": {
+            "full": "\u200EWPA2 Enterprise\u200E"
+        },
+        "companion_wifi_wpa3": {
+            "full": "\u200EWPA3\u200E"
+        },
+        "companion_wifi_wpa2_wpa3": {
+            "full": "\u200EWPA2/WPA3\u200E"
+        },
+        "companion_wifi_wapi": {
+            "full": "\u200EWAPI\u200E"
+        },
+        "companion_wifi_owe": {
+            "full": "\u200EOWE\u200E"
+        },
+        "companion_wifi_wpa3_enterprise": {
+            "full": "\u200EWPA3 Enterprise\u200E"
+        },
+        "companion_wifi_4": {
+            "full": "\u200EWi-Fi 4\u200E"
+        },
+        "companion_wifi_5": {
+            "full": "\u200EWi-Fi 5\u200E"
+        },
+        "companion_wifi_6": {
+            "full": "\u200EWi-Fi 6\u200E"
+        },
+        "companion_wifi_channel": {
+            "full": "ch \u200E{channel}\u200E"
+        },
+        "companion_wifi_channels": {
+            "full": "ch \u200E{first}\u200E+\u200E{second}\u200E"
+        },
         "companion_wifi_scpi": {
             "full": "Wi-Fi SCPI"
         },

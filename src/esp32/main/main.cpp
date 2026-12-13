@@ -6,6 +6,7 @@
 #include "portal.hpp"
 #include "signal_snapshot.hpp"
 #include "openosc/companion/protocol.hpp"
+#include "wifi_settings.hpp"
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_sleep.h"
@@ -405,6 +406,7 @@ private:
             break;
         case PortalRequest::Action::Time: Network::setUtc(request.epoch); break;
         case PortalRequest::Action::WifiPower: network_.setWifiPower(request.power); break;
+        case PortalRequest::Action::WifiBand: network_.setWifiBand(request.band, now); break;
         case PortalRequest::Action::ApPassword: network_.setApPassword(request.password, now); break;
         case PortalRequest::Action::Development: network_.setDevelopment(request.mode, now); break;
         case PortalRequest::Action::StartSwd: break; // Handled in the main loop with the GPIO link state.
@@ -465,24 +467,37 @@ private:
             break;
         case Command::Scan: ok = r.size == 0 && network_.scan(); break;
         case Command::Network: {
-            const auto *ap = r.size == 1 ? network_.network(r.data[0]) : nullptr;
+            // {index, 1} adds the band mask, generation and channels. One byte keeps the original reply.
+            const bool detailed = r.size == 2 && r.data[1] == 1;
+            const auto *ap = (r.size == 1 || detailed) ? network_.network(r.data[0]) : nullptr;
             if (!ap) { ok = false; break; }
-            const auto bytes = strnlen(reinterpret_cast<const char *>(ap->ssid), SsidBytes);
+            const auto bytes = strnlen(ap->ssid, SsidBytes);
             reply_.data[1] = r.data[0];
-            reply_.data[2] = ap->authmode != WIFI_AUTH_OPEN;
+            reply_.data[2] = detailed ? ap->security : ap->security != 0;
             reply_.data[3] = uint8_t(ap->rssi);
-            std::memcpy(reply_.data + 4, ap->ssid, bytes);
-            reply_.size = 4 + bytes;
+            const unsigned nameAt = detailed ? 8 : 4;
+            if (detailed) {
+                reply_.data[4] = ap->bands;
+                reply_.data[5] = ap->generation;
+                reply_.data[6] = ap->channel24;
+                reply_.data[7] = ap->channel5;
+            }
+            std::memcpy(reply_.data + nameAt, ap->ssid, bytes);
+            reply_.size = nameAt + bytes;
             break;
         }
         case Command::Join: {
-            const unsigned bytes = r.size ? r.data[0] : 0;
-            if (!bytes || bytes > SsidBytes || bytes + 1 > r.size || r.size - bytes - 1 > PasswordBytes ||
-                std::memchr(r.data + 1, 0, r.size - 1)) { ok = false; break; }
+            // {0, ssid length, channel, ssid, password} names the chosen channel. channel 0 has no preference.
+            // The original form is {ssid length, ssid, password}.
+            const bool detailed = r.size >= 3 && r.data[0] == 0;
+            const unsigned bytes = detailed ? r.data[1] : r.size ? r.data[0] : 0;
+            const unsigned nameAt = detailed ? 3 : 1;
+            if (!bytes || bytes > SsidBytes || nameAt + bytes > r.size || r.size - nameAt - bytes > PasswordBytes ||
+                std::memchr(r.data + nameAt, 0, r.size - nameAt)) { ok = false; break; }
             char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
-            std::memcpy(ssid, r.data + 1, bytes);
-            std::memcpy(password, r.data + 1 + bytes, r.size - bytes - 1);
-            ok = !portal_.updating() && network_.join(ssid, password, now);
+            std::memcpy(ssid, r.data + nameAt, bytes);
+            std::memcpy(password, r.data + nameAt + bytes, r.size - nameAt - bytes);
+            ok = !portal_.updating() && network_.join(ssid, password, now, detailed ? r.data[2] : 0);
             break;
         }
         case Command::Bluetooth:
@@ -492,6 +507,14 @@ private:
         case Command::Tcp: ok = r.size == 1 && r.data[0] < 2 && network_.setTcp(r.data[0]); break;
         case Command::Idle: ok = r.size == 1 && network_.setIdle(r.data[0]); break;
         case Command::WifiPower: ok = r.size == 1 && network_.setWifiPower(r.data[0]); break;
+        case Command::WifiBand:
+            if (r.size > 1 || (r.size == 1 && !network_.setWifiBand(r.data[0], now))) ok = false;
+            else {
+                reply_.data[1] = network_.wifiBand();
+                reply_.data[2] = network_.wifiBandSupported() ? WifiBand5GHz : 0;
+                reply_.size = 3;
+            }
+            break;
         case Command::Buzzer: ok = !portal_.updating() && buzzer_.play(r.data, r.size, now); break;
         case Command::BuzzerHold: ok = !portal_.updating() && buzzer_.hold(r.data, r.size, now); break;
         case Command::Clock:

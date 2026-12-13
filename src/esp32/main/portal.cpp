@@ -182,6 +182,11 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         command.action = PortalRequest::Action::WifiPower;
         valid = number(form, "power", a, UINT8_MAX) && wifiPowerValid(a);
         command.power = a;
+    } else if (!std::strcmp(req->uri, "/wifi-band")) {
+        command.action = PortalRequest::Action::WifiBand;
+        valid = number(form, "band", a, uint8_t(WifiBand::GHz5)) && wifiBandValid(a) &&
+                (a == uint8_t(WifiBand::GHz24) || network_.wifiBandSupported());
+        command.band = a;
     } else if (!std::strcmp(req->uri, "/ap-password")) {
         command.action = PortalRequest::Action::ApPassword;
         valid = field(form, "password", command.password, sizeof command.password) && validApPassword(command.password);
@@ -199,13 +204,14 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     const bool apPassword = command.action == Action::ApPassword;
     const bool services = command.action == Action::Services || command.action == Action::Time || development;
     const char *message = apPassword ? "Reconnect with the new password when using the access point."
-        : command.action == Action::Join || command.action == Action::Mode
+        : command.action == Action::Join || command.action == Action::Mode || command.action == Action::WifiBand
             ? "Reconnect to the selected network if this page becomes unavailable."
             : "Return to settings to see the current values.";
     const auto sent = web::accepted(req, message, services ? "services" : "network");
     if (sent == ESP_OK) {
         // Deliver the response before changing the radio settings.
-        if (apPassword || command.action == Action::Join || command.action == Action::Mode || command.action == Action::WifiPower)
+        if (apPassword || command.action == Action::Join || command.action == Action::Mode ||
+            command.action == Action::WifiPower || command.action == Action::WifiBand)
             vTaskDelay(pdMS_TO_TICKS(300));
         network_.submit(command);
     }
@@ -217,7 +223,8 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
     trustedScpiHosts_.text(hosts);
     Hostname::Text host;
     hostname_.text(host);
-    return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), signal_.load(),
+    return web::settings(req, host, network_.wifiPower(), network_.wifiBand(), network_.wifiBandSupported(),
+                         network_.roamingSettings(), signal_.load(),
                          network_.developmentAllowed(), network_.developmentEnabled(),
                          swdReady_.load(), swdCheck_.load(), remote_.enabled(), remote_.connected(), hosts);
 }
@@ -319,7 +326,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/hostname", "/development", "/swd", "/time",
-        "/tx-power", "/roaming", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/tx-power", "/roaming", "/wifi-band", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",
 #endif
