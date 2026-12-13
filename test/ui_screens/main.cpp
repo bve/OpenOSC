@@ -8,6 +8,7 @@
 // argv[1]: the output directory (report.tsv; with --screenshots, <code>-<screen>.bmp).
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
+#include "openosc/decode/table_history.hpp"
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
@@ -18,6 +19,7 @@
 #include "openosc/ui/editors/meter_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
+#include "openosc/ui/screens/meter_screen.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -122,6 +124,16 @@ void labels(lv_obj_t *object) {
         }
     }
     for (unsigned i = 0; i < lv_obj_get_child_count(object); ++i) labels(lv_obj_get_child(object, int32_t(i)));
+}
+// The rows just above the soft keys stay one colour: nothing drawn within MeterScreen::MinGap of them.
+bool clearAboveKeys(lv_display_t *display) {
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(display);
+    const int keys = ui::ScreenLayout::MenuKeysY, first = keys - ui::MeterScreen::MinGap;
+    for (int y = first; y < keys; ++y)
+        for (int x = 0; x < 320; ++x)
+            if (front[y * 320 + x] != front[first * 320]) return false;
+    return true;
 }
 void begin(const char *name) {
     screen = name;
@@ -638,6 +650,20 @@ int main(int argc, char **argv) {
         view.properties(ui::DecoderProperties(), 0);
         shot(display);
         view.decoder(false, decoding::View::Split);
+        // The live Table with a history whose newest burst was cut by its record (GitHub #477): its line fits.
+        fresh();
+        begin("decoder-table-cut");
+        view.measurement(state);
+        view.decoder(true, decoding::View::Table);
+        decoding::TableHistory history;
+        const decoding::UartSettings uart;
+        history.observe(nullptr, sets->revision() - 1, uart);
+        history.observe(sets->published(), sets->revision(), uart); // Its events from the record's first point: a slice.
+        if (!history.cut()) { std::printf("%s %s FAILED: expected a cut burst\n", language.c_str(), screen.c_str()); return 1; }
+        table.history = &history; table.historyVersion = history.version(); table.selected = 0;
+        view.decoderResults(table, "DONE 8 ev", nullptr);
+        shot(display);
+        view.decoder(false, decoding::View::Table);
         // The DMM: digital, then the analog dial.
         fresh();
         begin("dmm");
@@ -653,6 +679,33 @@ int main(int argc, char **argv) {
         view.multimeter(result, false, DataStatus::Ok, &statistics);
         view.multimeterStatus(result, false, DataStatus::Ok);
         shot(display);
+        // GitHub #242: removing the bar lowers the reading into its rows instead of leaving a hole below.
+        const auto withBar = view.meterReadingBox();
+        ui::MeterContext noBar;
+        noBar.statistics = &statistics;
+        noBar.showBar = false;
+        view.multimeter(result, false, DataStatus::Ok, noBar);
+        const auto withoutBar = view.meterReadingBox();
+        const bool statisticsClear = clearAboveKeys(display);
+        ui::MeterContext bare;
+        bare.showStatistics = false;
+        bare.showBar = false;
+        view.multimeter(result, false, DataStatus::Ok, bare);
+        const auto withoutBarOrStatistics = view.meterReadingBox();
+        ui::MeterContext barOnly;
+        barOnly.showStatistics = false;
+        view.multimeter(result, false, DataStatus::Ok, barOnly);
+        const auto withoutStatistics = view.meterReadingBox();
+        const bool barClear = clearAboveKeys(display);
+        if (withoutBar.y1 <= withBar.y1 || withoutBarOrStatistics.y1 <= withBar.y1 || withoutStatistics.y1 <= withBar.y1) {
+            std::printf("%s: removing the bar or statistics did not lower the DMM reading\n", language.c_str());
+            ++failed;
+        }
+        if (!statisticsClear || !barClear) {
+            std::printf("%s: the DMM's MIN/MAX/AVG or bar is within MinGap of the keys\n", language.c_str());
+            ++failed;
+        }
+        view.multimeter(result, false, DataStatus::Ok, &statistics);
         begin("dmm-analog");
         view.multimeter(result, false, DataStatus::Ok, ui::MeterContext{&statistics, nullptr, nullptr, 3, true, 0, 0});
         shot(display);

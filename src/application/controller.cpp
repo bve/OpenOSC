@@ -193,6 +193,10 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         serviceCaptures(now);
         serviceMeterLog(now);
         serviceAwgFiles(now);
+        // Step the decoder before displayData() so a newly published ResultSet is handed to
+        // DecodeTable/DecodeStrip with its matching revision before render() draws (avoids a
+        // one-frame stale-revision flash where DecodeTable::draw() resets c.set to nullptr).
+        if (prefs_.scope.decoder.enabled && !shots_.busy()) serviceDecoder(now);
         if (uiReady_ && !shots_.busy()) {
             const uint32_t start = DWT->CYCCNT;
             displayData(now);
@@ -239,7 +243,6 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
                 if (prefs_.scope.decoder.enabled && data_.frameHosts().demanding(now)) feedDecoder();
                 else data_.skipScopeDisplayFrame();
             }
-            if (prefs_.scope.decoder.enabled) serviceDecoder(now); // After input, USB and the instruments (plan §5.2).
             serviceDecoderCsv(now); // A file being saved: one bounded slice; nothing when none is.
             store(now);
             if (uiReady_) {
@@ -294,6 +297,7 @@ void ApplicationController::applyPreferences() {
     applyUsbController(Board::milliseconds()); // Reload settings JSON: only a changed mode.
     // Only the hold mode and its parameters: a cycle or snapshot never comes back by itself.
     if (data_.meter().holdCycle().settings() != prefs_.meter.hold) data_.configureMeterHold(prefs_.meter.hold);
+    releaseKeptTrend(); // A view rebuild follows.
     data_.meter().trendSpan(prefs_.meter.trendSpan); // Unchanged: nothing re-bucketed.
     idle_.configure(prefs_.idle,Board::milliseconds());
     battery_.trim(prefs_.batteryGainPermille, prefs_.batteryOffsetMv);
@@ -314,6 +318,7 @@ void ApplicationController::applyPreferences() {
     dataRefresh_=true;
 }
 bool ApplicationController::selectLanguage(uint8_t language) {
+    releaseKeptTrend(); // Before the font cache takes the GUI heap.
     if (!fonts::ExternalFonts::needs(language)) { // English: its cache's GUI heap back, the verified map kept.
         fonts::ExternalFonts::release();
         return i18n::select(language);
