@@ -56,6 +56,8 @@ public:
     bool saveRoamingSettings(const RoamingSettings &settings);
     uint8_t wifiBand() const { return wifiBand_.load(); }
     bool wifiBandSupported() const;
+    // The station association: band mask, channel and generation. All zero when not associated.
+    void association(uint8_t &band, uint8_t &channel, uint8_t &generation) const;
     const char *ssid() const { return ssid_; }
     uint32_t passkey() const { return passkey_; }
     bool tcp() const { return tcp_; }

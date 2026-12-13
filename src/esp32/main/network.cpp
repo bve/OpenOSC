@@ -294,6 +294,15 @@ bool Network::saveRoamingSettings(const RoamingSettings &settings) {
     return true;
 }
 bool Network::wifiBandSupported() const { return wifiSupports5GHz(); }
+void Network::association(uint8_t &band, uint8_t &channel, uint8_t &generation) const {
+    band = channel = generation = 0;
+    if (mode_ != Mode::Station) return;
+    wifi_ap_record_t ap{};
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;
+    band = bandBit(ap);
+    channel = ap.primary;
+    generation = wifiGeneration(ap);
+}
 bool Network::setWifiBand(uint8_t value, uint32_t now) {
     if (!wifiBandValid(value) || (wifiBandIs5GHz(value) && !wifiSupports5GHz())) return false;
     if (value == wifiBand()) return true;

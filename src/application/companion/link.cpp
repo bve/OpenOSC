@@ -20,6 +20,21 @@ unsigned speedIndex(unsigned baud) {
     for (unsigned i = 0; i < SpeedCount; ++i) if (Speeds[i] == baud) return i;
     return 0;
 }
+void readWifiBand(Link::Status &status, bool &legacy, const Frame &frame) {
+    status.wifiBand = uint8_t(WifiBand::GHz24);
+    status.wifiBandSupported = false;
+    status.staBands = status.staChannel = status.staGeneration = 0;
+    status.wifiBandKnown = true;
+    if (frame.data[0] == uint8_t(Result::Ok) && frame.size >= 3 && wifiBandValid(frame.data[1])) {
+        status.wifiBand = frame.data[1];
+        status.wifiBandSupported = frame.data[2] & WifiBand5GHz;
+        if (frame.size >= 6 && (!frame.data[3] || wifiNetworkBandsValid(frame.data[3]))) {
+            status.staBands = frame.data[3];
+            status.staChannel = frame.data[4];
+            status.staGeneration = frame.data[5];
+        }
+    } else legacy = true; // The command is unknown: network names stay in the original reply.
+}
 }
 
 unsigned Link::streamCapacity(unsigned wireCapacity) {
@@ -86,7 +101,7 @@ bool Link::begin() {
     status_ = {};
     autoClockAt_ = 0;
     networkCount_ = 0;
-    loadingNetworks_ = networkLegacy_ = wifiBandQuery_ = false;
+    loadingNetworks_ = networkLegacy_ = wifiBandQuery_ = associationStale_ = false;
     wakePending_ = true;
     ++revision_;
     return true;
@@ -211,7 +226,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     state_ = next;
     if (next != State::Debug) status_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
-    networkLegacy_ = wifiBandQuery_ = false;
+    networkLegacy_ = wifiBandQuery_ = associationStale_ = false;
     busBlocked_ = transferActive_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
     reject_ = false;
@@ -280,13 +295,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     }
     if (frame.command == Command::WifiBand && wifiBandQuery_) {
         wifiBandQuery_ = false;
-        status_.wifiBand = uint8_t(WifiBand::GHz24);
-        status_.wifiBandSupported = false;
-        status_.wifiBandKnown = true;
-        if (frame.data[0] == uint8_t(Result::Ok) && frame.size >= 3 && wifiBandValid(frame.data[1])) {
-            status_.wifiBand = frame.data[1];
-            status_.wifiBandSupported = frame.data[2] & WifiBand5GHz;
-        } else networkLegacy_ = true; // The command is unknown: network names stay in the original reply.
+        readWifiBand(status_, networkLegacy_, frame);
         ++revision_;
         return;
     }
@@ -346,6 +355,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             next.idle != status_.idle || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
+        if (next.mode != status_.mode || ((next.flags ^ status_.flags) & Flag::Connected) || std::strcmp(next.ssid, status_.ssid))
+            associationStale_ = true; // Ask which band the station joined, once that changes.
         status_ = next;
         if (frame.command == Command::Status) buzzerAwaitingStatus_ = false;
         if (frame.command == Command::Hello && state_ == State::Starting) {
@@ -380,13 +391,9 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         break;
     }
     case Command::WifiBand:
-        if (frame.size >= 3 && wifiBandValid(frame.data[1])) {
-            status_.wifiBand = frame.data[1];
-            status_.wifiBandSupported = frame.data[2] & WifiBand5GHz;
-            status_.wifiBandKnown = true;
-            notice_ = TextId::Count;
-            ++revision_;
-        }
+        readWifiBand(status_, networkLegacy_, frame);
+        notice_ = TextId::Count;
+        ++revision_;
         break;
     case Command::Scan:
         loadingNetworks_ = true; networkCount_ = 0; status_.flags |= Flag::Scanning;
@@ -695,7 +702,8 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
-    } else if (!status_.wifiBandKnown) {
+    } else if (!status_.wifiBandKnown || (associationStale_ && !networkLegacy_)) {
+        associationStale_ = false; // A status change after this send asks again.
         launch(Command::WifiBand, nullptr, 0, now);
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |

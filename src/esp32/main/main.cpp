@@ -510,9 +510,14 @@ private:
         case Command::WifiBand:
             if (r.size > 1 || (r.size == 1 && !network_.setWifiBand(r.data[0], now))) ok = false;
             else {
+                uint8_t band = 0, channel = 0, generation = 0;
+                network_.association(band, channel, generation);
                 reply_.data[1] = network_.wifiBand();
                 reply_.data[2] = network_.wifiBandSupported() ? WifiBand5GHz : 0;
-                reply_.size = 3;
+                reply_.data[3] = band;
+                reply_.data[4] = channel;
+                reply_.data[5] = generation;
+                reply_.size = 6;
             }
             break;
         case Command::Buzzer: ok = !portal_.updating() && buzzer_.play(r.data, r.size, now); break;
