@@ -4,6 +4,9 @@
 #include "openosc/companion/wifi_band.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "openosc/companion/wireless_glyph.hpp"
+#include "openosc/ui/components/elements.hpp"
+#include "openosc/ui/components/menu_row.hpp"
+#include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/text_keyboard.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
@@ -57,22 +60,40 @@ void appendPiece(char *out, size_t size, const char *piece) {
     if (used >= size) return;
     std::snprintf(out + used, size - used, used ? ", %s" : "%s", piece);
 }
+void bandText(uint8_t bands, char *out, size_t size) {
+    const bool on24 = bands & companion::WifiBand24Bit, on5 = bands & companion::WifiBand5Bit;
+    if (on24 && on5) std::snprintf(out, size, "%s, %s", tr(TextId::CompanionBand24), tr(TextId::CompanionBand5));
+    else std::snprintf(out, size, "%s", tr(on5 ? TextId::CompanionBand5 : TextId::CompanionBand24));
+}
+void channelText(uint8_t channel24, uint8_t channel5, char *out, size_t size) {
+    if (size) out[0] = '\0';
+    if (channel24 && channel5)
+        i18n::format<TextId::CompanionWifiChannels>(out, size, i18n::Integer(channel24), i18n::Integer(channel5));
+    else if (channel24 || channel5)
+        i18n::format<TextId::CompanionWifiChannel>(out, size, i18n::Integer(channel24 ? channel24 : channel5));
+}
+// The value shares the row with the network name. Bands stay. Generation and channel are kept when
+// they still fit the wide value column in the 12 px face, so a long line does not hide the name.
+bool valueFits(const char *text) {
+    return ui::TextFit::width(text, ui::Elements::font(12)) <= ui::MenuRow::WideColumn;
+}
 void networkValue(const companion::Link::Network &network, char *out, size_t size) {
     const auto security = network.details ? securityName(network.security) : network.secure ? TextId::CompanionSecured : TextId::CompanionOpen;
     i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(security), i18n::Integer(network.signal));
     if (!network.details) return;
-    char bands[48]{};
-    const bool on24 = network.bands & companion::WifiBand24Bit, on5 = network.bands & companion::WifiBand5Bit;
-    if (on24 && on5) std::snprintf(bands, sizeof bands, "%s, %s", tr(TextId::CompanionBand24), tr(TextId::CompanionBand5));
-    else std::snprintf(bands, sizeof bands, "%s", tr(on5 ? TextId::CompanionBand5 : TextId::CompanionBand24));
+    char bands[48]{}, channel[32]{};
+    bandText(network.bands, bands, sizeof bands);
+    channelText(network.channel24, network.channel5, channel, sizeof channel);
+    const auto generation = generationName(network.generation);
     appendPiece(out, size, bands);
-    if (const auto generation = generationName(network.generation); generation != TextId::Count) appendPiece(out, size, tr(generation));
-    char channel[32]{};
-    if (network.channel24 && network.channel5)
-        i18n::format<TextId::CompanionWifiChannels>(channel, sizeof channel, i18n::Integer(network.channel24), i18n::Integer(network.channel5));
-    else if (network.channel24 || network.channel5)
-        i18n::format<TextId::CompanionWifiChannel>(channel, sizeof channel, i18n::Integer(network.channel24 ? network.channel24 : network.channel5));
-    appendPiece(out, size, channel);
+    char withGeneration[96];
+    std::snprintf(withGeneration, sizeof withGeneration, "%s", out);
+    if (generation != TextId::Count) appendPiece(withGeneration, sizeof withGeneration, tr(generation));
+    char withChannel[96];
+    std::snprintf(withChannel, sizeof withChannel, "%s", withGeneration);
+    appendPiece(withChannel, sizeof withChannel, channel);
+    const char *shown = valueFits(withChannel) ? withChannel : valueFits(withGeneration) ? withGeneration : out;
+    std::snprintf(out, size, "%s", shown);
 }
 
 void signalValue(int8_t dbm, char *out, size_t size) {
@@ -190,7 +211,19 @@ public:
             signalValue(item == WifiSignal ? signals.wifi : signals.ble, out, size);
         } else if (link().state() == Link::State::On || link().state() == Link::State::Debug) {
             switch (item) {
-            case Network: std::snprintf(out, size, "%s", status.ssid); break;
+            case Network:
+                std::snprintf(out, size, "%s", status.ssid);
+                if (status.mode == Mode::Station && status.staBands) {
+                    char bands[48]{}, channel[32]{};
+                    bandText(status.staBands, bands, sizeof bands);
+                    appendPiece(out, size, bands);
+                    if (const auto generation = generationName(status.staGeneration); generation != TextId::Count)
+                        appendPiece(out, size, tr(generation));
+                    channelText(status.staBands & companion::WifiBand24Bit ? status.staChannel : 0,
+                                status.staBands & companion::WifiBand5Bit ? status.staChannel : 0, channel, sizeof channel);
+                    appendPiece(out, size, channel);
+                }
+                break;
             case Address:
                 if (status.ip) std::snprintf(out, size, "%u.%u.%u.%u", unsigned(status.ip >> 24),
                     unsigned(status.ip >> 16 & 255), unsigned(status.ip >> 8 & 255), unsigned(status.ip & 255));

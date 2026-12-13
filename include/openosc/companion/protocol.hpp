@@ -20,8 +20,10 @@ enum class Command : uint8_t {
     WifiBand
 };
 // WifiBand: an empty request reads the access-point band; one byte (WifiBand) sets it. The reply is
-// {result, band, support}. support bit WifiBand5GHz means the module can use 5 GHz. Station mode is
-// not locked to this band. A module that does not know the command answers Failed.
+// {result, access-point band, support, station band mask, station channel, station generation}.
+// support bit WifiBand5GHz means the module can use 5 GHz. The station mask is 0 when it is not
+// associated. Station mode is not locked to the access-point band. A module that does not know the
+// command answers Failed.
 // Network: one byte {index} replies with the name at data[4]. Two bytes {index, 1} reply
 // {index, security, rssi, band mask, generation, 2.4 GHz channel, 5 GHz channel, name}.
 // The mask is WifiBand24Bit and/or WifiBand5Bit. Older modules answer Failed to the two-byte form.
