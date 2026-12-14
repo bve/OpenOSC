@@ -1,4 +1,5 @@
 #include "openosc/ui/editors/trigger_editor.hpp"
+#include "openosc/board/current.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/scope/format.hpp"
@@ -49,7 +50,7 @@ unsigned TriggerEditor::rows(Field (&out)[Fields]) const {
     }
     case Page::Root: break;
     }
-    for (const Field f : {Source, Type, Slope, Level}) out[n++] = f;
+    for (const Field f : {Source, Type, Slope, Level}) if (f != Source || !board::Current::Features.oneChannel()) out[n++] = f;
     if (!video && settings_.twoLevels()) out[n++] = Level2; // The band's two ends stay together.
     for (const Field f : {Midpoint, Mode, Reject, Pretrigger, Center, Rearm}) out[n++] = f;
     if (video) out[n++] = Video;

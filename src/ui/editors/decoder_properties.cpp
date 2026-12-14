@@ -1,4 +1,5 @@
 #include "openosc/ui/editors/decoder_properties.hpp"
+#include "openosc/board/current.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/decode/table_text.hpp"
@@ -88,7 +89,10 @@ DecoderProperties::DecoderProperties(const decoding::Settings &settings, Page pa
 DecoderProperties::Page DecoderProperties::opens(Row r) {
     return r == R::ProtocolSettings ? Page::Protocol : r == R::Thresholds ? Page::Thresholds : Page::Main;
 }
-void DecoderProperties::add(Row r) { if (count_ < MaximumRows) rows_[count_++] = r; }
+void DecoderProperties::add(Row r) {
+    if (board::Current::Features.oneChannel() && (r == R::Line || r == R::CanSource || r == R::Rs485Source)) return; // One input.
+    if (count_ < MaximumRows) rows_[count_++] = r;
+}
 void DecoderProperties::layout() {
     count_ = 0;
     if (page_ == Page::Protocol) { protocolRows(); return; }

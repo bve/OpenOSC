@@ -1,4 +1,5 @@
 #include "openosc/ui/scope/controls.hpp"
+#include "openosc/board/current.hpp"
 #include <algorithm>
 
 namespace openosc::plot {
@@ -73,6 +74,8 @@ void Controls::adjust(unsigned row, int direction, bool fine) {
     switch (row) {
     case Section:
         group = Group((unsigned(group)+unsigned(Group::Count)+direction)%unsigned(Group::Count));
+        if (group == Group::Math && board::Current::Features.oneChannel()) // One input: no MATH.
+            group = Group((unsigned(group)+unsigned(Group::Count)+direction)%unsigned(Group::Count));
         break;
     case Channel:
         channel ^= 1;
