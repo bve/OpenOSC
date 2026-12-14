@@ -107,6 +107,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         }
 #endif
         if (!std::strcmp(req->uri, "/signal")) return web::signalLevels(req, signal_.load());
+        if (!std::strcmp(req->uri, "/language.json")) return web::i18n::storedLanguage(req);
         return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "application") : settingsPage(req);
     }
     if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin");
@@ -277,7 +278,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/development", "/swd", "/time",
-        "/tx-power", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/tx-power", "/ap-password", "/language", "/language.json", "/files", "/update", "/update/recovery", "/update/status", "/signal",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",
 #endif
@@ -299,7 +300,7 @@ void Portal::poll(bool up, bool swdReady) {
     for (const char *path : Paths) {
         httpd_uri_t route{};
         const bool read = !std::strcmp(path, "/") || !std::strcmp(path, "/update/status") || !std::strcmp(path, "/signal") ||
-                          !std::strncmp(path, "/panel", 6);
+                          !std::strcmp(path, "/language.json") || !std::strncmp(path, "/panel", 6);
         route.uri = path; route.method = read ? HTTP_GET : HTTP_POST;
         route.handler = request; route.user_ctx = this;
         if (httpd_register_uri_handler(server_, &route) != ESP_OK) { stop(); return; }
