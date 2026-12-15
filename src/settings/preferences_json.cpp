@@ -20,7 +20,7 @@ constexpr const char *generatorDrives[] = {"factory","pwm"};
 constexpr const char *generatorStartups[] = {"off","restore"};
 constexpr const char *batteryDisplays[] = {"icon","volts","percent"};
 // usb.controller (Preferences::usbController, the index); absent in older files: enabled. "auto"
-// (GitHub #170) is unknown to firmware before it, which then refuses the whole file.
+// (GitHub #170) is unknown to firmware before it, which then refused the whole file.
 constexpr const char *usbControllers[] = {"disabled","enabled","auto"};
 static_assert(sizeof usbControllers / sizeof *usbControllers == Preferences::UsbControllerCount);
 // companion.wifi_mode (Preferences::companionWifiMode()): the protocol::Mode index {Off, Station,
@@ -49,6 +49,9 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         !section(root, "scope") || !section(root, "multimeter") || !section(root, "generator") || !section(root, "usb") ||
         !section(root, "power"))
         return false;
+    // A choice this firmware does not have (a name or value a newer build or a prototype added) keeps
+    // that setting's default, and the rest of the file is kept: switching firmware is never a reason to
+    // lose the settings. A value of the wrong type still refuses the file.
     Preferences candidate;
     if (!number(root["display"], "brightness", candidate.brightness) ||
         !number(root["display"],"backlight_timeout_s",candidate.idle.backlightSeconds) ||
@@ -95,11 +98,11 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         candidate.menuLeftStep = indicators["menu_left_step"].as<bool>();
     }
     if (indicators.containsKey("menu_contrast")) { // GitHub #44; absent in older files: the theme's colours.
-        const char *name = indicators["menu_contrast"].is<const char *>() ? indicators["menu_contrast"].as<const char *>() : "";
+        if (!indicators["menu_contrast"].is<const char *>()) return false;
+        const char *name = indicators["menu_contrast"].as<const char *>();
         unsigned index = 0;
         while (index < MenuContrastCount && std::strcmp(name, MenuContrastKeys[index])) ++index;
-        if (index == MenuContrastCount) return false;
-        candidate.menuContrast = MenuContrast(index);
+        if (index < MenuContrastCount) candidate.menuContrast = MenuContrast(index);
     }
     // display.language: absent in older files, not a text, or a language this firmware does not have:
     // English. Never a reason to refuse the file (the other settings stay). The whole JSON string is the
@@ -126,15 +129,14 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         const unsigned ms = root["hold_ms"].as<unsigned>();
         unsigned index = 0;
         while (index < 3 && Preferences::HoldTimes[index] != ms) ++index;
-        if (index == 3) return false;
-        candidate.holdTime = index;
+        if (index < 3) candidate.holdTime = index;
     }
     if (indicators.containsKey("battery")) {
-        const char *name = indicators["battery"].is<const char *>() ? indicators["battery"].as<const char *>() : "";
+        if (!indicators["battery"].is<const char *>()) return false;
+        const char *name = indicators["battery"].as<const char *>();
         unsigned index = 0;
         while (index < 3 && std::strcmp(name, batteryDisplays[index])) ++index;
-        if (index == 3) return false;
-        candidate.batteryDisplay = index;
+        if (index < 3) candidate.batteryDisplay = index;
     }
     { // power: the battery display trim (GitHub #107); absent in older files: none.
         int gain = 0, offset = 0;
@@ -145,11 +147,11 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
     }
     const auto usb = root["usb"].as<JsonObjectConst>();
     if (usb.containsKey("controller")) {
-        const char *name = usb["controller"].is<const char *>() ? usb["controller"].as<const char *>() : "";
+        if (!usb["controller"].is<const char *>()) return false;
+        const char *name = usb["controller"].as<const char *>();
         unsigned index = 0;
         while (index < Preferences::UsbControllerCount && std::strcmp(name, usbControllers[index])) ++index;
-        if (index == Preferences::UsbControllerCount) return false;
-        candidate.usbController = index;
+        if (index < Preferences::UsbControllerCount) candidate.usbController = index;
     }
     // companion: Wireless Module retention (power, Wi-Fi mode, whether one is fitted). Absent in older
     // files, or a value this firmware does not know: power off, mode off, none fitted. Never a reason to
@@ -182,9 +184,8 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         unsigned index = 0;
         while (index < InstrumentModeCount && std::strcmp(mode, InstrumentModeKeys[index]))
             ++index;
-        if (index == InstrumentModeCount)
-            return false;
-        candidate.mode = index;
+        if (index < InstrumentModeCount)
+            candidate.mode = index;
     }
     auto display = root["display"].as<JsonObjectConst>();
     if (display.containsKey("theme")) {
@@ -196,8 +197,7 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         else if (!std::strcmp(theme, "builtin"))
             candidate.theme = display["remember_plot"] == true ? Preferences::ThemeMode::Builtin
                                                                : Preferences::ThemeMode::BuiltinDefaults;
-        else
-            return false;
+        // Another name (a newer build's): the default theme.
     }
     auto scope = root["scope"].as<JsonObjectConst>();
     if (scope.containsKey("millivolts_per_division")) {
@@ -231,22 +231,19 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!generator["level"].is<const char *>()) return false;
         unsigned index=0;
         while (index<4 && std::strcmp(generator["level"],generatorLevels[index])) ++index;
-        if (index==4) return false;
-        candidate.generatorLevel=index;
+        if (index<4) candidate.generatorLevel=index;
     }
     if (generator.containsKey("square_drive")) {
         if (!generator["square_drive"].is<const char *>()) return false;
         unsigned index=0;
         while (index<2 && std::strcmp(generator["square_drive"],generatorDrives[index])) ++index;
-        if (index==2) return false;
-        candidate.generatorSquareDrive=index;
+        if (index<2) candidate.generatorSquareDrive=index;
     }
     if (generator.containsKey("startup_output")) {
         if (!generator["startup_output"].is<const char *>()) return false;
         unsigned index=0;
         while (index<2 && std::strcmp(generator["startup_output"],generatorStartups[index])) ++index;
-        if (index==2) return false;
-        candidate.generatorStartup=index;
+        if (index<2) candidate.generatorStartup=index;
     }
     arrangement(generator, "arrangement", candidate.generatorArrangement); // Missing or damaged: the default.
     if (generator.containsKey("last_output")) {
@@ -263,9 +260,8 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         unsigned index = 0;
         while (index < generator::ShapeCount && std::strcmp(generator["shape"], generatorShapes[index]))
             ++index;
-        if (index == generator::ShapeCount)
-            return false;
-        candidate.generatorShape = index;
+        if (index < generator::ShapeCount)
+            candidate.generatorShape = index;
     }
     constexpr unsigned shapes = sizeof generator::ShapeNames / sizeof *generator::ShapeNames, levels = unsigned(generator::Level::Custom) + 1;
     if (candidate.generatorShape < shapes && candidate.generatorLevel < levels) { // A limit lowered since the save: clamped, the rest kept.

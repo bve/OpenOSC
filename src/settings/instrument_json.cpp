@@ -27,6 +27,16 @@ template<class T, size_t N> bool choice(JsonObjectConst object, const char *name
         if (!std::strcmp(object[name], names[i])) { value = T(i); return true; }
     return false;
 }
+// A name this firmware does not have (one a newer build added): that setting keeps its default and the
+// rest of the file is kept. A value that is not a text still refuses the file.
+template<class T, size_t N> bool known(JsonObjectConst object, const char *name, T &value,
+                              const char *const (&names)[N]) {
+    if (!object.containsKey(name)) return true;
+    if (!object[name].is<const char *>()) return false;
+    for (unsigned i = 0; i < N; ++i)
+        if (!std::strcmp(object[name], names[i])) { value = T(i); break; }
+    return true;
+}
 constexpr const char *couplings[] = {"dc", "ac"}, *edges[] = {"rising", "falling"};
 constexpr const char *triggerModes[] = {"auto", "normal", "single"};
 constexpr const char *triggerTypes[] = {"edge", "width", "runt", "transition", "video"};
@@ -396,15 +406,15 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (!number(scope, "interleave_mode", s.interleave)) return false;
     if (!(scope.containsKey("run_mode") ? number(scope,"run_mode",s.runMode) : boolean(scope,"high_performance",s.runMode)) || !boolean(scope,"roll_auto",s.rollAuto) ||
         !boolean(scope, "longer_record", s.longerRecord) ||
-        !choice(scope, "factory_record_format", s.factoryRecordFormat, factoryRecordFormats) ||
-        !choice(meter, "display", output.meter.display, displays) ||
+        !known(scope, "factory_record_format", s.factoryRecordFormat, factoryRecordFormats) ||
+        !known(meter, "display", output.meter.display, displays) ||
         !boolean(meter, "large_reading", output.meter.largeReading) ||
         !boolean(meter, "remember_function", output.meterRememberFunction) ||
-        !choice(meter, "f2_priority", output.meter.f2Priority, f2Priorities) ||
+        !known(meter, "f2_priority", output.meter.f2Priority, f2Priorities) ||
         !boolean(meter, "statistics", output.meter.statistics) || !boolean(meter, "bar_graph", output.meter.bar) ||
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
-        !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
-        !choice(meter, "palette", output.meter.palette, palettes) || !choice(meter, "appearance_preset", output.meter.preset, presets)) return false;
+        !number(meter,"range_index",output.meter.range) || !known(meter, "face", output.meter.face, faces) ||
+        !known(meter, "palette", output.meter.palette, palettes) || !known(meter, "appearance_preset", output.meter.preset, presets)) return false;
     // A Statistics display saved with the statistics on (no longer offered) opens as Primary.
     if (!MeterPreferences::displayOffered(output.meter.display, output.meter.statistics)) output.meter.display = 0;
     if (meter["appearance"].is<JsonObjectConst>()) appearance(meter["appearance"].as<JsonObjectConst>(), output.meter.appearance);
@@ -424,8 +434,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (meter.containsKey("trend_span_s")) {
         if (!meter["trend_span_s"].is<uint32_t>()) return false;
         const unsigned index = trendSpanIndex(meter["trend_span_s"].as<uint32_t>(), 0, MeterPreferences::TrendSpans);
-        if (index == MeterPreferences::TrendSpans) return false;
-        output.meter.trendSpan = uint8_t(index);
+        if (index < MeterPreferences::TrendSpans) output.meter.trendSpan = uint8_t(index); // Unknown: the default.
         if (index == MeterPreferences::LegacyTrendSpans - 1 && meter["trend_span_long_s"].is<uint32_t>()) {
             const unsigned longer = trendSpanIndex(meter["trend_span_long_s"].as<uint32_t>(), MeterPreferences::LegacyTrendSpans,
                                                    MeterPreferences::TrendSpans);
@@ -487,7 +496,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         for (unsigned c = 0; c < 2; ++c) {
             if (!channels[c].is<JsonObjectConst>()) return false;
             const auto channel = channels[c].as<JsonObjectConst>();
-            if (!boolean(channel, "enabled", s.enabled[c]) || !choice(channel, "coupling", s.coupling[c], couplings) ||
+            if (!boolean(channel, "enabled", s.enabled[c]) || !known(channel, "coupling", s.coupling[c], couplings) ||
                 !number(channel, "position", s.position[c]) || !number(channel, "probe_numerator", s.probeNumerator[c]) ||
                 !number(channel, "probe_denominator", s.probeDenominator[c])) return false;
         }
@@ -498,12 +507,12 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         uint8_t videoStandard = s.triggerVideoStandard(), videoEvent = s.triggerVideoEvent();
         if (!number(trigger, "source", s.triggerSource) || !number(trigger, "level_codes", s.triggerLevel) ||
             !number(trigger,"position_permille",s.triggerPosition) || !boolean(trigger,"noise_reject",s.triggerReject) ||
-            !choice(trigger, "edge", s.triggerEdge, edges) || !choice(trigger, "mode", s.triggerMode, triggerModes) ||
-            !choice(trigger, "type", s.triggerType, triggerTypes) || !choice(trigger, "condition", s.triggerCondition, triggerConditions) ||
+            !known(trigger, "edge", s.triggerEdge, edges) || !known(trigger, "mode", s.triggerMode, triggerModes) ||
+            !known(trigger, "type", s.triggerType, triggerTypes) || !known(trigger, "condition", s.triggerCondition, triggerConditions) ||
             !number(trigger, "level_2_codes", s.triggerLevel2) || !number(trigger, "minimum_ns", s.triggerMinimumNs) ||
             !number(trigger, "maximum_ns", s.triggerMaximumNs) ||
-            !choice(trigger, "video_standard", videoStandard, videoStandards) ||
-            !choice(trigger, "video_event", videoEvent, videoEvents) || !number(trigger, "video_line", s.triggerVideoLine))
+            !known(trigger, "video_standard", videoStandard, videoStandards) ||
+            !known(trigger, "video_event", videoEvent, videoEvents) || !number(trigger, "video_line", s.triggerVideoLine))
             return false;
         s.triggerVideoMode(videoStandard, videoEvent);
     }

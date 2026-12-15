@@ -18,6 +18,7 @@ Preferences changed() {
     prefs.meter.face = 2;
     prefs.meterFunction = 2; // resistance
     prefs.meter.rangeFunction = 2;
+    prefs.theme = Preferences::ThemeMode::BuiltinDefaults;
     return prefs;
 }
 std::string encode(const Preferences &prefs) {
@@ -61,16 +62,55 @@ void test_unknown_range_function_keeps_the_file() {
     TEST_ASSERT_EQUAL_UINT32(MeterFunctionCount, read.meter.rangeFunction); // Unknown: not restored.
 }
 
+// Every other choice the file names: a value this firmware does not have keeps the rest of the file.
+void test_unknown_choices_keep_the_file() {
+    const char *const cases[][2] = {
+        {"\"mode\": \"oscilloscope\"", "\"mode\": \"future_mode\""},
+        {"\"theme\": \"builtin\"", "\"theme\": \"future_theme\""},
+        {"\"battery\": \"icon\"", "\"battery\": \"future\""},
+        {"\"controller\": \"enabled\"", "\"controller\": \"future\""},
+        {"\"hold_ms\": 2000", "\"hold_ms\": 1234"},
+        {"\"coupling\": \"dc\"", "\"coupling\": \"future\""},
+        {"\"edge\": \"rising\"", "\"edge\": \"future\""},
+        {"\"mode\": \"auto\"", "\"mode\": \"future\""},
+        {"\"type\": \"edge\"", "\"type\": \"future\""},
+        {"\"display\": \"primary\"", "\"display\": \"future\""},
+        {"\"trend_span_s\": 60", "\"trend_span_s\": 7"},
+        {"\"face\": \"segment\"", "\"face\": \"future\""},
+        {"\"palette\": \"dark\"", "\"palette\": \"future\""},
+        {"\"shape\": \"sine\"", "\"shape\": \"future\""},
+        {"\"level\": \"dedicated\"", "\"level\": \"future\""},
+        {"\"square_drive\": \"factory\"", "\"square_drive\": \"future\""},
+        {"\"startup_output\": \"off\"", "\"startup_output\": \"future\""},
+    };
+    const auto json = encode(changed());
+    for (const auto &c : cases) {
+        const auto read = parse(replaced(json, c[0], c[1]));
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(33, read.brightness, c[1]);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(2, read.meterFunction, c[1]);
+    }
+    // The values that were unknown are the defaults.
+    const auto read = parse(replaced(replaced(json, "\"face\": \"segment\"", "\"face\": \"future\""),
+                                     "\"hold_ms\": 2000", "\"hold_ms\": 1234"));
+    TEST_ASSERT_EQUAL_UINT32(Preferences{}.meter.face, read.meter.face);
+    TEST_ASSERT_EQUAL_UINT32(Preferences{}.holdTime, read.holdTime);
+}
+
 void test_wrong_type_still_refuses_the_file() {
     Preferences prefs;
     const auto json = replaced(encode(changed()), "\"function\": \"resistance\"", "\"function\": 7");
     TEST_ASSERT_FALSE(PreferencesJson::parse(json.data(), json.size(), prefs));
+    const auto face = replaced(encode(changed()), "\"face\": \"segment\"", "\"face\": 2");
+    TEST_ASSERT_FALSE(PreferencesJson::parse(face.data(), face.size(), prefs));
+    const auto battery = replaced(encode(changed()), "\"battery\": \"icon\"", "\"battery\": 1");
+    TEST_ASSERT_FALSE(PreferencesJson::parse(battery.data(), battery.size(), prefs));
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_meter_function_keeps_the_file);
     RUN_TEST(test_unknown_range_function_keeps_the_file);
+    RUN_TEST(test_unknown_choices_keep_the_file);
     RUN_TEST(test_wrong_type_still_refuses_the_file);
     return UNITY_END();
 }
