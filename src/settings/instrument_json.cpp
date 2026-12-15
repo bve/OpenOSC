@@ -473,11 +473,12 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (scope["decoder"].is<JsonObjectConst>()) decoder(scope["decoder"].as<JsonObjectConst>(), s.decoder);
     if (scope["keys"].is<JsonObjectConst>()) keys(scope["keys"].as<JsonObjectConst>(), s.keys);
     if (scope["bode"].is<JsonObjectConst>()) bode(scope["bode"].as<JsonObjectConst>(), output.bode);
-    if (meter.containsKey("range_function")) { // The owner of range_index; absent: unknown.
+    // The owner of range_index; absent, or a function this firmware does not have: unknown (the manual
+    // range is not restored, the rest of the file is kept).
+    if (meter.containsKey("range_function")) {
         if (!meter["range_function"].is<const char *>()) return false;
         unsigned f = 0;
         while (f < MeterFunctionCount && std::strcmp(meter["range_function"], MeterFunctions[f].key)) ++f;
-        if (f == MeterFunctionCount) return false;
         output.meter.rangeFunction = f;
     }
     if (scope.containsKey("channels")) {

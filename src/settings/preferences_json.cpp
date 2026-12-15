@@ -208,15 +208,16 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         candidate.millivolts[1] = channels[1];
     }
     auto meter = root["multimeter"].as<JsonObjectConst>();
+    // A function this firmware does not have (one a newer build added): the default function, and the
+    // rest of the file is kept (switching firmware is never a reason to lose the settings).
     if (meter.containsKey("function")) {
         if (!meter["function"].is<const char *>())
             return false;
         unsigned function = 0;
         while (function < MeterFunctionCount && std::strcmp(meter["function"], MeterFunctions[function].key))
             ++function;
-        if (function == MeterFunctionCount)
-            return false;
-        candidate.meterFunction = function;
+        if (function < MeterFunctionCount)
+            candidate.meterFunction = function;
     }
     const auto generator = root["generator"].as<JsonObjectConst>();
     if (!number(generator, "frequency_millihz", candidate.generatorMillihertz) ||
