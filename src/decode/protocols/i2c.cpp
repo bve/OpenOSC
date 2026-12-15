@@ -29,6 +29,7 @@ void I2cDecoder::start(ResultSet &result, int level) {
     fragment_ = fragmentAmbiguous_ = readNack_ = seenFall_ = seenCondition_ = false;
     unit_ = 0;
     earlyCount_ = 0;
+    crc_ = crcBefore_ = lastData_ = 0; crcUnusable_ = false;
     initialLevel(0, level);
     result.initialLevel = int8_t(level);
 }
@@ -162,6 +163,7 @@ void I2cDecoder::begin(uint32_t index, bool repeated, ResultSet &result) {
     phase_ = Phase::Address;
     bits_ = 0; shift_ = 0; nacked_ = 0; firstNack_ = 0xFF; dataBytes_ = 0;
     minHigh_ = 0; readNack_ = false;
+    if (!repeated) { crc_ = crcBefore_ = 0; crcUnusable_ = false; } // An SMBus message's PEC runs from its START.
     unit_ = 0; // The SCL edges before the START / Sr are not this unit's.
 }
 void I2cDecoder::close(uint32_t index, uint32_t endBits, ResultSet &result) {
@@ -171,6 +173,15 @@ void I2cDecoder::close(uint32_t index, uint32_t endBits, ResultSet &result) {
     // the address phase not finished: no addressed transfer at all.
     if (bits_ > 1 || phase_ == Phase::Address || phase_ == Phase::AddressLow) flags |= Framing;
     e.aux |= endBits;
+    if (options_.smbus && endBits == EndedStop && options_.pec != SmbusPec::Off && phase_ == Phase::Data && dataBytes_ &&
+        !(flags & Framing) && !(e.aux & AddressNack)) { // The message's last byte: its PEC?
+        if (crcUnusable_) { if (options_.pec == SmbusPec::On) flags |= NotChecked; }
+        else {
+            const bool match = crcBefore_ == lastData_;
+            if (match || options_.pec == SmbusPec::On) e.aux |= AuxPec;
+            if (!match && options_.pec == SmbusPec::On) flags |= CheckFailed;
+        }
+    }
     const bool tenBitWrite = (e.aux & TenBit) && !(e.aux & Read) && phase_ == Phase::Data;
     lastTenBit_ = endBits == EndedSr && tenBitWrite ? uint16_t(e.field) : 0xFFFF;
     writer_.end(result, index, flags);
@@ -182,7 +193,9 @@ void I2cDecoder::byte(uint32_t index, ResultSet &result) {
     const bool nack = shift_ & 1;
     if (phase_ == Phase::Address) {
         auto &e = writer_.edit(result);
+        pecByte(value);
         if ((value & 0xF8) == 0xF0) { // 11110xx: a 10-bit address, its two high bits here.
+            crcUnusable_ = true; // SMBus addresses are 7-bit.
             const uint32_t high = (value >> 1) & 3u;
             e.aux |= TenBit | (value & 1u);
             if (!(value & 1)) { e.field = high << 8; phase_ = Phase::AddressLow; }
@@ -202,10 +215,12 @@ void I2cDecoder::byte(uint32_t index, ResultSet &result) {
     if (phase_ == Phase::AddressLow) {
         auto &e = writer_.edit(result);
         e.field |= value;
+        pecByte(value);
         if (nack) { e.aux |= AddressNack; e.flags |= NoAck; }
         phase_ = Phase::Data;
         return;
     }
+    pecByte(value); lastData_ = value;
     writer_.push(result, value, byteFirst_, index);
     auto &e = writer_.edit(result);
     const bool read = e.aux & Read;
@@ -225,7 +240,8 @@ void I2cDecoder::finish(uint32_t samples, ResultSet &result) {
     while (queue_.pop(item, CoincidenceQueue::Pop::End)) process(item, result);
     replayEarly(result); // SCL never moved: those SDA edges stay unclassified.
     if (phase_ != Phase::Idle) {
-        writer_.end(result, samples, DecodeEvent::Cut); // No STOP in the record.
+        // No STOP in the record (an SMBus PEC On message: its PEC not seen).
+        writer_.end(result, samples, uint16_t(DecodeEvent::Cut | (options_.smbus && options_.pec == SmbusPec::On ? NotChecked : 0)));
         phase_ = Phase::Idle;
     }
     flushFragment(samples, result);

@@ -2,6 +2,7 @@
 #include "openosc/data/decimal.hpp"
 #include "openosc/decode/protocols/can_fd_view.hpp"
 #include "openosc/decode/protocols/dmx.hpp"
+#include "openosc/decode/protocols/i2c.hpp"
 #include "openosc/decode/protocols/mavlink.hpp"
 #include "openosc/decode/protocols/onewire.hpp"
 #include "openosc/decode/protocols/modbus.hpp"
@@ -99,6 +100,10 @@ const char *kindName(uint8_t kind) {
     case Sdi12Fragment: return "sdi12_fragment";
     default: return nullptr;
     }
+}
+// An SMBus transaction that ends its message with a PEC, or one whose PEC On could not be checked.
+bool smbusPec(const ResultSet &set, const DecodeEvent &e) {
+    return e.kind == I2cTransaction && set.protocol() == Protocol::Smbus && (I2cDecoder::hasPec(e) || (e.flags & NotChecked));
 }
 bool sdi12Message(const DecodeEvent &e) { return e.kind == Sdi12Command || e.kind == Sdi12Response; }
 bool grouped(const DecodeEvent &e) { return (protocolOf(e.kind) >= 1 && protocolOf(e.kind) <= 4) || protocolOf(e.kind) >= 6; }
@@ -491,6 +496,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == CrsfFrame) put("crc8_dvbs2");
         else if (e.kind == Sdi12Response && Sdi12Decoder::hasCrc(e)) put("crc16_sdi12");
         else if (e.kind == DshotFrame) put("crc4_dshot");
+        else if (smbusPec(*set_, e)) put("crc8_smbus");
         break;
     case CrcState:
         // CAN: the CRC sequence alone (a stuff count verdict is in sbc_parity / sbc_value).
@@ -504,6 +510,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == Sdi12Response && Sdi12Decoder::hasCrc(e)) put(Sdi12Decoder::crcOk(e) ? "ok" : "failed");
         else if (e.kind == Sdi12Response && (e.flags & NotChecked)) put("not_checked");
         else if (e.kind == DshotFrame) put(e.flags & CheckFailed ? "failed" : "ok");
+        else if (smbusPec(*set_, e)) put(!I2cDecoder::hasPec(e) ? "not_checked" : e.flags & CheckFailed ? "failed" : "ok");
         break;
     case CrcReceived: // Whole: 4, 5 or 6 hex digits (CRC-15, -17, -21).
         if (linVerified(e)) hex(e.aux & 0xFFu, 2);
@@ -512,6 +519,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (modbusChecked(e)) hex(ModbusDecoder::crcReceived(e), 4);
         else if (e.kind == DshotFrame) hex(DshotDecoder::crcReceived(e), 1);
         else if (e.kind == Sdi12Response && Sdi12Decoder::hasCrc(e)) { uint16_t r, c; if (Sdi12Decoder::crcValues(*set_, e, r, c)) hex(r, 4); }
+        else if (smbusPec(*set_, e) && I2cDecoder::hasPec(e) && e.count) hex(element(*set_, e, e.count - 1u), 2);
         break;
     case CrcCalculated:
         if (linVerified(e)) hex((e.aux >> 8) & 0xFFu, 2);

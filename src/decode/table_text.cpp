@@ -361,12 +361,12 @@ const char *modbusFunction(unsigned code) {
 }
 bool smbus(const ResultSet &set, const DecodeEvent &e) { return e.kind == I2cTransaction && set.protocol() == Protocol::Smbus; }
 // SMBus 3.2 section 6.5: the SMBus message a transaction is, told by its shape (a write ending in Sr is the
-// command of the read after it). Words are sent low byte first.
+// command of the read after it), then its PEC. Words are sent low byte first.
 void smbusLine(const ResultSet &set, unsigned index, Writer &w) {
     const auto &e = set.event(index);
     if (e.aux & I2cDecoder::AuxAddressNack) { w.add("no device answers"); return; }
-    const bool read = e.aux & I2cDecoder::AuxRead;
-    const unsigned n = payload(e) ? e.count : 0u; // The data bytes.
+    const bool read = e.aux & I2cDecoder::AuxRead, pec = I2cDecoder::hasPec(e) && payload(e);
+    const unsigned n = payload(e) ? e.count - (pec ? 1u : 0u) : 0u; // The data bytes, the PEC left out.
     const auto b = [&](unsigned i) { return element(set, e, i); };
     // The message's name, then its command, a value of `digits` hex digits and a byte count where it has them.
     const char *name = nullptr;
@@ -409,6 +409,8 @@ void smbusLine(const ResultSet &set, unsigned index, Writer &w) {
     if (cmd >= 0) w.add(" cmd %02X", unsigned(cmd));
     if (digits) w.add(" %0*X", int(digits), value);
     if (bytes) w.add(" %u B", bytes);
+    if (pec) w.add((e.flags & CheckFailed) ? "  PEC %02X bad" : "  PEC %02X ok", b(e.count - 1));
+    else if (e.flags & NotChecked) w.add("  PEC n/c");
 }
 // Detail: the lines of an event's own protocol fields (two, SMBus transactions three, CAN frames more),
 // then its thresholds.
@@ -861,7 +863,7 @@ void TableText::header(const ResultSet *set, const Unit &unit, Line &out) {
 const char *TableText::code(const DecodeEvent &e) {
     const unsigned protocol = protocolOf(e.kind);
     if (e.flags & StuffError) return "STF";
-    if (e.flags & CheckFailed) return protocol == 5 || e.kind == OneWireTransaction || e.kind == ModbusFrame || e.kind == MavlinkFrame || e.kind == CrsfFrame || e.kind == DshotFrame || e.kind == DshotTelemetry || e.kind == Sdi12Response ? "CRC" : protocol == 6 ? "LEN" : "CHK";
+    if (e.flags & CheckFailed) return protocol == 5 || e.kind == OneWireTransaction || e.kind == ModbusFrame || e.kind == MavlinkFrame || e.kind == CrsfFrame || e.kind == DshotFrame || e.kind == DshotTelemetry || e.kind == Sdi12Response ? "CRC" : protocol == 6 ? "LEN" : e.kind == I2cTransaction ? "PEC" : "CHK";
     if (e.flags & ParityError) return "PE";
     if (e.flags & Framing) return protocol == 1 || protocol == 4 || protocol == 6 || protocol == 12 || protocol == 13 || protocol == 14 || e.kind == ModbusFrame ? "FE" : "FRM";
     if (e.flags & SyncError) return protocol == 6 || protocol == 7 || protocol == 8 || protocol == 9 || protocol == 10 || e.kind == Sdi12Break || e.kind == I2cTransaction ? "TIM" : "SYN";

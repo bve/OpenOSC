@@ -99,6 +99,7 @@ struct Settings {
     uint8_t dcf77Inverted = 0; // 0: idle high (active-low pulses); 1: idle low (active-high pulses).
     uint8_t dcf77Carrier = 0;  // 0: baseband pulses; 1: 77.5 kHz AM carrier envelope.
     uint8_t sdi12Normal = 0; // The SDI-12 data line idles low (inverted).
+    uint8_t smbusPec = 2;    // SMBus PEC (protocols::SmbusPec): 0 Off, 1 On, 2 Auto. SMBus takes its SDA line from i2c.
     int32_t thresholdMv[2] = {1650, 1650}; // At the probe tip, per channel.
     uint32_t hysteresisMv = 200;        // Manual: the total width around the threshold.
     uint32_t minPulseNs = 0;            // Anti-glitch: 0 off everywhere (plan §6.2).

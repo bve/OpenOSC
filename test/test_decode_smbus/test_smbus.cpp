@@ -1,5 +1,6 @@
 // SMBus on the I2C decoder (src/decode/protocols/i2c.cpp, I2cOptions::smbus) and its Detail text
-// (src/decode/table_text.cpp): the PEC's CRC-8 (x^8 + x^2 + x + 1), tTIMEOUT, and the message names. Synthetic SDA (CH1) and SCL (CH2) as test_decode_i2c: 20
+// (src/decode/table_text.cpp): the PEC (CRC-8, x^8 + x^2 + x + 1) Off, On and Auto across a repeated
+// START, tTIMEOUT, and the message names. Synthetic SDA (CH1) and SCL (CH2) as test_decode_i2c: 20
 // points a bit, SDA changing 5 points into SCL low.
 #include "openosc/decode/protocols/i2c.hpp"
 #include "openosc/decode/settings.hpp"
@@ -35,13 +36,14 @@ struct Bus {
         pec = I2cDecoder::crc8(pec, value);
     }
     void bytes(std::initializer_list<uint8_t> values) { for (uint8_t v : values) byte(v); }
+    void sendPec(uint8_t xorWith = 0) { byte(uint8_t(pec ^ xorWith)); }
     void stop() { set(0, 0, t + 5); set(1, 1, t + 10); set(0, 1, t + 20); t += 40; }
 };
 
-void decode(const Bus &bus, bool smbus = true, uint32_t timeoutPoints = 0) {
+void decode(const Bus &bus, SmbusPec pec, bool smbus = true, uint32_t timeoutPoints = 0) {
     I2cDecoder decoder;
     I2cOptions o;
-    o.smbus = smbus; o.timeoutPoints = timeoutPoints;
+    o.smbus = smbus; o.pec = pec; o.timeoutPoints = timeoutPoints;
     TEST_ASSERT_TRUE(decoder.configure(o));
     result.reset(RecordKey{}, 0, smbus ? Protocol::Smbus : Protocol::I2c);
     decoder.start(result, 1);
@@ -71,10 +73,69 @@ void test_crc8_is_the_smbus_pec() {
     TEST_ASSERT_EQUAL_HEX8(0xF4, crc); // CRC-8/SMBUS check value.
 }
 
+void test_write_word_with_pec_on() {
+    Bus bus;
+    bus.start(); bus.bytes({0x16 << 1, 0x3C, 0x34, 0x12}); bus.sendPec(); bus.stop();
+    decode(bus, SmbusPec::On);
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    const auto &e = result.event(0);
+    TEST_ASSERT_TRUE(I2cDecoder::hasPec(e));
+    TEST_ASSERT_EQUAL_HEX16(0, e.flags & (ErrorFlags | NotChecked));
+    TEST_ASSERT_EQUAL_STRING("ok", TableText::code(e));
+    contains("Write Word cmd 3C 1234", message(0));
+    contains("PEC", message(0));
+    contains("ok", message(0));
+}
+
+void test_wrong_pec_is_flagged() {
+    Bus bus;
+    bus.start(); bus.bytes({0x16 << 1, 0x3C, 0x34, 0x12}); bus.sendPec(0x5A); bus.stop();
+    decode(bus, SmbusPec::On);
+    const auto &e = result.event(0);
+    TEST_ASSERT_TRUE(e.flags & CheckFailed);
+    TEST_ASSERT_EQUAL_STRING("PEC", TableText::code(e));
+    contains("bad", message(0));
+}
+
+void test_read_word_pec_spans_the_repeated_start() {
+    Bus bus;
+    bus.start(); bus.bytes({0x0B << 1, 0x09});      // Command 0x09 ...
+    bus.repeatedStart(); bus.byte((0x0B << 1) | 1); // ... then read the word and its PEC.
+    bus.bytes({0xCD, 0xAB}); bus.byte(bus.pec, 1); bus.stop();
+    decode(bus, SmbusPec::Auto);
+    TEST_ASSERT_EQUAL_UINT(2, result.count());
+    TEST_ASSERT_FALSE(I2cDecoder::hasPec(result.event(0))); // The command half ends with Sr.
+    TEST_ASSERT_TRUE(I2cDecoder::hasPec(result.event(1)));
+    TEST_ASSERT_FALSE(result.event(1).flags & CheckFailed);
+    contains("Read setup cmd 09", message(0));
+    contains("Read Word cmd 09 ABCD", message(1));
+    contains("PEC", message(1));
+}
+
+void test_auto_without_pec_takes_every_byte_as_data() {
+    Bus bus;
+    bus.start(); bus.bytes({0x16 << 1, 0x3C, 0x55}); bus.stop(); // Write Byte, no PEC (0x55 is not it).
+    TEST_ASSERT_NOT_EQUAL(0x55, I2cDecoder::crc8(I2cDecoder::crc8(0, 0x16 << 1), 0x3C));
+    decode(bus, SmbusPec::Auto);
+    const auto &e = result.event(0);
+    TEST_ASSERT_FALSE(I2cDecoder::hasPec(e));
+    TEST_ASSERT_EQUAL_HEX16(0, e.flags & (ErrorFlags | NotChecked));
+    contains("Write Byte cmd 3C 55", message(0));
+}
+
+void test_pec_off_never_takes_a_pec() {
+    Bus bus;
+    bus.start(); bus.bytes({0x16 << 1, 0x3C}); bus.sendPec(); bus.stop();
+    decode(bus, SmbusPec::Off);
+    TEST_ASSERT_FALSE(I2cDecoder::hasPec(result.event(0)));
+    contains("Write Byte cmd 3C", message(0)); // The PEC read as the data byte.
+}
+
 void test_plain_i2c_is_unchanged() {
     Bus bus;
-    bus.start(); bus.bytes({0x16 << 1, 0x3C, 0x55}); bus.stop();
-    decode(bus, false);
+    bus.start(); bus.bytes({0x16 << 1, 0x3C}); bus.sendPec(); bus.stop();
+    decode(bus, SmbusPec::On, false);
+    TEST_ASSERT_FALSE(I2cDecoder::hasPec(result.event(0)));
     TEST_ASSERT_EQUAL_HEX16(0, result.event(0).flags & (ErrorFlags | NotChecked));
 }
 
@@ -82,8 +143,9 @@ void test_block_read_by_its_byte_count() {
     Bus bus;
     bus.start(); bus.bytes({0x0B << 1, 0x20});
     bus.repeatedStart(); bus.byte((0x0B << 1) | 1);
-    bus.bytes({3, 'a', 'b'}); bus.byte('c', 1); bus.stop();
-    decode(bus);
+    bus.bytes({3, 'a', 'b', 'c'}); bus.byte(bus.pec, 1); bus.stop();
+    decode(bus, SmbusPec::On);
+    TEST_ASSERT_FALSE(result.event(1).flags & CheckFailed);
     contains("Block Read cmd 20 3 B", message(1));
 }
 
@@ -92,7 +154,7 @@ void test_send_and_receive_byte_and_quick_command() {
     bus.start(); bus.byte(0x48 << 1); bus.byte(0xA5); bus.stop();       // Send Byte.
     bus.start(); bus.byte((0x48 << 1) | 1); bus.byte(0x5A, 1); bus.stop(); // Receive Byte.
     bus.start(); bus.byte(0x48 << 1); bus.stop();                        // Quick Command.
-    decode(bus);
+    decode(bus, SmbusPec::Off);
     TEST_ASSERT_EQUAL_UINT(3, result.count());
     contains("Send Byte A5", message(0));
     contains("Receive Byte 5A", message(1));
@@ -102,18 +164,26 @@ void test_send_and_receive_byte_and_quick_command() {
 void test_alert_response_names_the_device() {
     Bus bus;
     bus.start(); bus.byte((0x0C << 1) | 1); bus.byte(0x2C << 1, 1); bus.stop();
-    decode(bus);
+    decode(bus, SmbusPec::Off);
     contains("Alert Response from 2C", message(0));
 }
 
 void test_clock_held_low_past_ttimeout() {
     Bus bus;
     bus.start(); bus.byte(0x16 << 1); bus.t += 1000; bus.byte(0x3C); bus.stop(); // SCL low 1000+ points.
-    decode(bus, true, 500);
+    decode(bus, SmbusPec::Off, true, 500);
     TEST_ASSERT_TRUE(result.event(0).flags & SyncError);
     TEST_ASSERT_EQUAL_STRING("TIM", TableText::code(result.event(0)));
-    decode(bus, true, 2000); // Under tTIMEOUT: no flag.
+    decode(bus, SmbusPec::Off, true, 2000); // Under tTIMEOUT: no flag.
     TEST_ASSERT_FALSE(result.event(0).flags & SyncError);
+}
+
+void test_cut_message_with_pec_on_is_not_checked() {
+    Bus bus;
+    bus.start(); bus.bytes({0x16 << 1, 0x3C}); // The record ends before the PEC and the STOP.
+    decode(bus, SmbusPec::On);
+    TEST_ASSERT_TRUE(result.event(0).flags & DecodeEvent::Cut);
+    TEST_ASSERT_TRUE(result.event(0).flags & NotChecked);
 }
 
 void test_protocol_entry() {
@@ -124,16 +194,24 @@ void test_protocol_entry() {
     s.protocol = Protocol::Smbus; s.enabled = 1;
     TEST_ASSERT_TRUE(s.valid());
     TEST_ASSERT_EQUAL_UINT(3, s.sources());
+    s.smbusPec = 3;
+    TEST_ASSERT_FALSE(s.valid());
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_crc8_is_the_smbus_pec);
+    RUN_TEST(test_write_word_with_pec_on);
+    RUN_TEST(test_wrong_pec_is_flagged);
+    RUN_TEST(test_read_word_pec_spans_the_repeated_start);
+    RUN_TEST(test_auto_without_pec_takes_every_byte_as_data);
+    RUN_TEST(test_pec_off_never_takes_a_pec);
     RUN_TEST(test_plain_i2c_is_unchanged);
     RUN_TEST(test_block_read_by_its_byte_count);
     RUN_TEST(test_send_and_receive_byte_and_quick_command);
     RUN_TEST(test_alert_response_names_the_device);
     RUN_TEST(test_clock_held_low_past_ttimeout);
+    RUN_TEST(test_cut_message_with_pec_on_is_not_checked);
     RUN_TEST(test_protocol_entry);
     return UNITY_END();
 }

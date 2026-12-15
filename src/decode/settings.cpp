@@ -23,7 +23,7 @@ bool Settings::valid() const {
            hysteresisMv <= Protocols::HysteresisLimitMv && minPulseNs <= Protocols::MinPulseLimitNs &&
            rate(uart.baud) && uart.dataBits >= 5 && uart.dataBits <= 9 && uart.parity <= 4 && uart.stopHalfBits >= 2 &&
            uart.stopHalfBits <= 4 && uart.msbFirst <= 1 && uart.inverted <= 1 && uart.ascii <= 1 &&
-           sbusNormal <= 1 && dshotBidirectional <= 1 && dcf77Inverted <= 1 && dcf77Carrier <= 1 && sdi12Normal <= 1 &&
+           sbusNormal <= 1 && dshotBidirectional <= 1 && dcf77Inverted <= 1 && dcf77Carrier <= 1 && sdi12Normal <= 1 && smbusPec <= 2 &&
            within(uart.rs232ThresholdMv, Protocols::Rs232ThresholdLimitMv) && i2c.sdaChannel <= 1 &&
            spi.clockChannel <= 1 && spi.mode <= 3 && spi.bits >= 4 && spi.bits <= 16 && spi.msbFirst <= 1 && spi.manual <= 1 &&
            (spi.manual || spi.gapNs) && spi.gapNs <= Protocols::GapLimitNs && rate(lin.baud) && lin.enhanced <= 1 && lengths &&
@@ -49,6 +49,7 @@ uint32_t Settings::hash() const {
     if (protocol == Protocol::Dshot) h = mix(h, dshotBidirectional);
     if (protocol == Protocol::Dcf77) h = mix(mix(h, dcf77Inverted), dcf77Carrier);
     if (protocol == Protocol::Sdi12) h = mix(h, sdi12Normal);
+    if (protocol == Protocol::Smbus) h = mix(h, smbusPec);
     if (rs485Line()) h = mix(mix(mix(h, uint32_t(rs485.thresholdMv)), uint32_t(rs485.source)), rs485.inverted);
     return h;
 }
@@ -67,7 +68,7 @@ bool Settings::operator==(const Settings &o) const {
            minPulseNs == o.minPulseNs && uart == o.uart && i2c == o.i2c && spi == o.spi && lin == o.lin && can == o.can &&
            rs485 == o.rs485 && sbusNormal == o.sbusNormal && dshotBidirectional == o.dshotBidirectional &&
            dcf77Inverted == o.dcf77Inverted && dcf77Carrier == o.dcf77Carrier &&
-           sdi12Normal == o.sdi12Normal;
+           sdi12Normal == o.sdi12Normal && smbusPec == o.smbusPec;
 }
 const char *Protocols::name(Protocol p) {
     static constexpr const char *names[] = {"Off", "UART (TTL)", "I2C", "SPI", "LIN", "CAN", "RS-232", "RS-485", "DMX512", "1-Wire", "Modbus RTU", "WS2812", "IR remote", "MDIO", "MAVLink", "SBUS", "CRSF", "DShot", "DCF77", "SDI-12", "SMBus"};

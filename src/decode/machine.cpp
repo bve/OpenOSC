@@ -22,11 +22,11 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.timingUncertaintyPoints = window(m) - 1; // Four-lane read skew (EdgeScanner::LaneSkewNs); else 0.
         return emplace<UartDecoder>().configure(o, fs);
     }
-    case Protocol::I2c: case Protocol::Smbus: { // SMBus: I2C framing read as SMBus messages (tTIMEOUT).
+    case Protocol::I2c: case Protocol::Smbus: { // SMBus: I2C framing read as SMBus messages (PEC, tTIMEOUT).
         I2cOptions o;
         o.sdaChannel = s.i2c.sdaChannel; o.sclChannel = uint8_t(s.i2c.sdaChannel ^ 1); o.windowPoints = window(m);
         if (s.protocol == Protocol::Smbus) {
-            o.smbus = true;
+            o.smbus = true; o.pec = SmbusPec(s.smbusPec);
             o.timeoutPoints = pointsOfNs(fs, 25000000u); // SMBus 3.2 tTIMEOUT,MIN 25 ms.
         }
         return emplace<I2cDecoder>().configure(o);

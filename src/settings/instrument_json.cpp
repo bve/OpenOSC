@@ -199,6 +199,7 @@ constexpr const char *stops[] = {"1", "1.5", "2"}, *aligns[] = {"gap", "manual"}
 constexpr const char *canSources[] = {"rxd_ch1", "rxd_ch2", "difference"};
 static_assert(sizeof canSources / sizeof *canSources == unsigned(decoding::CanSource::Count), "a key per CAN source");
 constexpr const char *rs485Sources[] = {"diff", "ro"};
+constexpr const char *smbusPecs[] = {"off", "on", "auto"}; // Settings::smbusPec.
 static_assert(sizeof rs485Sources / sizeof *rs485Sources == unsigned(decoding::Rs485Source::Count), "a key per RS-485 source");
 template<class T> bool small(JsonObjectConst object, const char *name, T &value) { // A uint8_t/uint16_t field.
     uint32_t v = value;
@@ -263,7 +264,7 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
            small(can, "data_sample_point", d.can.dataSamplePointPermille) && rs485Of(object, d.rs485) &&
            flag(object, "sbus_normal", d.sbusNormal) && flag(object, "dshot_bidirectional", d.dshotBidirectional) &&
            flag(object, "dcf77_inverted", d.dcf77Inverted) && flag(object, "dcf77_carrier", d.dcf77Carrier) &&
-           flag(object, "sdi12_normal", d.sdi12Normal);
+           flag(object, "sdi12_normal", d.sdi12Normal) && named(object, "smbus_pec", d.smbusPec, smbusPecs);
 }
 void decoder(JsonObjectConst object, decoding::Settings &output) {
     using decoding::Protocols;
@@ -325,6 +326,7 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     if (d.dcf77Inverted) object["dcf77_inverted"] = true;
     if (d.dcf77Carrier) object["dcf77_carrier"] = true;
     if (d.sdi12Normal) object["sdi12_normal"] = true;
+    if (d.smbusPec != decoding::Settings().smbusPec) object["smbus_pec"] = smbusPecs[d.smbusPec % 3u];
     if (d.rs485 == decoding::Rs485Settings()) return; // Written only once changed: the file's budget.
     auto rs485 = object.createNestedArray("rs485");
     rs485.add(d.rs485.thresholdMv); rs485.add(rs485Sources[unsigned(d.rs485.source)]); rs485.add(bool(d.rs485.inverted));
