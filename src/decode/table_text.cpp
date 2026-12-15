@@ -12,6 +12,7 @@
 #include "openosc/decode/protocols/ws2812.hpp"
 #include "openosc/decode/protocols/ir.hpp"
 #include "openosc/decode/protocols/mdio.hpp"
+#include "openosc/decode/protocols/swd.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -280,6 +281,14 @@ void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, c
         std::snprintf(id, idSize, "%02X", MdioDecoder::phy(e));
         w.add("%c%02X ", MdioDecoder::direction(e) ? MdioDecoder::direction(e) : '?', MdioDecoder::reg(e));
         break;
+    case SwdFrame:
+        if (SwdDecoder::bits(e) < SwdDecoder::RequestBits + SwdDecoder::AckBits) {
+            w.add("%u of %u bits", SwdDecoder::bits(e), SwdDecoder::RequestBits + SwdDecoder::AckBits);
+            return;
+        }
+        std::snprintf(id, idSize, "%02X", SwdDecoder::address(e));
+        w.add("%s %s A%u", SwdDecoder::apnDP(e) ? "AP" : "DP", SwdDecoder::read(e) ? "R" : "W", SwdDecoder::address(e));
+        break;
     case DmxPacket: std::snprintf(id, idSize, "%02X", DmxDecoder::startCode(e)); break; // The START code, then the slots.
     case I2cTransaction:
         std::snprintf(id, idSize, (e.aux & 2) ? "%03X%c" : "%02X%c", unsigned(e.field), (e.aux & 1) ? 'R' : 'W');
@@ -336,6 +345,8 @@ const char *kindName(uint8_t kind) {
     case Sdi12Response: return "SDI-12 response";
     case Sdi12Break: return "SDI-12 break";
     case Sdi12Fragment: return "SDI-12 fragment";
+    case SwdFrame: return "SWD frame";
+    case SwdFragment: return "SWD fragment";
     default: return "event";
     }
 }
@@ -572,6 +583,11 @@ void protocolLine(const ResultSet &set, unsigned index, const Settings &s, unsig
                   direction == 'R' ? "read" : direction == 'W' ? "write" : "op?", set.channel + 1u);
             return;
         }
+        case 17:
+            if (e.kind == SwdFragment) { w.add("before the first SWD request"); return; }
+            w.add("%s %s A%u ACK %u  SWCLK CH%u", SwdDecoder::apnDP(e) ? "AP" : "DP",
+                  SwdDecoder::read(e) ? "read" : "write", SwdDecoder::address(e), SwdDecoder::ack(e), set.channel + 1u);
+            return;
         case 12: {
             if (e.kind == MavlinkFragment) { w.add("before the first frame start"); return; }
             const uint32_t msg = MavlinkDecoder::messageId(e);

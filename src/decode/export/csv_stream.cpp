@@ -12,6 +12,7 @@
 #include "openosc/decode/protocols/ws2812.hpp"
 #include "openosc/decode/protocols/ir.hpp"
 #include "openosc/decode/protocols/mdio.hpp"
+#include "openosc/decode/protocols/swd.hpp"
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/table_text.hpp"
 #include <cstring>
@@ -97,6 +98,8 @@ const char *kindName(uint8_t kind) {
     case Sdi12Response: return "sdi12_response";
     case Sdi12Break: return "sdi12_break";
     case Sdi12Fragment: return "sdi12_fragment";
+    case SwdFrame: return "swd_frame";
+    case SwdFragment: return "swd_fragment";
     default: return nullptr;
     }
 }
@@ -448,6 +451,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == IrNecFrame && IrDecoder::bits(e) >= 8) hex(IrDecoder::address(e), IrDecoder::addressBits(e) / 4);
         else if (e.kind == IrRc5Frame || (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e))) hex(IrDecoder::address(e), 2);
         else if (mdioWhole(e)) hex(MdioDecoder::phy(e), 2); // The PHY address.
+        else if (e.kind == SwdFrame) hex(SwdDecoder::address(e), 2);
         else if (e.kind == Dcf77Frame && Dcf77Decoder::hasHour(e) && Dcf77Decoder::hasMinute(e)) {
             const unsigned h = Dcf77Decoder::hour(e), m = Dcf77Decoder::minute(e);
             hex(((h / 10u) << 12) | ((h % 10u) << 8) | ((m / 10u) << 4) | (m % 10u), 4); // BCD HHMM.
@@ -468,12 +472,15 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == IrRc5Frame) integer(5);
         else if (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e)) integer(8);
         else if (mdioWhole(e)) integer(5);
+        else if (e.kind == SwdFrame) integer(2);
         else if (e.kind == Dcf77Frame && Dcf77Decoder::hasHour(e) && Dcf77Decoder::hasMinute(e)) integer(16);
         break;
     case LinPid: if (linPid(e)) hex(e.field & 0xFFu, 2); break;
     case ReadWrite:
         if (i2c) put(e.aux & I2cRead ? 'R' : 'W');
         else if (mdioWhole(e) && MdioDecoder::direction(e)) put(MdioDecoder::direction(e));
+        else if (e.kind == SwdFrame && SwdDecoder::bits(e) >= SwdDecoder::RequestBits + SwdDecoder::AckBits)
+            put(SwdDecoder::read(e) ? 'R' : 'W');
         break;
     case ElementBits:
         if (const unsigned bytes = elementBytes(e.format)) {
@@ -537,6 +544,15 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == OneWireTransaction && OneWireDecoder::presence(e)) put("presence");
         else if (e.kind == OneWireTransaction && (e.flags & NoAck)) put("no_presence");
         else if (mdioWhole(e) && MdioDecoder::direction(e) == 'R') put(e.flags & NoAck ? "no_response" : "ack");
+        else if (e.kind == SwdFrame) {
+            switch (SwdDecoder::ack(e)) {
+            case SwdDecoder::AckOk: put("ack"); break;
+            case SwdDecoder::AckWait: put("wait"); break;
+            case SwdDecoder::AckFault: put("fault"); break;
+            case SwdDecoder::AckProtocol: put("protocol"); break;
+            default: put("invalid"); break;
+            }
+        }
         break;
     case NakCount: if (i2c && last) integer((e.aux >> 16) & 0xFFu); break;
     case NakFirst:

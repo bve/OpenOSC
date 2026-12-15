@@ -94,6 +94,11 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.inverted = !s.sdi12Normal;
         return emplace<Sdi12Decoder>().configure(o, fs);
     }
+    case Protocol::Swd: {
+        SwdOptions o;
+        o.clockChannel = s.channel; o.dataChannel = uint8_t(s.channel ^ 1); o.windowPoints = window(m);
+        return emplace<SwdDecoder>().configure(o);
+    }
     default: decoder_ = nullptr; return false;
     }
 }
@@ -101,6 +106,7 @@ void ProtocolMachine::initialLevel(uint8_t channel, int level) {
     if (protocol_ == Protocol::I2c) as<I2cDecoder>().initialLevel(channel, level);
     else if (protocol_ == Protocol::Spi) as<SpiDecoder>().initialLevel(channel, level);
     else if (protocol_ == Protocol::Mdio) as<MdioDecoder>().initialLevel(channel, level);
+    else if (protocol_ == Protocol::Swd) as<SwdDecoder>().initialLevel(channel, level);
 }
 uint32_t ProtocolMachine::dropped() const {
     switch (protocol_) {
@@ -117,6 +123,7 @@ uint32_t ProtocolMachine::dropped() const {
     case Protocol::Dshot: return as<DshotDecoder>().dropped();
     case Protocol::Dcf77: return as<Dcf77Decoder>().dropped();
     case Protocol::Sdi12: return as<Sdi12Decoder>().dropped();
+    case Protocol::Swd: return as<SwdDecoder>().dropped();
     case Protocol::I2c: return as<I2cDecoder>().dropped();
     case Protocol::Spi: return as<SpiDecoder>().dropped();
     case Protocol::Lin: return as<LinDecoder>().dropped();
@@ -127,6 +134,7 @@ uint32_t ProtocolMachine::dropped() const {
 uint32_t ProtocolMachine::overflows() const {
     return protocol_ == Protocol::I2c ? as<I2cDecoder>().windowOverflows()
            : protocol_ == Protocol::Spi ? as<SpiDecoder>().windowOverflows()
-           : protocol_ == Protocol::Mdio ? as<MdioDecoder>().windowOverflows() : 0;
+           : protocol_ == Protocol::Mdio ? as<MdioDecoder>().windowOverflows()
+           : protocol_ == Protocol::Swd ? as<SwdDecoder>().windowOverflows() : 0;
 }
 } // namespace openosc::decoding
