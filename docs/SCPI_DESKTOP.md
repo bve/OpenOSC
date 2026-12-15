@@ -505,6 +505,23 @@ checked on the replies to `aRC` and `aIMC` and on the `aD` replies after `aMC`,
 matching CRC shows `ok`, and one that ends in three CRC characters that do not
 match shows `N/C`.
 
+SMBus reports `SMBUS` and the CSV protocol name `smbus`. It reads the same lines
+and writes the same `i2c_transaction` events as I2C, one for each START or Sr
+segment. Detail names the SMBus message that a segment is part of, such as
+Send Byte, Write Word, Read Word, Block Read or Process Call. A write that ends
+in Sr is the command of the read after it. Words are shown low byte first.
+`DEC:SMB:PEC` sets the PEC, the CRC-8 that covers the whole message from its
+START, the address bytes included:
+
+- `OFF`: every byte is data.
+- `ON`: the last byte of each message is its PEC. A wrong one shows `PEC`.
+- `AUTO` (default): the last byte is taken as the PEC only when it matches. A
+  message without a PEC is still read as one about 1 time in 256.
+
+A message with a PEC has `crc8_smbus` in `crc_model`, the result in `crc_state`
+and the received PEC in `crc_received`.
+SCL held low for longer than 25 ms (tTIMEOUT) inside a transaction shows `TIM`.
+
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
 
@@ -519,7 +536,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -553,11 +570,12 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:DCF77:POL NORM\|INV` | idle high (active-low), idle low (active-high) | `NORM` | DCF77 |
 | `DEC:DCF77:MODE BASE\|AM` | baseband pulses, or 77.5 kHz AM/OOK carrier envelope | `BASE` | DCF77 |
 | `DEC:SDI12:POL NORM\|INV` | idle high, idle low | `INV` | SDI-12 |
+| `DEC:SMB:PEC OFF\|ON\|AUTO` | SMBus PEC: none, always, when it matches | `AUTO` | SMBus |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512, Modbus RTU |
-| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C |
+| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C, SMBus |
 | `DEC:SPI:SCLK CHAN1\|CHAN2` | clock channel, with data on the other channel | `CHAN2` | SPI |
 | `DEC:SPI:MODE <n>` | 0 to 3 | 0 | SPI |
 | `DEC:SPI:BITS <n>` | 4 to 16 bits a word | 8 | SPI |
