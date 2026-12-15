@@ -1,6 +1,7 @@
 // settings.json written by other firmware (a newer build, or a prototype) in the preferences file:
 // a choice this firmware does not have keeps that setting's default, and the rest of the file is
 // still taken. Switching firmware is never a reason to lose the settings.
+#include "openosc/measurement/dmm/function.hpp"
 #include "openosc/settings/preferences_json.hpp"
 #include <cstring>
 #include <string>
@@ -96,6 +97,35 @@ void test_unknown_choices_keep_the_file() {
     TEST_ASSERT_EQUAL_UINT32(Preferences{}.holdTime, read.holdTime);
 }
 
+// The 4-20 mA loop (GitHub #276) is written as mA DC, the input it reads, which builds before it have,
+// and exactly under the *_exact keys they ignore: they read the file and open in mA DC.
+void test_current_loop_is_written_for_older_builds() {
+    const unsigned loop = unsigned(dmm::Function::CurrentLoop), milliamps = unsigned(dmm::Function::MilliampsDc);
+    Preferences prefs = changed();
+    prefs.meterFunction = loop;
+    prefs.meter.rangeFunction = loop;
+    const auto json = encode(prefs);
+    TEST_ASSERT_TRUE(json.find("\"function\": \"milliamps_dc\"") != std::string::npos);
+    TEST_ASSERT_TRUE(json.find("\"function_exact\": \"current_loop\"") != std::string::npos);
+    TEST_ASSERT_TRUE(json.find("\"range_function\": \"milliamps_dc\"") != std::string::npos);
+    TEST_ASSERT_TRUE(json.find("\"range_function_exact\": \"current_loop\"") != std::string::npos);
+    const auto read = parse(json);
+    assertKept(read);
+    TEST_ASSERT_EQUAL_UINT32(loop, read.meterFunction);
+    TEST_ASSERT_EQUAL_UINT32(loop, read.meter.rangeFunction);
+    // Without the exact keys (what an older build takes from it): mA DC.
+    const auto older = parse(replaced(replaced(json, "\"function_exact\": \"current_loop\"", "\"function_exact_\": 0"),
+                                      "\"range_function_exact\": \"current_loop\"", "\"range_function_exact_\": 0"));
+    TEST_ASSERT_EQUAL_UINT32(milliamps, older.meterFunction);
+    TEST_ASSERT_EQUAL_UINT32(milliamps, older.meter.rangeFunction);
+    // Other functions: the plain key alone, as before.
+    const auto plain = encode(changed());
+    TEST_ASSERT_TRUE(plain.find("_exact") == std::string::npos);
+    // Files of the first prototypes ("function": "current_loop") still read.
+    const auto proto = parse(replaced(encode(changed()), "\"function\": \"resistance\"", "\"function\": \"current_loop\""));
+    TEST_ASSERT_EQUAL_UINT32(loop, proto.meterFunction);
+}
+
 void test_wrong_type_still_refuses_the_file() {
     Preferences prefs;
     const auto json = replaced(encode(changed()), "\"function\": \"resistance\"", "\"function\": 7");
@@ -111,6 +141,7 @@ int main() {
     RUN_TEST(test_unknown_meter_function_keeps_the_file);
     RUN_TEST(test_unknown_range_function_keeps_the_file);
     RUN_TEST(test_unknown_choices_keep_the_file);
+    RUN_TEST(test_current_loop_is_written_for_older_builds);
     RUN_TEST(test_wrong_type_still_refuses_the_file);
     return UNITY_END();
 }

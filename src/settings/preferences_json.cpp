@@ -210,15 +210,11 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
     auto meter = root["multimeter"].as<JsonObjectConst>();
     // A function this firmware does not have (one a newer build added): the default function, and the
     // rest of the file is kept (switching firmware is never a reason to lose the settings).
-    if (meter.containsKey("function")) {
-        if (!meter["function"].is<const char *>())
-            return false;
-        unsigned function = 0;
-        while (function < MeterFunctionCount && std::strcmp(meter["function"], MeterFunctions[function].key))
-            ++function;
-        if (function < MeterFunctionCount)
-            candidate.meterFunction = function;
-    }
+    // The 4-20 mA loop is written as mA DC with multimeter.function_exact (InstrumentJson::writeFunction).
+    unsigned meterFunction = 0;
+    if (!InstrumentJson::readFunction(meter, "function", "function_exact", meterFunction, candidate.meterFunction))
+        return false;
+    candidate.meterFunction = meterFunction;
     const auto generator = root["generator"].as<JsonObjectConst>();
     if (!number(generator, "frequency_millihz", candidate.generatorMillihertz) ||
         !number(generator, "duty_permille", candidate.generatorDutyPermille) ||
@@ -319,7 +315,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     auto channels = document["scope"].createNestedArray("millivolts_per_division");
     channels.add(values.millivolts[0]);
     channels.add(values.millivolts[1]);
-    document["multimeter"]["function"] = MeterFunctions[values.meterFunction].key;
+    InstrumentJson::writeFunction(document.createNestedObject("multimeter"), "function", "function_exact", values.meterFunction);
     InstrumentJson::encode(document["scope"], document["multimeter"], values);
     document["generator"]["shape"] = generatorShapes[values.generatorShape];
     document["generator"]["frequency_millihz"] = values.generatorMillihertz;
