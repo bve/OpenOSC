@@ -112,6 +112,14 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
     <td align="center">UART baud rate detection</td>
   </tr>
   <tr>
+    <td><img src=".github/images/decoder-smbus.png" width="320" alt="Protocol decoder, split view: SMBus SDA and SCL above, transactions below with a wrong PEC flagged"></td>
+    <td><img src=".github/images/decoder-smbus-pec-detail.png" width="320" alt="SMBus transaction detail: a Write Byte with its wrong PEC"></td>
+  </tr>
+  <tr>
+    <td align="center">Protocol decoder: SMBus with PEC</td>
+    <td align="center">SMBus PEC detail</td>
+  </tr>
+  <tr>
     <td><img src=".github/images/decoder-dmx512-detail.png" width="320" alt="DMX512 packet detail with the start code, numbered slots, BREAK and mark-after-break timing"></td>
     <td><img src=".github/images/menu-high-contrast.png" width="320" alt="Display settings with white menu text on black and a cyan selection outline"></td>
   </tr>
