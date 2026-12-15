@@ -4,3 +4,9 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-esp32c5.csv"
 # GPIO7 is a strapping pin on the ESP32-C5. The factory-reset (ESP Recovery) pin is GPIO10.
 CONFIG_BOOTLOADER_NUM_PIN_FACTORY_RESET=10
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Dynamic frequency scaling. The maximum stays 240 MHz. CONFIG_PM_DFS_INIT_AUTO
+# sets the minimum to the crystal, which is 48 MHz on the ESP32-C5. UART1 is
+# clocked from PLL_F80M, not the CPU, so that floor does not change the link baud.
+# Light sleep stays off: it would disconnect USB Serial/JTAG.
+CONFIG_PM_ENABLE=y
+CONFIG_PM_DFS_INIT_AUTO=y
