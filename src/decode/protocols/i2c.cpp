@@ -8,6 +8,11 @@ constexpr uint8_t RiseInUnit = 1u << 0, FallInUnit = 1u << 1, FragmentLow = 1u <
 constexpr uint32_t Read = 1u << 0, TenBit = 1u << 1, AddressNack = 1u << 2, BeganSr = 1u << 3, EndedSr = 1u << 4,
                    EndedStop = 1u << 5, SummaryMask = 0x00FFFF00u;
 }
+uint8_t I2cDecoder::crc8(uint8_t crc, uint8_t byte) {
+    crc ^= byte;
+    for (unsigned i = 0; i < 8; ++i) crc = uint8_t(crc & 0x80u ? (crc << 1) ^ 0x07u : crc << 1);
+    return crc;
+}
 bool I2cDecoder::configure(const I2cOptions &options) {
     options_ = options;
     configured_ = options.valid();

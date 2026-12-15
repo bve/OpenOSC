@@ -27,6 +27,7 @@ struct I2cOptions {
 // FsLow (transaction or fragment): a whole SCL half period inside it under ceil(MinPointsPerBit / 2) = 3 points.
 class I2cDecoder final : public ProtocolDecoder {
 public:
+    static uint8_t crc8(uint8_t crc, uint8_t byte); // SMBus PEC: CRC-8, polynomial 0x07, initial 0.
     bool configure(const I2cOptions &options);
     // initialLevel: CH1's level (-1 unknown); initialLevel(channel, level) sets either line.
     void start(ResultSet &result, int initialLevel) override;
