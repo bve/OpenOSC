@@ -1,4 +1,5 @@
 #include "boot.hpp"
+#include "cpu_scaling.hpp"
 #include "http_origin.hpp"
 #include "local_name.hpp"
 #include "network_identity.hpp"
@@ -185,6 +186,7 @@ private:
 
 extern "C" void app_main() {
     using namespace openosc::companion;
+    configureCpuScaling();
     Watchdog watchdog;
     if (!watchdog.registered()) esp_restart();
     const bool settingsReady = nvs_flash_init() == ESP_OK;
