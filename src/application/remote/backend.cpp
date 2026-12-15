@@ -82,7 +82,7 @@ bool InstrumentBackend::forceTrigger() {
 uint32_t InstrumentBackend::frameSequence() const {
     const auto &a = application_;
     const auto &d = a.data_;
-    if (!d.scopeEnabled() || d.zeroBusy() || a.bodeOwns()) return 0;
+    if (!d.scopeEnabled() || d.zeroBusy() || a.bodeOwns() || a.autoBusy()) return 0;
     demand(); // ACQ:FRAME?: the host polls for the record it will read.
     if (!decodedRecords()) return d.scopeFrameSequence();
     // The decoder on (plan §5.3): the record record() serves: the decoded one kept for hosts, else the
@@ -98,6 +98,7 @@ bool InstrumentBackend::decodedRecords() const {
 }
 bool InstrumentBackend::record(scope::FrameLease &out) {
     auto &a = application_;
+    if (a.autoBusy()) return false; // A streaming host must not pin an Auto Setup trial between steps.
     if (!decodedRecords()) return a.data_.acquireScope(out);
     if (a.decoder_.takeHostRecord(out)) return true; // The decoded record kept for hosts.
     scope::FrameLease raw;
@@ -454,6 +455,16 @@ bool InstrumentBackend::factoryRecordFormat(FactoryRecordReading &f) const {
     f.policy = factoryRecordName(application_.data_.factoryRecordPolicy());
     f.format = record.valid() ? factoryRecordName(record.format()) : "INVALID";
     return true;
+}
+bool InstrumentBackend::calibrationGain(unsigned channel, unsigned range, CalibrationGain &reading) const {
+    if (channel >= calibration::GainProfile::Channels || range >= calibration::GainProfile::Ranges) return false;
+    const auto &profile = application_.data_.scopeCalibration().gain();
+    reading = {profile.gain[channel][range], profile.enabled};
+    return true;
+}
+const char *InstrumentBackend::calibrationZero() const {
+    if (application_.data_.scopeCalibration().pwmActive()) return "HARD";
+    return application_.data_.zeroFile().values().enabled ? "SOFT" : "FACT";
 }
 // SYST:CAL: the menu's starts without their confirmation, from the measurement view only.
 int InstrumentBackend::calibrate(Calibration kind, unsigned channel, unsigned range, double referenceVolts) {

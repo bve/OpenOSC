@@ -47,6 +47,35 @@ Before a Bode sweep captures its first point, USBTMC and the current CDC or
 Wireless Module session give back their waveform record leases. An interrupted
 waveform block keeps its announced length and queues `-230`.
 
+### Channel trace density
+
+Use **Channel → Trace → Density** independently for each input. The default is
+**Off**. For example, `CHAN1:CONT DENSITY,3` enables Phosphor on CH1.
+`CHAN1:CONT? DENSITY` reports the selection. `CHAN1:CONT:OPT? DENSITY` lists
+the options supported by the installed firmware.
+
+| Index | Selection | What determines brightness |
+| --- | --- | --- |
+| 0 | Off | Ordinary trace |
+| 1 | Colors | Repeated crossings over recent acquisitions, in heat colors |
+| 2 | Mono | Repeated crossings over recent acquisitions, in one color |
+| 3 | Phosphor | Samples per row within each column of the displayed record |
+| 4 | Phosphor auto | Phosphor for dense signals, ordinary trace for resolved waveforms |
+| 5 | Phosphor soft | A bell-shaped brightness profile around the local mean |
+
+Phosphor works in Y-T and Y-T + FFT, including HOLD. Its brightest row in
+each column uses the selected trace brightness. Use **Density color** for
+the channel color or a custom swatch. In Phosphor and Phosphor auto, dense
+vectors spread intensity to the adjacent pixel above and below within
+the trace. Select Points to see only rows where samples landed. Soft
+emphasizes the center of a band.
+
+Zooming in to individual samples, selecting HD mean explicitly or enabling
+frame averaging displays the corresponding ordinary trace. Phosphor uses
+the current record independently of Persistence. The setting leaves raw
+waveform transfers and measurements unchanged. Select Off before saving
+a theme for firmware that predates these choices.
+
 ### Settings paths
 
 | Command | Result |
@@ -110,7 +139,28 @@ than requested.
 
 ## Scope calibration
 
-These commands run the procedures from Settings > Device > Scope calibration. The client asks the
+### Read the current calibration
+
+These queries read the profiles loaded at startup or updated since then. They work even when
+`SYST:CAL:STAT?` returns `NONE,IDLE,NONE,0,0`. They leave acquisition, input settings and calibration
+files unchanged. During `REVIEW`, `SYST:CAL:STAT?` shows the proposed gain and `SYST:CAL:GAIN?`
+continues to report the stored value until you save the new one.
+
+| Query | Result |
+| --- | --- |
+| `SYST:CAL:GAIN? <ch>,<V/div>` | `gain,enabled` for channel 1 or 2. The stored factor is 1 for an unmeasured range. When `enabled` is 1, the profile applies to both channels and all ranges. **Use factory gain** sets it to 0 and keeps the stored factors. |
+| `SYST:CAL:ZERO?` | `HARD` for hardware zero, `SOFT` for software zero or `FACT` for factory zero. Hardware zero takes precedence when both user profiles are enabled. |
+
+Use the range at the instrument input, excluding the probe multiplier. The supported ranges are
+20, 40, 50, 100, 200 and 500 mV/div and 1, 2, 2.5, 5 and 10 V/div. An invalid channel or range
+returns `NAN` and queues `-222` for `SYST:ERR?`.
+
+For example, `SYST:CAL:GAIN? 2,500mV` and `SYST:CAL:GAIN? 2,0.5` read the same CH2 range, even if
+CH2 is off. A reply of `0.98750001,0` means the instrument retains that factor and uses factory gain.
+
+### Run a calibration
+
+The following commands run the procedures from Settings > Device > Scope calibration. The client asks the
 user to prepare the inputs before starting. The instrument shows the regular calibration progress and
 outcome. Use `SYST:CAL:ABOR` to cancel from the client. The gain progress panel also has a Cancel row.
 See [Calibration](https://github.com/bve/OpenOSC/wiki/Calibration).
@@ -139,6 +189,8 @@ calibration. `*OPC?` waits for zero and interleave calibration. When gain calibr
 | `WAV:VIEW? [buckets]` | Fetch a min/max preview of the window selected by `WAV:STAR` and `WAV:STOP`. The default is 320 buckets. The range is 100 to 1024. |
 | `WAV:POIN:MODE STR` | Send every stride-th sample when `WAV:POIN` is nonzero. This is the default. |
 | `WAV:POIN:MODE PEAK` | Send the minimum and maximum of each bucket when `WAV:POIN` is nonzero. The bucket size is the stride used by `STR`. A narrow pulse within a bucket contributes to its extrema. |
+| `WAV:POIN:MODE MEAN` | Send the minimum, maximum and HD mean of every bucket for `WAV:DATA?` and `WAV:FRAM?`. Uses the same buckets as `PEAK`. |
+| `WAV:POIN:MODE?` | Read the session's selection (`STR`, `PEAK` or `MEAN`). With `WAV:POIN 0`, data and frame queries send raw samples in all three modes. |
 | `WAV:ENV? [buckets]` | Fetch min/max pairs for the entire acquisition. The default is 1500 buckets. The valid range is 100 to 524288. Leaves the session's waveform settings unchanged. |
 
 `WAV:FRAM?`, `WAV:VIEW?` and `WAV:ENV?` return an IEEE 488.2 definite-length block
@@ -148,11 +200,27 @@ with a nine-digit size field. The payload begins with an ASCII line
 All these lines end in LF. The channel data follows in the same order as
 the preambles. A final LF terminates the block and is outside its payload.
 
-Preamble type 0 sends one unsigned byte per point. Type 1 sends two bytes
-per bucket, minimum followed by maximum. The preamble's point count is
-the number of buckets in type 1. The bytes use the same vertical scaling
-and offset as the existing `WAV:DATA?` byte format. The last bucket may
-contain fewer samples.
+The preamble's point count gives the number of samples for type 0 or buckets
+for types 1 and 2. The last bucket may contain fewer samples.
+
+| Preamble type | Bytes per point | Layout in transmission order |
+| --- | --- | --- |
+| 0 | 1 | Unsigned sample byte |
+| 1 | 2 | Unsigned minimum and maximum bytes |
+| 2 | 4 | Unsigned minimum and maximum bytes, then a signed 16-bit little-endian mean in ADC codes × 256 |
+
+Subtract 128 from each unsigned byte to get a signed ADC code. The mean already
+uses signed codes. Divide it by 256 before applying the same vertical scaling.
+The instrument sums every corrected sample in the bucket, multiplies the sum by
+256 and divides by the actual sample count, truncating toward zero as in HD mean
+on the display. The selected sample window and point count determine the buckets.
+The time origin marks the first sample of the first bucket.
+`WAV:VIEW?` and `WAV:ENV?` always use type 1.
+
+For example, set `WAV:POIN 300` and `WAV:POIN:MODE MEAN`, then read `WAV:FRAM?`.
+In Python, decode each channel's binary payload with
+`struct.iter_unpack("<BBh", payload)`. Each tuple gives the minimum byte, maximum
+byte and signed mean.
 
 In RUN, each frame, preview or envelope query waits for a fresh acquisition.
 The instrument allows one second plus the configured record duration and the
@@ -160,6 +228,24 @@ larger of one second or a quarter of that duration. Set the host read timeout
 above this limit, which can reach 251 seconds at the slowest timebase.
 If no new record arrives in time, the reply is `NAN` and the error queue reports `-230`.
 In HOLD or after a completed Single, each query returns the held record.
+
+When a panel action needs the memory of a record held by a client, the
+instrument releases that record. A query that tries to continue the old
+snapshot (for example, `WAV:DATA?` after `WAV:PRE?`) returns `NAN` and queues
+`-230` once. An interrupted `WAV:MEAS?` also returns `NAN` and queues `-230`.
+A fully buffered block stays valid. If a block still needs samples from the
+released record, the instrument pads the remaining data with zeros to the
+announced length and queues `-230`. The next query can read a new record
+without a second error for the interrupted block.
+
+Check `SYST:ERR?` after each block and drain the queue until it returns zero.
+On `-230`, discard the affected data and request a fresh `WAV:FRAM?` or start
+again with `WAV:SNAP`. For live display, use a bounded point count such as
+`WAV:POIN 300`. This limits the time the client spends reading the remainder
+of an interrupted block, especially over Wi-Fi.
+
+Auto Setup keeps its trial records private, so frame queries may wait or
+time out until it finishes.
 
 `WAV:VIEW?` prepares the min/max pairs in a small buffer and releases the source record
 before the client finishes reading the block. This lets the scope continue acquiring over
