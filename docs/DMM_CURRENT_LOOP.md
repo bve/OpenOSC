@@ -43,7 +43,7 @@ Open **MENU → Measurement → 4-20 mA loop**. Each change is saved at once.
 | **Unit** | Auto, %, °F, °C, psi, bar, Pa, kPa, "WC, CFM, GPM, ppm, %RH, Hz, A, kW | The unit after the value. **Auto** shows `%` for 0..100 and no unit otherwise. |
 | **Resolution** | 0.1, 1 | One decimal, or whole units for wide spans such as 0..20000 CFM. Choosing 1 rounds both values to whole units. |
 | **Input span** | 4-20 mA, 0-20 mA | The current at the bottom of the span. |
-| **Transfer** | Linear, Square root | **Square root** reads flow from a differential-pressure transmitter (orifice plate, venturi, pitot array): value = low + √(span fraction) × (high − low). Below the span the result is 0 % flow, and above it 100 %. |
+| **Transfer** | Linear, Square root | **Square root** reads flow from a differential-pressure transmitter (orifice plate, venturi, pitot array): value = low + √(span fraction) × (high − low). The percentage on the right is the flow's too. Below the span the result is 0 % flow, and above it 100 %. |
 | **NAMUR NE43** | Off, On | Shows `FAULT LO` and `FAULT HI`. Applies to a 4-20 mA span only. |
 | **Large digits** | mA, Scaled | Which value the large digits show. |
 | **Reset to 0-100%** | | Every row back to its default: 4-20 mA, linear, 0..100 %, NAMUR off, mA in the digits. |
@@ -56,7 +56,7 @@ The DMM menu row shows the span, for example `-40..100 °C`.
 
 | Column | Content |
 | --- | --- |
-| `loop_percent` | The input span's percentage, before the transfer function, to 0.1 as on the screen. |
+| `loop_percent` | The percentage of the span after the transfer function (with **Square root**, the flow's), to 0.1 as on the screen. |
 | `loop_value` | The mapped value at the **Resolution** setting (0.1 or whole units), as on the screen. |
 | `loop_unit` | The unit, quoted, or empty. |
 | `loop_state` | `in_span`, `low`, `high`, `open`, `fault_low`, `fault_high` or `overload`. |

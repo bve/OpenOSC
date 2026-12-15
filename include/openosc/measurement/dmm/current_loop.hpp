@@ -109,7 +109,8 @@ enum class LoopSpanState : uint8_t { Unknown, Open, FaultLow, Below, InSpan, Abo
 struct CurrentLoopReading {
     LoopSpanState state = LoopSpanState::Unknown;
     double currentMa = 0;
-    double percent = 0; // The input span's percentage (can be < 0 or > 100 outside the span).
+    double percent = 0; // The percentage of the span after the transfer: linear can be < 0 or > 100
+                        // outside the span; square root is the flow's, held at 0..100.
     double mapped = 0;  // Mapped onto [settings.low(), settings.high()], linear or square root.
     bool valid() const { return state != LoopSpanState::Unknown && state != LoopSpanState::Overload; }
     // Open 4-20 mA loop (< 1.0 mA): nothing drives the loop, so the mapped value and percentage mean nothing.
@@ -131,9 +132,9 @@ public:
     // (passed by the caller so core measurement code stays independent of i18n): "50.0%", "72.5 °F LOW".
     static bool formatMapped(const CurrentLoopReading &reading, const CurrentLoopSettings &settings,
                              const char *tag, char *output, size_t capacity);
-    // The input span's percentage at the screen's resolution, without the sign ("50.0").
+    // The percentage at the screen's resolution, without the % sign ("50.0").
     static bool formatPercentNumber(const CurrentLoopReading &reading, char *output, size_t capacity);
-    // The input span's percentage (e.g. "50.0%"), useful alongside a custom engineering mapping.
+    // The percentage (e.g. "50.0%"), after the transfer, alongside a custom engineering mapping.
     static bool formatPercent(const CurrentLoopReading &reading, char *output, size_t capacity);
 };
 } // namespace openosc::dmm

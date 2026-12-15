@@ -52,7 +52,9 @@ CurrentLoopReading CurrentLoop::evaluate(const Result &result, const CurrentLoop
     // flow to its square root. Below zero there is no root (and no flow), over the span it is held at full.
     const double shaped = settings.squareRoot() ? std::sqrt(std::clamp(fraction, 0.0, 1.0)) : fraction;
     out.currentMa = ma;
-    out.percent = fraction * 100.0;
+    // The percentage follows the transfer too: with square root it is the percentage of flow, as the value
+    // (GitHub #276 feedback). Linear keeps the span's percentage, below 0 and above 100 included.
+    out.percent = shaped * 100.0;
     out.mapped = settings.low() + shaped * (settings.high() - settings.low());
     out.state = classify(ma, settings);
     return out;

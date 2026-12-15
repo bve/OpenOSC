@@ -198,17 +198,31 @@ void test_zero_based_input_span() {
 void test_square_root_extraction() {
     CurrentLoopSettings settings{0, 10000, LoopUnit::Gpm, CurrentLoopSettings::SquareRoot | CurrentLoopSettings::WholeNumbers};
     TEST_ASSERT_TRUE(settings.valid());
-    // 25 % DP signal (8 mA) is 50 % flow.
+    // 25 % DP signal (8 mA) is 50 % flow: the value and its percentage both (GitHub #276 feedback).
     const auto quarter = CurrentLoop::evaluate(milliampsDc(8.0), settings);
-    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 25.0, quarter.percent);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 50.0, quarter.percent);
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 500.0, quarter.mapped);
     char text[32];
     TEST_ASSERT_TRUE(CurrentLoop::formatMapped(quarter, settings, nullptr, text, sizeof text));
     TEST_ASSERT_EQUAL_STRING("500 GPM", text);
+    TEST_ASSERT_TRUE(CurrentLoop::formatPercent(quarter, text, sizeof text));
+    TEST_ASSERT_EQUAL_STRING("50.0%", text);
     // Below zero: no flow (and no NaN); above the span: held at full scale.
-    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.0, CurrentLoop::evaluate(milliampsDc(3.0), settings).mapped);
-    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1000.0, CurrentLoop::evaluate(milliampsDc(21.0), settings).mapped);
+    const auto below = CurrentLoop::evaluate(milliampsDc(3.0), settings), above = CurrentLoop::evaluate(milliampsDc(21.0), settings);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.0, below.mapped);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.0, below.percent);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1000.0, above.mapped);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 100.0, above.percent);
     TEST_ASSERT_EQUAL_INT(500, BarReading::from(milliampsDc(8.0), DataStatus::Ok, nullptr, nullptr, &settings).counts);
+    // The same on a 0-20 mA input span: 5 mA is 25 % signal, 50 % flow.
+    settings.flag(CurrentLoopSettings::ZeroBased, true);
+    const auto zeroBased = CurrentLoop::evaluate(milliampsDc(5.0), settings);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 500.0, zeroBased.mapped);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 50.0, zeroBased.percent);
+    // Linear is unchanged: 8 mA is 25 %.
+    settings.flag(CurrentLoopSettings::ZeroBased, false);
+    settings.flag(CurrentLoopSettings::SquareRoot, false);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 25.0, CurrentLoop::evaluate(milliampsDc(8.0), settings).percent);
 }
 
 void test_units_resolution_and_number() {
@@ -304,6 +318,11 @@ void test_csv_loop_columns() {
     CurrentLoopSettings ppm{0, 20000, LoopUnit::Ppm, CurrentLoopSettings::WholeNumbers};
     TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(milliampsDc(3.9999), false, line, sizeof line, &ppm));
     TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",0.0,0,\"ppm\",low\r\n"), line);
+
+    // Square root: loop_percent is the flow's, as the value (8 mA on 0..1000 GPM: 50.0 %, 500 GPM).
+    const CurrentLoopSettings flow{0, 10000, LoopUnit::Gpm, CurrentLoopSettings::SquareRoot | CurrentLoopSettings::WholeNumbers};
+    TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(milliampsDc(8.0), false, line, sizeof line, &flow));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",50.0,500,\"GPM\",in_span\r\n"), line);
 
     const auto ol = milliampsDc(0.0, DataStatus::Overload);
     TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(ol, false, line, sizeof line, &f));
