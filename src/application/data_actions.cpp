@@ -51,6 +51,7 @@ PreferencesResult ApplicationController::applyDataPreferences() {
     if (result.generator) InstrumentState::capture(data_.generator().settings(),prefs_);
     result.meterRequested = data_.meterEnabled();
     data_.meter().configureTemperature(prefs_.meter.temperature, data_.nowUs());
+    data_.meter().configureCurrentLoop(prefs_.meter.currentLoop);
     if (result.meterRequested) {
         result.meter = data_.selectDmmFunction(dmm::Function(prefs_.meterFunction));
         meterRestore_.arm(result.meter);
