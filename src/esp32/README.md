@@ -10,7 +10,7 @@ This ESP-IDF project runs on the ESP32-C3 SuperMini, the ESP32-S3 SuperMini and 
 
 The ESP32-S3 images leave any PSRAM unused and run the application on one core. Each module accepts only application and Recovery images built for its own chip.
 
-The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5, so GPIO4 still wakes it from deep sleep. **GPIO1** is the buzzer output. The physical Recovery pin is **GPIO10** (GPIO7 is a strapping pin): hold it low for one second at power-up to start ESP Recovery. Keep GPIO10 free, or wire it only to a button to ground. Its Recovery image does not fit the shared factory slot, so the C5 partition table is `partitions-esp32c5.csv` (Recovery at 0x10000, 0xe0000 bytes; the application at 0xf0000). The ROM loads the bootloader from 0x2000. The USB image still flashes at offset zero: the bootloader bytes sit at 0x2000 inside that file.
+The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5, so GPIO4 still wakes it from deep sleep. **GPIO1** is the buzzer output. The recovery button is **GPIO5**: hold it low at power-up. The firmware samples GPIO5 then and starts the standalone wireless SWD probe. Leave **GPIO7** open. It is the JTAG-source strap. Keep GPIO5 free, or wire it only to a button to ground. Its Recovery image does not fit the shared factory slot, so the C5 partition table is `partitions-esp32c5.csv` (Recovery at 0x10000, 0xe0000 bytes; the application at 0xf0000). The ROM loads the bootloader from 0x2000. The USB image still flashes at offset zero: the bootloader bytes sit at 0x2000 inside that file.
 
 ## Wiring
 
