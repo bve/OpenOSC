@@ -14,6 +14,7 @@
 #include "esp_rom_sys.h"
 #include "nvs_flash.h"
 #include "esp_system.h"
+#include "cpu_scaling.hpp"
 #include "ota/boot.hpp"
 #include "ota/web_network.hpp"
 #include "sleep_timer.hpp"
@@ -562,6 +563,7 @@ private:
 
 extern "C" void app_main() {
     using namespace openosc::companion;
+    configureCpuScaling();
     Watchdog watchdog;
     if (!watchdog.registered() || nvs_flash_init() != ESP_OK || !ota::validApplication()) {
         ota::selectRecovery();

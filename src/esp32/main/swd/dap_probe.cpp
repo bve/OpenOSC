@@ -4,7 +4,11 @@
 #include "dap_limits.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 #include <algorithm>
+#if CONFIG_PM_ENABLE
+#include "esp_pm.h"
+#endif
 
 namespace openosc::companion {
 static_assert(DapProbe::PacketSize == DAP_PACKET_SIZE && DapProbe::PacketCount == DAP_PACKET_COUNT);
@@ -111,6 +115,26 @@ public:
     }
 };
 
+// SWCLK is a busy-wait on the CPU cycle counter, and the requested clock is
+// computed from CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ. esp_pm_lock_acquire switches
+// to that maximum before it returns, so the bit time matches the calculation.
+class CpuAtMax {
+public:
+#if CONFIG_PM_ENABLE
+    CpuAtMax() {
+        static esp_pm_lock_handle_t created = nullptr;
+        if (!created && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "swd", &created) != ESP_OK) return;
+        if (created && esp_pm_lock_acquire(created) == ESP_OK) lock_ = created;
+    }
+    ~CpuAtMax() { if (lock_) esp_pm_lock_release(lock_); }
+    explicit operator bool() const { return lock_ != nullptr; }
+private:
+    esp_pm_lock_handle_t lock_ = nullptr;
+#else
+    explicit operator bool() const { return true; }
+#endif
+};
+
 bool clearDebug(const DebugMemory &memory) {
     uint32_t cpu, status;
     SwdCheck check;
@@ -154,6 +178,8 @@ void DapProbe::reserve() {
 void DapProbe::disconnect() { DAP_Setup(); }
 
 SwdCheck DapProbe::checkTarget() {
+    const CpuAtMax clock;
+    if (!clock) return {};
     DebugMemory memory;
     SwdCheck check;
     uint32_t cpu, options;
@@ -171,6 +197,8 @@ SwdCheck DapProbe::checkTarget() {
 
 bool DapProbe::detachTarget() {
     if (!usedDebugPort_) return true;
+    const CpuAtMax clock;
+    if (!clock) return false;
     const bool released = clearDebug(DebugMemory{});
     disconnect();
     if (released) usedDebugPort_ = false;
@@ -186,6 +214,11 @@ void DapProbe::release() {
 }
 
 size_t DapProbe::execute(uint8_t *request, size_t size, uint8_t *response) {
+    const CpuAtMax clock;
+    if (!clock) {
+        response[0] = ID_DAP_Invalid;
+        return 1;
+    }
     if (!dapFits(request, size, PacketSize)) {
         response[0] = ID_DAP_Invalid;
         return 1;
