@@ -619,6 +619,7 @@ private:
     int16_t remoteMeterLog(const char *name, const MenuRequest &request, uint32_t now);
     int16_t remoteMeterLook(const char *name, const MenuRequest &request, uint32_t now);
     int16_t remoteMeterWarning(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeterCurrentLoop(const char *name, const MenuRequest &request, uint32_t now);
     int16_t remoteMeterLayout(const char *name, const MenuRequest &request, uint32_t now);
     int16_t remoteColors(const char *name, const MenuRequest &request, uint32_t now);
     template<class Block> int16_t remoteLayout(const char *name, const char *prefix, const MenuRequest &request, TextId title,
