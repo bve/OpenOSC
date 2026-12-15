@@ -10,7 +10,7 @@ This ESP-IDF project runs on the ESP32-C3 SuperMini, the ESP32-S3 SuperMini and 
 
 The ESP32-S3 images leave any PSRAM unused and run the application on one core. Each module accepts only application and Recovery images built for its own chip.
 
-The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5, so GPIO4 still wakes it from deep sleep. **GPIO1** is the buzzer output. The recovery button is **GPIO5**: hold it low at power-up. The firmware samples GPIO5 then and starts the standalone wireless SWD probe. Leave **GPIO7** open. It is the JTAG-source strap. Keep GPIO5 free, or wire it only to a button to ground. Its Recovery image does not fit the shared factory slot, so the C5 partition table is `partitions-esp32c5.csv` (Recovery at 0x10000, 0xe0000 bytes; the application at 0xf0000). The ROM loads the bootloader from 0x2000. The USB image still flashes at offset zero: the bootloader bytes sit at 0x2000 inside that file.
+The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5, so GPIO4 still wakes it from deep sleep. **GPIO1** is the buzzer output. **GPIO10** is ESP Recovery: hold it low for one second at power-up. The bootloader samples that hold and starts the Recovery image. Leave **GPIO7** open. It is the JTAG-source strap. **GPIO5** is a different input. The application samples it at startup and starts the standalone wireless SWD probe, the same pin the ESP32-C3 uses. Keep GPIO10 free, or wire it only to a button to ground. Its Recovery image does not fit the shared factory slot, so the C5 partition table is `partitions-esp32c5.csv` (Recovery at 0x10000, 0xe0000 bytes; the application at 0xf0000). The ROM loads the bootloader from 0x2000. The USB image still flashes at offset zero: the bootloader bytes sit at 0x2000 inside that file.
 
 ## Wiring
 
@@ -23,7 +23,9 @@ The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5
 
 Use 3.3 V logic. Connect the SuperMini's 3V3 pin directly to the instrument's VDD pad and connect their grounds. Switching off the instrument cuts power to the SuperMini.
 
-On both SuperMini targets, **GPIO1** provides an active-high 3.3 V PWM signal for an optional buzzer driver. Connect it to a suitable driver input, such as the optocoupler input used for the ZT706S bench. The instrument sends notes and rests over the same GPIO link. [Wireless buzzer commands](../../docs/SCPI_DESKTOP.md#wireless-module-commands)
+On the ESP32-C5 Mini, measure VDD against GND with the module disconnected before choosing a power pin. The chip supply must stay within 3.0–3.6 V. When the reading is already in that range, connect VDD to the Mini's 3V3 pin. When it is higher, connect VDD to VIN, the input of the Mini's 3.3 V regulator, or insert a series diode before 3V3, and check that the 3V3 pin stays within 3.0–3.6 V under load. Use only one of those power inputs. The Mini's link pins are the ESP32-C3 column: GPIO4 to SWCLK, GPIO3 to SWDIO, and GND to GND. Its 2.4 GHz and 5 GHz paths share the onboard antenna, and an IPEX connector can take an external dual-band antenna. Keep the antenna end toward a plastic opening, away from the battery and the shield. Do not plug USB into the Mini while it is wired to the instrument.
+
+On the ESP32-C3, ESP32-S3 and ESP32-C5, **GPIO1** provides an active-high 3.3 V PWM signal for an optional buzzer driver. Connect it to a suitable driver input, such as the optocoupler input used for the ZT706S bench. The instrument sends notes and rests over the same GPIO link. [Wireless buzzer commands](../../docs/SCPI_DESKTOP.md#wireless-module-commands)
 
 On ZT703S, **Measurement → Alerts → Diode tones** signals a short with a steady tone up to 0.100 V. It gives two beeps from 0.101 to 0.449 V and one from 0.450 to 0.900 V. These forward-voltage bands are approximate. The steady tone requires module firmware that supports holding it, and the module stops it if the instrument stops renewing it.
 
@@ -31,7 +33,7 @@ Disconnect the SWD debug probe before enabling the companion. Restart the instru
 
 The instrument uses GPIO with LPTIM2/3 and BDMA2 on STM32H7B0 or TIMER15/16 and DMA0 on GD32H737. The ESP uses UART1. The link starts at 500000 baud, 8N2, after each wake. Both sides can then negotiate up to 4000000 baud and step down when replies are missed. Earlier builds without speed negotiation run at 500000 baud. Update both firmwares to enable faster transfers. The PA14 wire idles low and a high pulse wakes the module. The ESP32-C3 wakes through its GPIO deep-sleep wakeup. The ESP32-S3 uses the EXT0 wakeup of RTC_GPIO13, which keeps its RTC peripherals powered during sleep. [STM32H7B0 datasheet](https://www.st.com/resource/en/datasheet/stm32h7b0vb.pdf)
 
-The default Wi-Fi transmit-power limit is 8.5 dBm. The **Wi-Fi TX power** row and web settings offer limits from 2 to 20 dBm. The same saved limit applies in Access point and Station modes. Recovery uses it during a browser update. A Recovery started by the physical pin uses the default limit.
+The default Wi-Fi transmit-power limit is 8.5 dBm. The **Wi-Fi TX power** row and web settings offer limits from 2 to 20 dBm. The same saved limit applies in Access point and Station modes. Recovery uses it during a browser update. A Recovery started by the physical pin (GPIO7 on the ESP32-C3 and ESP32-S3, GPIO10 on the ESP32-C5) uses the default limit.
 
 The **Signal** row under the transmit power in web settings shows live RSSI, refreshed about once a second. In Station mode it shows the joined access point. In Access point mode it shows the weakest connected client and the client count. Bluetooth LE shows the connected central. Levels from −60 dBm are good, from −75 dBm fair, and lower levels weak. `GET /signal` returns the same reading as JSON, with `null` for a level without a current reading.
 
@@ -61,7 +63,7 @@ Extract the desired `.bin` from the ZIP for your board. The ESP32-S3 and ESP32-C
 
 An existing 4 MiB OpenOSC module with the original 1.5 MiB application slot can migrate over Wi-Fi. Install **Update Recovery** first, then **Update module app**. Recovery expands the original slot before receiving the application and keeps saved Wi-Fi and module settings. Use the full USB image for initial installation or for a module whose layout Recovery cannot migrate. The full USB image resets the module's settings.
 
-For initial USB installation, disconnect the SuperMini from the instrument before connecting its USB cable. Enter the ROM bootloader by holding **BOOT** while pressing **RESET** and flash the USB image at offset zero. This initializes the ESP flash layout and its settings area. With esptool 4.x installed:
+For initial USB installation, disconnect the module from the instrument before connecting its USB cable. Enter the ROM bootloader by holding **BOOT** while pressing **RESET**, then release BOOT. On the ESP32-C3 SuperMini, BOOT is GPIO9. On the ESP32-S3 SuperMini, BOOT is GPIO0. On the ESP32-C5 Mini, BOOT is GPIO28. Flash the USB image at offset zero. This initializes the ESP flash layout and its settings area. With esptool 4.x installed:
 
 ```sh
 esptool.py --chip esp32c3 --port <esp32-c3-usb-port> write_flash 0x0 build/esp32c3/OpenOSC-Companion-ESP32-C3-USB.bin
@@ -233,11 +235,11 @@ OpenOCD and GDB can halt and resume the CPU, read and write memory and registers
 
 ### Recover an instrument that cannot start OpenOSC
 
-Keep the instrument powered and reset it to release its SWD pins. Temporarily connect **GPIO5 to GND** on the SuperMini and reset the **SuperMini**. GPIO5 is sampled at startup. The companion starts its WPA2 AP and BLE probe independently of the instrument firmware. The SuperMini USB serial console prints the AP name, Wi-Fi password and pairing PIN. Remove the jumper for normal companion operation.
+Keep the instrument powered and reset it to release its SWD pins. Temporarily connect **GPIO5 to GND** on the ESP32-C3, ESP32-S3 or ESP32-C5 and reset the module. GPIO5 is sampled at startup. This starts the standalone probe. It does not start ESP Recovery. The companion starts its WPA2 AP and BLE probe independently of the instrument firmware. The USB serial console prints the AP name, Wi-Fi password and pairing PIN. Remove the jumper for normal companion operation.
 
 After detaching a standalone probe, the ESP returns to deep sleep until the instrument wakes it.
 
-The two-wire connection supports software reset through SWD. For hardware reset or connect-under-reset, wire **GPIO6** on the SuperMini to **NRST** on the target. GPIO6 is open drain. With the wire installed, add `-c 'reset_config srst_only srst_nogate connect_assert_srst'` to the OpenOCD command.
+The two-wire connection supports software reset through SWD. For hardware reset or connect-under-reset, wire **GPIO6** on the ESP32-C3, ESP32-S3 or ESP32-C5 to **NRST** on the target. GPIO6 is open drain. With the wire installed, add `-c 'reset_config srst_only srst_nogate connect_assert_srst'` to the OpenOCD command.
 
 [Arm CMSIS-DAP commands](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Commands__gr.html) · [OpenOCD debug adapter configuration](https://openocd.org/doc/html/Debug-Adapter-Configuration.html)
 
@@ -261,11 +263,11 @@ placeholders differ from their key and page texts that have no entry.
 
 ## Update the module over Wi-Fi
 
-1. Open the companion's web admin page on its access point or at its station address and select **ESP32-C3 Update** or **ESP32-S3 Update**. Use the images from the ZIP for the same chip. To update the instrument, use OpenOSC Recovery on the instrument.
+1. Open the companion's web admin page on its access point or at its station address and select **ESP32-C3 Update**, **ESP32-S3 Update** or **ESP32-C5 Update**. Use the images from the ZIP for the same chip. To update the instrument, use OpenOSC Recovery on the instrument.
 2. When upgrading from the original 1.5 MiB layout, select the new Recovery image and press **Update Recovery** first. The running companion verifies the new Recovery while leaving the application and settings in place. If the transfer is interrupted, retry from this page before updating the application.
 3. Select the application image and press **Update module app**. Keep the instrument powered and the browser tab open until the module returns. If the module has the original layout, Recovery expands the slot and restarts once more before it receives the application. In AP mode, the SSID, password and address stay the same. In Station mode, Recovery rejoins the saved Wi-Fi and uses the current address for the upload.
 
-Recovery runs from a 768 KiB factory partition and writes one 3,264 KiB application slot. If an application upload is interrupted, reconnect to the module's Wi-Fi network and upload the application `.bin` again from the Recovery web page. In AP mode the address is `http://192.168.4.1/`. Recovery can return to a valid installed application after two minutes without an active upload. To enter Recovery, hold **GPIO7 to GND** while resetting the SuperMini and release it after Recovery starts. It exposes the usual `OpenOSC-xxxxxx` access point. Use **Start module application** if the application is still valid.
+On the ESP32-C3 and ESP32-S3, Recovery runs from a 768 KiB factory partition and writes one 3,264 KiB application slot. The ESP32-C5 Recovery and application sizes are in the introduction. If an application upload is interrupted, reconnect to the module's Wi-Fi network and upload the application `.bin` again from the Recovery web page. In AP mode the address is `http://192.168.4.1/`. Recovery can return to a valid installed application after two minutes without an active upload. To enter Recovery on an ESP32-C3 or ESP32-S3, hold **GPIO7 to GND** while resetting the module and release it after Recovery starts. On an ESP32-C5, hold **GPIO10 to GND** for one second instead, and leave GPIO7 open. Recovery exposes the usual `OpenOSC-xxxxxx` access point. Use **Start module application** if the application is still valid.
 
 The instrument can show **Companion link timed out** while ESP Recovery is writing. Once the module admin page has returned, select **Power** in **Wireless Module** if the instrument link needs to reconnect.
 
