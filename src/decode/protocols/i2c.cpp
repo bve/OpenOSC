@@ -67,6 +67,8 @@ void I2cDecoder::clock(const Transition &t, bool ambiguous, ResultSet &result) {
         return;
     }
     if ((unit_ & FallInUnit) && t.index - sclFall_ < MinHalfPeriod) lowRate(result);
+    if (options_.timeoutPoints && phase_ != Phase::Idle && seenFall_ && t.index - sclFall_ > options_.timeoutPoints)
+        mark(SyncError, result); // SMBus: SCL low past tTIMEOUT (25 ms), the devices reset their interface.
     if (phase_ != Phase::Idle && seenFall_ && minHigh_ && t.index - sclFall_ > uint64_t(minHigh_) * options_.stretchRatio)
         mark(Note, result); // SCL held low (clock stretching).
     sclRise_ = t.index;

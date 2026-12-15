@@ -22,9 +22,13 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.timingUncertaintyPoints = window(m) - 1; // Four-lane read skew (EdgeScanner::LaneSkewNs); else 0.
         return emplace<UartDecoder>().configure(o, fs);
     }
-    case Protocol::I2c: {
+    case Protocol::I2c: case Protocol::Smbus: { // SMBus: I2C framing read as SMBus messages (tTIMEOUT).
         I2cOptions o;
         o.sdaChannel = s.i2c.sdaChannel; o.sclChannel = uint8_t(s.i2c.sdaChannel ^ 1); o.windowPoints = window(m);
+        if (s.protocol == Protocol::Smbus) {
+            o.smbus = true;
+            o.timeoutPoints = pointsOfNs(fs, 25000000u); // SMBus 3.2 tTIMEOUT,MIN 25 ms.
+        }
         return emplace<I2cDecoder>().configure(o);
     }
     case Protocol::Spi: {
@@ -98,7 +102,7 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
     }
 }
 void ProtocolMachine::initialLevel(uint8_t channel, int level) {
-    if (protocol_ == Protocol::I2c) as<I2cDecoder>().initialLevel(channel, level);
+    if (protocol_ == Protocol::I2c || protocol_ == Protocol::Smbus) as<I2cDecoder>().initialLevel(channel, level);
     else if (protocol_ == Protocol::Spi) as<SpiDecoder>().initialLevel(channel, level);
     else if (protocol_ == Protocol::Mdio) as<MdioDecoder>().initialLevel(channel, level);
 }
@@ -117,7 +121,7 @@ uint32_t ProtocolMachine::dropped() const {
     case Protocol::Dshot: return as<DshotDecoder>().dropped();
     case Protocol::Dcf77: return as<Dcf77Decoder>().dropped();
     case Protocol::Sdi12: return as<Sdi12Decoder>().dropped();
-    case Protocol::I2c: return as<I2cDecoder>().dropped();
+    case Protocol::I2c: case Protocol::Smbus: return as<I2cDecoder>().dropped();
     case Protocol::Spi: return as<SpiDecoder>().dropped();
     case Protocol::Lin: return as<LinDecoder>().dropped();
     case Protocol::Can: return as<CanFdDecoder>().dropped();
@@ -125,7 +129,7 @@ uint32_t ProtocolMachine::dropped() const {
     }
 }
 uint32_t ProtocolMachine::overflows() const {
-    return protocol_ == Protocol::I2c ? as<I2cDecoder>().windowOverflows()
+    return protocol_ == Protocol::I2c || protocol_ == Protocol::Smbus ? as<I2cDecoder>().windowOverflows()
            : protocol_ == Protocol::Spi ? as<SpiDecoder>().windowOverflows()
            : protocol_ == Protocol::Mdio ? as<MdioDecoder>().windowOverflows() : 0;
 }

@@ -9,7 +9,14 @@ struct I2cOptions {
     uint32_t windowPoints = 1;
     // A low SCL longer than this many times the shortest high SCL of the transaction is stretching.
     uint8_t stretchRatio = 4;
-    bool valid() const { return sdaChannel <= 1 && sclChannel <= 1 && sdaChannel != sclChannel && stretchRatio >= 2; }
+    // SMBus (System Management Bus 3.2): the same framing, read as SMBus messages. A message runs from a
+    // START to its STOP, its Sr segments included.
+    bool smbus = false;
+    // SCL held low longer than this many points inside a transaction is the SMBus tTIMEOUT (25 ms): 0 off.
+    uint32_t timeoutPoints = 0;
+    bool valid() const {
+        return sdaChannel <= 1 && sclChannel <= 1 && sdaChannel != sclChannel && stretchRatio >= 2;
+    }
 };
 // I2C (NXP UM10204, plan §8.2): START / Sr / STOP are SDA edges while SCL is high, a bit is SDA at the
 // rising SCL edge, nine bits a byte (the ninth ACK = 0, NACK = 1). One I2cTransaction event from its
@@ -25,8 +32,11 @@ struct I2cOptions {
 // Cut when the transaction runs past the record. Clocks before the record's first START give one Cut
 // I2cFragment. A 10-bit read after Sr takes the address of the 10-bit write before it, else Ambiguous.
 // FsLow (transaction or fragment): a whole SCL half period inside it under ceil(MinPointsPerBit / 2) = 3 points.
+// SMBus (I2cOptions::smbus): SyncError when SCL is held low past tTIMEOUT.
 class I2cDecoder final : public ProtocolDecoder {
 public:
+    static constexpr uint32_t AuxRead = 1u << 0, AuxTenBit = 1u << 1, AuxAddressNack = 1u << 2, AuxBeganSr = 1u << 3,
+                              AuxEndedSr = 1u << 4, AuxEndedStop = 1u << 5;
     static uint8_t crc8(uint8_t crc, uint8_t byte); // SMBus PEC: CRC-8, polynomial 0x07, initial 0.
     bool configure(const I2cOptions &options);
     // initialLevel: CH1's level (-1 unknown); initialLevel(channel, level) sets either line.
