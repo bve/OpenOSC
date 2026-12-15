@@ -2,3 +2,8 @@
 # The SWD probe times its clock with the cycle counter of the core it runs on.
 CONFIG_FREERTOS_UNICORE=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+# Dynamic frequency scaling. The maximum stays 160 MHz. The application floor is
+# 80 MHz, not the 40 MHz crystal: UART1 uses APB, and APB stays 80 MHz at 80 and
+# 160 MHz. CONFIG_PM_DFS_INIT_AUTO is left off because it would select the crystal.
+# Light sleep stays off.
+CONFIG_PM_ENABLE=y
