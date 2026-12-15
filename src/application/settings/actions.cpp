@@ -25,7 +25,6 @@ void ApplicationController::reloadPreferences(uint32_t now) {
     prefs_ = preferences_.values();
     saves_.dropSettings();
     applyPreferences();
-    yieldToKeys(); // The whole scope setup is applied at once.
     const auto applied = applyDataPreferences();
     if (prefs_.useBuiltinTheme()) themes_.loadBuiltin();
     else themes_.reload();

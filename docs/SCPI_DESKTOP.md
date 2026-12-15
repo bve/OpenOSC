@@ -45,7 +45,8 @@ applying the change. Other sessions retain their own leases.
 A change made with the panel keys takes the leases of every session back when it
 needs them. A waveform block cut short keeps its announced length and queues `-230`.
 Keys sent with `SYST:KEY` count as panel keys. If the record is taken between
-`WAV:PRE?` and `WAV:DATA?`, `WAV:DATA?` answers `NAN` with `-230`: send `WAV:PRE?` again.
+`WAV:PRE?` and `WAV:DATA?`, `WAV:DATA?` answers `NAN` with `-230` until `WAV:PRE?` is sent
+again. `WAV:SNAP`, a setting changed by the host, or 10 seconds without a waveform query also end this.
 Compare `WAV:SEQ?` when other queries must read the same record.
 
 While Auto Setup runs, from the AUTO key or `AUToscale`, no waveform record is

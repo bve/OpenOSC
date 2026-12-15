@@ -42,7 +42,7 @@ public:
     void idle(uint32_t now); // Instead of poll() (no host, failed recovery): expire(); 10 s idle frees the lease and jobs.
     // Frees a kept record lease now so a Bode sweep can capture. A block still being sent ends as on any
     // read during the sweep (zero padding, -230).
-    void yieldFrame();
+    bool yieldFrame(); // True: one was held.
     void closeFile(); // Foreground cleanup after a transfer, abort, or USB stop.
     void refill() { fillStage(); } // Foreground file refill after output, so the background pass can send it.
     size_t unstaged() const; // Reply bytes owed by a foreground producer, including its final LF.
@@ -176,6 +176,7 @@ private:
     uint32_t waveStart_ = 1, waveStop_ = 0, wavePoints_ = 0; // wavePoints_: WAV:POIN (0: every point).
     unsigned waveChannel_ = 0, preambleChannels_ = 0;
     unsigned takenPreambles_ = 0; // Channels whose WAV:PRE? record yieldFrame() took before its WAV:DATA?.
+    void forgetPreambles() { preambleChannels_ = takenPreambles_ = 0; }
     bool binary_ = false, suffix_ = false, profile_ = false, profileKnown_ = false;
     // SYSTem:PARallel as this engine follows it; kept across reset(): a new session in parallel gets
     // the same profile until it goes off.

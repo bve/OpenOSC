@@ -42,11 +42,12 @@ PreferencesResult ApplicationController::applyDataPreferences() {
     if (!result.mode) state_.mode = data_.measurementMode();
     Board::configurePe10(state_.mode == MeasurementMode::Generator);
     if (previousMeasurement != data_.measurementMode() && usb_) usb_->profileChanged(HAL_GetTick());
-    data_.selectInterleave(scope::InterleaveMode(prefs_.scope.interleave));
+    keyChange([&] { return data_.selectInterleave(scope::InterleaveMode(prefs_.scope.interleave)); }); // A reload comes from the keys.
     auto request = InstrumentState::scope(prefs_);
     if (!request.frontend.enabled[unsigned(request.trigger.channel)])
         request.trigger.channel = scope::Channel(unsigned(request.trigger.channel)^1);
-    result.scope = data_.configureScope(request);
+    const auto configure = [&] { return data_.configureScope(request); };
+    result.scope = data_.scopeHeld() ? configure() : keyChange(configure); // HOLD refuses it whoever has the record.
     result.generator = data_.generator().configure(InstrumentState::generator(prefs_));
     if (result.generator) InstrumentState::capture(data_.generator().settings(),prefs_);
     result.meterRequested = data_.meterEnabled();
@@ -123,9 +124,9 @@ bool ApplicationController::setParallel(bool enabled, uint32_t now) {
 // The user at the panel goes first: the records are taken back. A host's own change is refused as before.
 bool ApplicationController::yieldToKeys() {
     if (!keyInput_ || data_.scopeRecording()) return false; // A file being saved refuses the change anyway.
+    const bool decoded = decoder_.hostRecord();
     decoder_.dropHostRecord();
-    if (usb_) usb_->yieldFrames();
-    return true;
+    return (usb_ && usb_->yieldFrames()) || decoded; // None held: the refusal had another cause.
 }
 bool ApplicationController::applyScope(const ScopeRequest &request, uint32_t now, ScopeApply mode) {
     const auto previousTrigger = data_.scopeRequest().trigger;

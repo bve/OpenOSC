@@ -159,13 +159,16 @@ void Engine::idle(uint32_t now) {
     if (expire(now) || recent(inputAt_) || recent(frameAt_) || recent(outputAt_)) return;
     if (measuring_ || waitingDecode_ || waitingWaveform_) { discardOutput(); errors_.push(-410); }
     else backend_.releaseFrame();
-    preambleChannels_ = 0;
+    forgetPreambles();
 }
-void Engine::yieldFrame() {
-    if (!backend_.leased()) return;
-    backend_.releaseFrame();
+bool Engine::yieldFrame() {
+    if (!backend_.leased()) return false;
+    // A block still read from the record ends here: its next read would take a newer record, and lose it for the host.
+    if (binary_ && (peakStream_ ? waveMore() : binarySent_ < binaryBytes_)) lostBlock();
+    else backend_.releaseFrame();
     takenPreambles_ |= preambleChannels_;
     preambleChannels_ = 0;
+    return true;
 }
 void Engine::poll(uint32_t now) {
     now_ = now;
@@ -233,7 +236,7 @@ void Engine::poll(uint32_t now) {
         else if (action == Completion::Query) { reply("1"); return; }
         else if (action == Completion::Event) errors_.complete();
     }
-    if (uint32_t(now - frameAt_) >= 10000) { backend_.releaseFrame(); preambleChannels_ = 0; }
+    if (uint32_t(now - frameAt_) >= 10000) { backend_.releaseFrame(); forgetPreambles(); }
     Command command;
     if (parser_.take(command)) dispatch(command);
 }
@@ -313,7 +316,7 @@ bool Engine::boolean(const Command &c, bool &value) {
 }
 bool Engine::apply(const ScopeRequest &request, bool level) {
     backend_.releaseFrame();
-    preambleChannels_ = 0;
+    forgetPreambles();
     if (!(level ? backend_.setTrigger(request) : backend_.configureScope(request))) { error(-222); return false; }
     return true;
 }

@@ -74,7 +74,7 @@ bool Engine::settingsCommand(const Command &c) {
     if (const int16_t e = value(p + 1, text, sizeof text)) { error(e); return true; }
     bool capture = false;
     const int16_t e = backend_.settingWrite(name, text, capture);
-    if (capture) preambleChannels_ = 0; // As apply(): the lease went before the change.
+    if (capture) forgetPreambles(); // As apply(): the lease went before the change.
     if (e) error(e);
     return true;
 }

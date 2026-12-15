@@ -12,7 +12,8 @@ namespace openosc {
 class InstrumentUsb {
 public:
     InstrumentUsb(scpi::Engine &tmc, scpi::Engine &serial) : tmcEngine_(tmc), serialEngine_(serial), tmc_(tmc) {}
-    void yieldFrames() { tmcEngine_.yieldFrame(); serialEngine_.yieldFrame(); } // Both sessions' kept record leases.
+    // Both sessions' kept record leases. True: at least one was held.
+    bool yieldFrames() { const bool tmc = tmcEngine_.yieldFrame(); return serialEngine_.yieldFrame() || tmc; }
     InstrumentUsb(const InstrumentUsb &) = delete;
     InstrumentUsb &operator=(const InstrumentUsb &) = delete;
     // The data link runs where both allow it: the clock that runs (ClockPolicy, followClock) and the

@@ -87,7 +87,8 @@ bool DataAccess::configureScopeCore(const ScopeRequest &r,bool force,bool preser
     // close to capture starts (2026-11-10); a cause is not established, fewer starts is the hedge.
     const uint32_t configuredAt = Board::milliseconds();
     scope::SamplePlan plan;
-    const bool burst = uint32_t(configuredAt - configuredAt_) < ConfigQuietMs && samplePlan(plan);
+    const uint32_t previousAt = configuredAt_;
+    const bool burst = uint32_t(configuredAt - previousAt) < ConfigQuietMs && samplePlan(plan);
     configuredAt_ = configuredAt;
     armSequence_ = sequence_ + 1;
     triggerWaiting_ = r.trigger.mode != scope::TriggerMode::Auto; acceptedTriggered_ = false;
@@ -96,6 +97,7 @@ bool DataAccess::configureScopeCore(const ScopeRequest &r,bool force,bool preser
     if (retain) store_.consume(store_.sequence()); // Seen: never a reason for the capture to wait.
     if (active_ && scopeEnabled() && !burst && !startCapture() && !captureWaiting_) {
         const auto failure = status_;
+        configuredAt_ = previousAt; // A refused change is no part of a burst: the next one is started and checked.
         request_ = previous;
         interleaveHeadroom_ = previousHeadroom;
         if (!describeNext(configuration_)) describeChannels(configuration_);

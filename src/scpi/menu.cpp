@@ -100,7 +100,7 @@ bool Engine::menuCommand(const Command &c) {
     if (parsed || rest) { error(parsed ? parsed : -108); return true; }
     bool capture = false;
     const int16_t code = backend_.menuAction(menu, name, capture);
-    if (capture) preambleChannels_ = 0;
+    if (capture) forgetPreambles();
     if (code) error(code);
     return true;
 }
@@ -129,7 +129,7 @@ void Engine::menuRows(const Command &c, Menu menu, bool options) {
     if (rest) { if (const int16_t parsed = value(rest, number)) { error(parsed); return; } }
     bool capture = false;
     const int16_t code = backend_.menuWrite(menu, name, rest ? &number : nullptr, capture);
-    if (capture) preambleChannels_ = 0;
+    if (capture) forgetPreambles();
     if (code) error(code);
 }
 // "total,count,\"name\",...": the choices from `start` (0 by default) that fit one reply.
