@@ -82,7 +82,7 @@ bool InstrumentBackend::forceTrigger() {
 uint32_t InstrumentBackend::frameSequence() const {
     const auto &a = application_;
     const auto &d = a.data_;
-    if (!d.scopeEnabled() || d.zeroBusy() || a.bodeOwns()) return 0;
+    if (!d.scopeEnabled() || d.zeroBusy() || a.bodeOwns() || a.autoBusy()) return 0;
     demand(); // ACQ:FRAME?: the host polls for the record it will read.
     if (!decodedRecords()) return d.scopeFrameSequence();
     // The decoder on (plan §5.3): the record record() serves: the decoded one kept for hosts, else the
@@ -117,7 +117,8 @@ bool InstrumentBackend::waiting() const { return application_.data_.scopeWaiting
 bool InstrumentBackend::triggered() const { return application_.data_.scopeTriggered(); }
 const scope::FrameView *InstrumentBackend::frame(bool refresh) {
     if (refresh) releaseFrame();
-    if (application_.bodeOwns()) { releaseFrame(); return nullptr; } // Not a sweep's record: its lease would hold capture.
+    // Not a sweep's record or an Auto Setup trial: the lease would hold their captures.
+    if (application_.bodeOwns() || application_.autoBusy()) { releaseFrame(); return nullptr; }
     demand();
     if (!lease_.valid() && !record(lease_)) return nullptr;
     const auto &m = lease_.view().metadata();

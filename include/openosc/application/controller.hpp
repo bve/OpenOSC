@@ -164,6 +164,10 @@ private:
     bool capturesBrowsing() const { return captures_ != nullptr; } // The CAPTURES files are listed (MMEM:DEL waits).
     CaptureFiles *captures_ = nullptr;
     unsigned captureProgress_ = 0;
+    bool yieldToKeys();
+    // Makes a capture change. One from a panel key is tried again after the hosts' records are taken back.
+    template <class Change> bool keyChange(Change change) { return change() || (yieldToKeys() && change()); }
+    bool keyInput_ = false; // Set by run() around onKeys().
     void beginZero(uint32_t now,bool hardware);
     void beginSoftwareZero(uint32_t now) { beginZero(now,false); }
     void beginHardwareZero(uint32_t now) { beginZero(now,true); }

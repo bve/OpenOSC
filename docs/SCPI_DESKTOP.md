@@ -42,6 +42,15 @@ A device that started without a working display refuses menu writes,
 `ANAL:ACT` and `BODE:ACT` with `-221`. Menu queries remain available.
 A capture-changing write gives back the issuing session's waveform lease before
 applying the change. Other sessions retain their own leases.
+A change made with the panel keys takes the leases of every session back when it
+needs them. A waveform block cut short keeps its announced length and queues `-230`.
+Keys sent with `SYST:KEY` count as panel keys. If the record is taken between
+`WAV:PRE?` and `WAV:DATA?`, `WAV:DATA?` answers `NAN` with `-230`: send `WAV:PRE?` again.
+Compare `WAV:SEQ?` when other queries must read the same record.
+
+While Auto Setup runs, from the AUTO key or `AUToscale`, no waveform record is
+served: `ACQ:FRAME?` answers `0`, and waveform queries wait for their usual time,
+then answer `NAN` with `-230`. Send `*OPC?` after `AUToscale` to learn when it has ended.
 
 Before a Bode sweep captures its first point, USBTMC and the current CDC or
 Wireless Module session give back their waveform record leases. An interrupted

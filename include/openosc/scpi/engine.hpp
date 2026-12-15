@@ -175,6 +175,7 @@ private:
     uint32_t padding_ = 0; // Zeros still owed to an announced block whose source went (then -230).
     uint32_t waveStart_ = 1, waveStop_ = 0, wavePoints_ = 0; // wavePoints_: WAV:POIN (0: every point).
     unsigned waveChannel_ = 0, preambleChannels_ = 0;
+    unsigned takenPreambles_ = 0; // Channels whose WAV:PRE? record yieldFrame() took before its WAV:DATA?.
     bool binary_ = false, suffix_ = false, profile_ = false, profileKnown_ = false;
     // SYSTem:PARallel as this engine follows it; kept across reset(): a new session in parallel gets
     // the same profile until it goes off.

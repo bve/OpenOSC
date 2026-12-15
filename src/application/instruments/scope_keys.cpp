@@ -287,7 +287,7 @@ void ApplicationController::movePretrigger(uint32_t arrows, uint32_t now, bool f
 bool ApplicationController::holdKeys(uint32_t keys, uint32_t now) {
     if (!(keys & Keypad::HoldSave)) return false;
     if (!data_.scopeHeld()) data_.holdScope(true);
-    else if (!data_.runScope() && uiReady_) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotRunTheRecordIsInUse), now);
+    else if (!keyChange([&] { return data_.runScope(); }) && uiReady_) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotRunTheRecordIsInUse), now);
     return true;
 }
 void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated) {

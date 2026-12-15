@@ -65,7 +65,7 @@ PreferencesResult ApplicationController::applyDataPreferences() {
 }
 // The one path of the choice (menu, SCPI): the capture replanned at once, the setting saved, a notice.
 bool ApplicationController::selectInterleave(scope::InterleaveMode mode, uint32_t now) {
-    if (!data_.selectInterleave(mode)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotChangeInterleaveNow), now); return false; }
+    if (!keyChange([&] { return data_.selectInterleave(mode); })) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotChangeInterleaveNow), now); return false; }
     if (prefs_.scope.interleave != unsigned(mode)) {
         prefs_.scope.interleave = unsigned(mode);
         changed(now);
@@ -119,10 +119,20 @@ bool ApplicationController::setParallel(bool enabled, uint32_t now) {
     dataRefresh_ = true;
     return true;
 }
+// A USB or wireless host keeps the record it last read leased for 10 s, and a streaming host nearly always has one.
+// The user at the panel goes first: the records are taken back. A host's own change is refused as before.
+bool ApplicationController::yieldToKeys() {
+    if (!keyInput_ || data_.scopeRecording()) return false; // A file being saved refuses the change anyway.
+    decoder_.dropHostRecord();
+    if (usb_) usb_->yieldFrames();
+    return true;
+}
 bool ApplicationController::applyScope(const ScopeRequest &request, uint32_t now, ScopeApply mode) {
     const auto previousTrigger = data_.scopeRequest().trigger;
-    const bool applied = mode == ScopeApply::Resume ? data_.resumeScope(request)
-        : mode == ScopeApply::StageIfHeld && data_.scopeHeld() ? data_.stageScope(request) : data_.configureScope(request);
+    const bool applied = keyChange([&] {
+        return mode == ScopeApply::Resume ? data_.resumeScope(request)
+            : mode == ScopeApply::StageIfHeld && data_.scopeHeld() ? data_.stageScope(request) : data_.configureScope(request);
+    });
     if (!applied) return false;
     const auto &active = data_.scopeRequest();
     if (uiReady_ && (active.trigger.channel != previousTrigger.channel || active.trigger.mode != previousTrigger.mode))

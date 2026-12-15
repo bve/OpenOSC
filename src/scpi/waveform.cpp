@@ -370,7 +370,7 @@ bool Engine::waveformCommand(const Command &c) {
         else error(-224);
     } else if (match("WAVeform:SNAPshot")) {
         if (c.query || *c.argument) error(-108,c.query);
-        else { backend_.releaseFrame(); preambleChannels_ = 0; }
+        else { backend_.releaseFrame(); preambleChannels_ = takenPreambles_ = 0; }
     } else if (match("WAVeform:KEY")) { // The leased record's full key: matched with DECode:RESult?.
         char key[96];
         if (!c.query) error(-109);
@@ -431,6 +431,10 @@ bool Engine::waveformCommand(const Command &c) {
         if (!c.query) { error(-109); return true; }
         const bool preamble = match("WAVeform:PREamble");
         const bool repeated = preamble && (preambleChannels_ & (1U << waveChannel_));
+        // The record WAV:PRE? described was taken back: a newer one could have another scale.
+        const bool taken = takenPreambles_ & (1U << waveChannel_);
+        takenPreambles_ &= ~(1U << waveChannel_);
+        if (taken && !preamble) { error(-230, true); return true; }
         const auto *f = frame(repeated);
         if (repeated) preambleChannels_ = 0;
         if (!f) {
@@ -473,7 +477,7 @@ bool Engine::waveformCommand(const Command &c) {
             waveBuckets_ = uint32_t(number);
         }
         // RUN waits for a new record. HOLD and completed Single repeat their own.
-        if (!waitingWaveform_) preambleChannels_ = 0; // The lease moves: PRE?'s no longer applies.
+        if (!waitingWaveform_) preambleChannels_ = takenPreambles_ = 0; // The lease moves: PRE?'s no longer applies.
         const auto *f = frame(!waitingWaveform_);
         if (!f) { waitFrame(preview ? "VIEW" : envelope ? "ENV" : "FRAM", true); return true; }
         waitingWaveform_ = false;

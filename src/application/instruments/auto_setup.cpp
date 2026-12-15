@@ -8,8 +8,10 @@ void ApplicationController::startAuto(uint32_t now) {
         return;
     }
     autoWasHeld_ = data_.scopeHeld();
+    decoder_.dropHostRecord();
     // The frame on show stays where it is (no copy) for HOLD to return to; trials use their own area.
-    if (!data_.retainScope()) {
+    // Hosts get no new record until the setup ends (InstrumentBackend::frame).
+    if (!keyChange([&] { return data_.retainScope(); })) {
         if (uiReady_) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotRetainHoldFrameReleaseUsbWaveform),now);
         return;
     }
@@ -49,6 +51,7 @@ void ApplicationController::serviceAuto(uint32_t now) {
     using State = scope::AutoSetup::State;
     if (autoSetup_.state() == State::Idle) return;
     autoSetup_.tick(now);
+    decoder_.dropHostRecord(); // It would hold the capture a trial needs.
     if (autoSetup_.active()) {
         scope::FrameLease frame;
         if (data_.acquireScope(frame)) {

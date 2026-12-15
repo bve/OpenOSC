@@ -67,7 +67,7 @@ void Engine::reset() {
     binary_ = suffix_ = waitingOperation_ = waitingReading_ = false;
     waitingWaveform_ = waitingGenerator_ = screenBinary_ = arbitraryBinary_ = false;
     completion_ = Completion::None;
-    waveStart_ = 1; waveStop_ = 0; wavePoints_ = 0; wavePeak_ = false; waveChannel_ = preambleChannels_ = 0; ese_ = sre_ = 0;
+    waveStart_ = 1; waveStop_ = 0; wavePoints_ = 0; wavePeak_ = false; waveChannel_ = preambleChannels_ = takenPreambles_ = 0; ese_ = sre_ = 0;
     profileKnown_ = false;
     generatorFaultsKnown_ = false; // A new session reports only the generator's stops from now on.
 }
@@ -164,6 +164,7 @@ void Engine::idle(uint32_t now) {
 void Engine::yieldFrame() {
     if (!backend_.leased()) return;
     backend_.releaseFrame();
+    takenPreambles_ |= preambleChannels_;
     preambleChannels_ = 0;
 }
 void Engine::poll(uint32_t now) {

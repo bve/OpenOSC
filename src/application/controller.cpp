@@ -238,7 +238,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
             }
             if (uiReady_) { view_.service(now); render(); }
         } else {
-            if (InputService::take(input)) { onKeys(input.events,now); refreshSoftKeys(); } // Captions follow at once.
+            if (InputService::take(input)) { keyInput_ = true; onKeys(input.events,now); keyInput_ = false; refreshSoftKeys(); } // Captions follow at once.
             if (data_.parallel() && (!uiReady_ || state_.mode != MeasurementMode::Oscilloscope)) {
                 // A hidden trace has no display consumer, including in single-slot capture modes.
                 if (prefs_.scope.decoder.enabled && data_.frameHosts().demanding(now)) feedDecoder();
