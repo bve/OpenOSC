@@ -51,7 +51,9 @@ void ApplicationController::serviceInstruments(uint32_t now) {
     if (data_.meterEnabled() && data_.dmmSelectionStatus() == DataStatus::Ok && !data_.dmmBusy()) {
         const auto &result = data_.meter().latest();
         const auto &meter = data_.meter();
-        const auto function = meter.thermocouple() ? dmm::Function::Temperature : dmm::Functions::identify(result);
+        const auto identified = dmm::Functions::identify(result);
+        const auto function = meter.thermocouple() ? dmm::Function::Temperature
+                            : (meter.currentLoop() && identified == dmm::Function::MilliampsDc) ? dmm::Function::CurrentLoop : identified;
         if (restoreDue) { // Another or an unknown function: restores() is false, nothing is sent, prefs stay.
             if (MeterRangeMemory::restores(prefs_.meter, prefs_.meterFunction, function, result.range)) {
                 const bool accepted = prefs_.meter.automatic ? data_.setDmmAuto(true) : data_.setDmmRange(prefs_.meter.range);

@@ -82,7 +82,7 @@ Function LogContext::family(Function f) {
     switch (f) {
     case Function::MillivoltsDc: return Function::VoltageDc;
     case Function::MillivoltsAc: return Function::VoltageAc;
-    case Function::MilliampsDc: return Function::CurrentDc;
+    case Function::MilliampsDc: case Function::CurrentLoop: return Function::CurrentDc;
     case Function::MilliampsAc: return Function::CurrentAc;
     default: return f;
     }
@@ -101,6 +101,7 @@ bool LogContext::of(const Result &result, Function function, LogContext &out, Th
 }
 bool LogContext::same(const Result &r, Function f, ThermocoupleType t) const {
     if (function == Function::Temperature || f == Function::Temperature) return f == function && t == thermocouple;
+    if (function == Function::CurrentLoop || f == Function::CurrentLoop) return f == function;
     if (f != Function::Unknown) return family(f) == family(function);
     return kind != Kind::Unknown && functionKind(r.kind) == kind && r.currentInput == current;
 }

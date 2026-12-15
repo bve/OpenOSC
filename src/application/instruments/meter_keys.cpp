@@ -111,15 +111,26 @@ void ApplicationController::meterKeys(uint32_t keys, uint32_t now) {
         else if (next == F::Temperature) notifyJunctionWindow(now);
         return;
     }
+    if ((keys & Keypad::F4) && meter.latest().sequence && meter.latest().currentInput) {
+        auto next = F::MilliampsDc;
+        if (current == F::MilliampsDc) next = F::MilliampsAc;
+        else if (current == F::MilliampsAc) next = F::CurrentLoop;
+        if (!meterFunctionChosen(data_.selectDmmFunction(next), origin, now)) view_.notify(Tooltip::Unavailable, tr(TextId::MsgMeasurementCommandBusy), now);
+        return;
+    }
     if (!meterFunctionChosen(data_.sendDmmGroup(group), origin, now))
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgMeasurementCommandBusy), now);
 }
-// The function the DMM reports now, as its screen tells it apart (Temperature for a thermocouple reading).
+// The function the DMM reports now, as its screen tells it apart (Temperature for a thermocouple reading,
+// CurrentLoop for the 4-20 mA overlay on mA DC).
 MeterFunctionPopup::Mode ApplicationController::meterMode() const {
     const auto &meter = data_.meter();
     const auto &latest = meter.latest();
     if (!latest.sequence) return {};
-    return {meter.thermocouple() ? dmm::Function::Temperature : dmm::Functions::identify(latest), dmm::Functions::vfc(latest)};
+    if (meter.thermocouple()) return {dmm::Function::Temperature, false};
+    const auto identified = dmm::Functions::identify(latest);
+    const auto function = meter.currentLoop() && identified == dmm::Function::MilliampsDc ? dmm::Function::CurrentLoop : identified;
+    return {function, dmm::Functions::vfc(latest)};
 }
 // An F1-F4 command: accepted, it waits for the function the DMM reports (GitHub #395), with the DMM's Adjustment
 // pop-ups on (GitHub #418).
@@ -252,6 +263,7 @@ void ApplicationController::meterPanelKeys(uint32_t keys, uint32_t now) {
         case Row::VoltageWarning:
             warningEditor_ = meterVoltageWarning();
             openPanel(Panel::MeterVoltageWarning, warningEditor_);
+            return;
             return;
         case Row::Appearance: // Customize: its own list, over the base the panel shows.
             appearanceEditor_ = meterAppearance();

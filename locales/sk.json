@@ -44,6 +44,7 @@
         "function_milliamps_dc": "DC miliampére",
         "function_milliamps_ac": "AC miliampére",
         "function_thermocouple": "Termočlánok",
+        "function_current_loop": "4-20 mA",
         "dial_thousand_counts": "počet x 1000",
         "face_ibm": {
             "full": "IBM",

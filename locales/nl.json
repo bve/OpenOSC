@@ -34,6 +34,7 @@
         "function_milliamps_dc": "DC-milliampere",
         "function_milliamps_ac": "AC-milliampere",
         "function_thermocouple": "Thermokoppel",
+        "function_current_loop": "4-20 mA",
         "dial_thousand_counts": "x1000 tellingen",
         "face_ibm": "IBM",
         "face_mono": "Mono",

@@ -24,7 +24,8 @@ constexpr FunctionName functions[] = {
     {dmm::Function::Diode,"DIOD","CONFigure:DIODe"}, {dmm::Function::Capacitance,"CAP","CONFigure:CAPacitance"},
     {dmm::Function::MillivoltsDc,"MVOLT","CONFigure:MVOLtage:DC"}, {dmm::Function::MillivoltsAc,"MVOLT AC","CONFigure:MVOLtage:AC"},
     {dmm::Function::MilliampsDc,"MCURR","CONFigure:MCURrent:DC"}, {dmm::Function::MilliampsAc,"MCURR AC","CONFigure:MCURrent:AC"},
-    {dmm::Function::Temperature,"TEMP","CONFigure:TEMPerature"}
+    {dmm::Function::Temperature,"TEMP","CONFigure:TEMPerature"},
+    {dmm::Function::CurrentLoop,"LOOP","CONFigure:LOOP"}
 };
 }
 void Engine::meterReading(bool secondary) {
@@ -154,7 +155,7 @@ bool Engine::meterSystemCommand(const Command &c) {
         if (secondary_ && health != DataStatus::Stale && health != DataStatus::NoData && result.secondary.valid()) Decimal::number(result.secondary.si,secondary,sizeof secondary);
         Decimal::integer(result.timestampUs,timestamp,sizeof timestamp);
         unsigned index = 0; const bool knownRange = dmm::Ranges::current(result,&index);
-        reply("%u,%s,%u,%s,%u,%u,%d,%u,%u,%lu,%s", unsigned(dmm::Functions::identify(result)),primary,
+        reply("%u,%s,%u,%s,%u,%u,%d,%u,%u,%lu,%s", unsigned(backend_.meterFunction()),primary,
               unsigned(health),secondary,unsigned(secondary_ ? result.secondary.quantity : Quantity::Unknown),knownRange ? index+1 : 0,
               result.range == dmm::RangeMode::Unknown ? -1 : result.range == dmm::RangeMode::Auto,
               unsigned(result.packetHold),unsigned(result.peerRelative),(unsigned long)result.sequence,timestamp);
@@ -179,7 +180,7 @@ bool Engine::meterSystemCommand(const Command &c) {
     } else if (match("SYSTem:DMM:RANGe:LIST")) {
         // The full scales (SI) of the current function, in RANGE index order: count,max1,max2...
         if (!c.query) { error(-109); return true; }
-        unsigned count = 0; const auto *ranges = dmm::Ranges::list(dmm::Functions::identify(backend_.meter()), count);
+        unsigned count = 0; const auto *ranges = dmm::Ranges::list(backend_.meterFunction(), count);
         if (!ranges) { reply("0"); return true; }
         char text[ReplyBytes]; size_t used = size_t(std::snprintf(text,sizeof text,"%u",count));
         for (unsigned i = 0; i < count && used < sizeof text; ++i) {
@@ -204,7 +205,7 @@ bool Engine::meterPrefixed(const Command &c) {
 bool Engine::meterProfileCommand(const Command &c) {
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
     if (match("FUNCtion")) {
-        const auto actual = dmm::Functions::identify(backend_.meter());
+        const auto actual = backend_.meterFunction();
         if (c.query) {
             for (const auto &f : functions) if (f.function == actual) {
                 // OWON has no mV/mA function names; keep the physical quantity truthful.

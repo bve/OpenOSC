@@ -72,8 +72,21 @@ void Session::configureTemperature(TemperatureSettings settings, uint64_t nowUs)
 }
 void Session::thermocouple(bool enabled, uint64_t nowUs) {
     if (enabled == thermocouple_ || (enabled && !temperatureSettings_.configured())) return;
+    if (enabled) currentLoop_ = false;
     thermocouple_ = enabled;
     resetTemperatureReading(nowUs);
+}
+void Session::currentLoop(bool enabled, uint64_t nowUs) {
+    if (enabled == currentLoop_) return;
+    currentLoop_ = enabled;
+    if (enabled && thermocouple_) {
+        thermocouple_ = false;
+        resetTemperatureReading(nowUs);
+        return;
+    }
+    userHold_ = frozen_ = false;
+    relative_.clear();
+    reselect();
 }
 
 void History::merge(Range &into, const Range &from) {
@@ -251,7 +264,11 @@ bool Session::accept(const uint8_t *packet, size_t bytes, uint64_t timestampUs, 
     // The hold mode sees the packet in the context it settles (before HOLD's stop: a mode's cycle never
     // freezes with the display). While a function command is in flight the hold window cannot use
     // this reading. A local REL that this packet's function change clears does not apply to it.
-    const auto function = Functions::identify(candidate);
+    // Clear the software 4-20 mA overlay once a settled packet confirms the meter left mA DC.
+    const auto identified = Functions::identify(candidate);
+    if (currentLoop_ && !awaiting_ && (!candidate.currentInput || (identified != Function::Unknown && identified != Function::MilliampsDc)))
+        currentLoop_ = false;
+    const auto function = currentLoop_ && identified == Function::MilliampsDc ? Function::CurrentLoop : identified;
     const bool known = function != Function::Unknown;
     const bool functionChanged = known && function_ != ~0U && (unsigned(function) != function_ || candidate.currentInput != functionCurrent_);
     const bool settles = (known && function == awaited_) || timestampUs >= awaitUntilUs_;

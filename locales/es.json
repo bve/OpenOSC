@@ -67,6 +67,7 @@
             "short": "mA CA"
         },
         "function_thermocouple": "Termopar",
+        "function_current_loop": "4-20 mA",
         "dial_thousand_counts": "x1000 cuentas",
         "face_ibm": "IBM",
         "face_mono": "Mono",

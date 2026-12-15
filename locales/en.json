@@ -40,6 +40,7 @@
         "function_milliamps_dc": "DC milliamps",
         "function_milliamps_ac": "AC milliamps",
         "function_thermocouple": "Thermocouple",
+        "function_current_loop": "4-20 mA",
         "dial_thousand_counts": "x1000 counts",
         "face_ibm": {
             "full": "IBM",

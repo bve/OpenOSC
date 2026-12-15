@@ -52,6 +52,7 @@
             "short": "Змін. mA"
         },
         "function_thermocouple": "Термопара",
+        "function_current_loop": "4-20 мА",
         "dial_thousand_counts": "×1000 відл.",
         "face_ibm": "IBM",
         "face_mono": "Mono",

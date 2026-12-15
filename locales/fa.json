@@ -1624,6 +1624,7 @@
         "function_thermocouple": {
             "full": "ترموکوپل"
         },
+        "function_current_loop": {"full": "4-20 mA"},
         "function_voltage_ac": {
             "full": "ولتاژ AC"
         },

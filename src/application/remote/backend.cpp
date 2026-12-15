@@ -153,6 +153,11 @@ const dmm::Result &InstrumentBackend::meter() const {
     reading_.peerRelative = reading_.peerRelative || session.relative().active();
     return reading_;
 }
+dmm::Function InstrumentBackend::meterFunction() const {
+    const auto &session = application_.data_.meter();
+    const auto identified = dmm::Functions::identify(session.displayed());
+    return session.currentLoop() && identified == dmm::Function::MilliampsDc ? dmm::Function::CurrentLoop : identified;
+}
 DataStatus InstrumentBackend::meterStatus() const { return application_.data_.meter().status(application_.data_.nowUs(),2000000); }
 bool InstrumentBackend::selectFunction(dmm::Function f) {
     return !application_.data_.meter().functionLockedByHold() &&

@@ -34,6 +34,7 @@
         "function_milliamps_dc": "直流毫安",
         "function_milliamps_ac": "交流毫安",
         "function_thermocouple": "热电偶",
+        "function_current_loop": "4-20 mA",
         "dial_thousand_counts": "×1000 计数",
         "face_ibm": "IBM",
         "face_mono": "Mono",
