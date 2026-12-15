@@ -204,7 +204,7 @@ ui::MeterProperties ApplicationController::meterProperties() const {
         prefs_.meter.readingFace(), prefs_.meter.shownPalette(), &activeTheme(), prefs_.meter.hold.mode)
         .barGraph(prefs_.meter.bar).barUnit(prefs_.meter.barUnit).temperature(prefs_.meter.temperature).mcuJunction(meter.mcuJunction())
         .session(session.recording(), session.recording() ? uint32_t(session.log().elapsedUs(data_.nowUs()) / 1000000) : 0)
-        .voltageWarning(prefs_.meter.voltageWarning.enabled).diodeTones(prefs_.meter.diodeTones)
+        .voltageWarning(prefs_.meter.voltageWarning.enabled).currentLoop(prefs_.meter.currentLoop).diodeTones(prefs_.meter.diodeTones)
         .readingLarge(prefs_.meter.largeReading).rememberFunction(prefs_.meterRememberFunction).f2Priority(prefs_.meter.f2Priority)
         .tonesSilent(diodeTonesSilent());
 }
@@ -264,6 +264,9 @@ void ApplicationController::meterPanelKeys(uint32_t keys, uint32_t now) {
             warningEditor_ = meterVoltageWarning();
             openPanel(Panel::MeterVoltageWarning, warningEditor_);
             return;
+        case Row::CurrentLoop:
+            currentLoopEditor_ = meterCurrentLoop();
+            openPanel(Panel::MeterCurrentLoop, currentLoopEditor_);
             return;
         case Row::Appearance: // Customize: its own list, over the base the panel shows.
             appearanceEditor_ = meterAppearance();

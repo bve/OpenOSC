@@ -4526,6 +4526,28 @@
         "voltage_warning_notice": {
             "full": "علامت خطر در آستانه یا بالاتر از آن"
         },
+        "current_loop_row": {"full": "بازه 4-20 mA"},
+        "current_loop_title": {"full": "بازه 4-20 mA"},
+        "current_loop_notice": {"full": "تنظیم مقدار 4 mA و 20 mA"},
+        "current_loop_low": {"full": "مقدار 4 mA"},
+        "current_loop_high": {"full": "مقدار 20 mA"},
+        "current_loop_reset": {"full": "بازنشانی به 0-100%"},
+        "current_loop_reset_done": {"full": "بازه 4-20 mA به 0-100% بازنشانی شد"},
+        "loop_span_low": {"full": "کم"},
+        "loop_span_high": {"full": "زیاد"},
+        "current_loop_unit": {"full": "یکا"},
+        "current_loop_resolution": {"full": "تفکیک"},
+        "current_loop_input": {"full": "بازه ورودی"},
+        "current_loop_transfer": {"full": "تابع انتقال"},
+        "current_loop_linear": {"full": "خطی"},
+        "current_loop_square_root": {"full": "ریشه دوم"},
+        "current_loop_namur": {"full": "NAMUR NE43"},
+        "current_loop_readout": {"full": "ارقام بزرگ"},
+        "current_loop_scaled": {"full": "مقیاس‌شده"},
+        "current_loop_custom": {"full": "سفارشی"},
+        "loop_span_open": {"full": "قطع"},
+        "loop_span_fault_low": {"full": "خطای پایین"},
+        "loop_span_fault_high": {"full": "خطای بالا"},
         "voltage_warning_row": {
             "full": "هشدار ولتاژ"
         },
