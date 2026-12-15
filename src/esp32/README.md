@@ -221,6 +221,10 @@ selector in the page header, or into the language of the browser until a languag
 keeps the choice in its flash (NVS), so it applies in every browser and survives a restart. Pages that Recovery serves
 stay English.
 
+The [built-in OpenOSC Panel](#built-in-openosc-panel) starts in the same language: it reads `GET /language.json`
+(`{"language":"de"}`, or `""` while none has been chosen) unless a language was already picked with the Panel's own
+globe button in that browser.
+
 Available: English, Deutsch, Español, Français, Italiano, Русский, Українська and 简体中文 (`zh-CN`). A browser that asks for any
 Chinese (`zh`, also `zh-TW`) gets the Simplified Chinese pages.
 

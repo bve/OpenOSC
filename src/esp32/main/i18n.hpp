@@ -117,6 +117,17 @@ inline const Language &requestLanguage(httpd_req_t *req) {
     return Languages[0];
 }
 
+// The language chosen on the module, for the OpenOSC Panel the module serves: {"language":"de"}, or "" when none has
+// been chosen yet (the Panel then keeps its own choice or the browser language).
+inline esp_err_t storedLanguage(httpd_req_t *req) {
+    const auto *language = fromStorage();
+    char body[48];
+    std::snprintf(body, sizeof body, "{\"language\":\"%s\"}", language ? language->tag : "");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, body);
+}
+
 inline esp_err_t selector(httpd_req_t *req, const Language &current) {
     if (httpd_resp_sendstr_chunk(req, "<select class=\"lang\" id=\"lang\" aria-label=\"Language\">") != ESP_OK) return ESP_FAIL;
     for (const auto &language : Languages) {
