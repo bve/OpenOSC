@@ -73,7 +73,7 @@ bool Engine::systemCommand(const Command &c) {
         bool offered = false;
         if (power) for (uint32_t m : IdleSettings::OffChoices) offered |= number == m;
         else if (dim) for (uint32_t m : IdleSettings::DimLevels) offered |= number == m;
-        else offered = number == 0 || number == 30 || number == 60 || number == 120;
+        else for (uint32_t m : IdleSettings::BacklightChoices) offered |= number == m;
         if (!offered) { error(-222); return true; }
         value = uint32_t(number);
         if (const int e = backend_.setIdle(s)) error(int16_t(e));

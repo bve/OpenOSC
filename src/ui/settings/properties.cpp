@@ -16,7 +16,7 @@
 namespace openosc::ui {
 namespace {
 using Action = SettingsAction;
-constexpr uint32_t Backlight[] = {0, 30, 60, 120};
+constexpr const auto &Backlight = IdleSettings::BacklightChoices;
 constexpr unsigned BacklightCount = sizeof Backlight / sizeof *Backlight;
 constexpr unsigned DimCount = sizeof IdleSettings::DimLevels / sizeof *IdleSettings::DimLevels;
 constexpr unsigned OffCount = sizeof IdleSettings::OffChoices / sizeof *IdleSettings::OffChoices;
