@@ -64,7 +64,7 @@ struct MenuRow {
     char text[64] = "";
 };
 // The protocol's SCPI name (DECode:PROTocol, DECode:RESult?): OFF, UART, I2C, SPI, LIN, CAN, RS232,
-// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12. CANFD is an alias of CAN.
+// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12, SMBUS, SWD. CANFD is an alias of CAN.
 const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
 class Backend {
@@ -100,6 +100,7 @@ public:
     // any claim on records it has not read yet go.
     virtual void endSession() { releaseFrame(); }
     virtual const dmm::Result &meter() const = 0;
+    virtual dmm::Function meterFunction() const { return dmm::Functions::identify(meter()); }
     virtual DataStatus meterStatus() const = 0;
     virtual bool selectFunction(dmm::Function) = 0;
     virtual dmm::TemperatureSettings meterTemperature() const { return {}; }

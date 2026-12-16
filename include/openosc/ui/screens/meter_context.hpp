@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/measurement/dmm/current_loop.hpp"
 #include "openosc/measurement/dmm/session.hpp"
 #include "openosc/settings/meter_appearance.hpp"
 
@@ -33,5 +34,8 @@ struct MeterContext {
     // The flash mode (0: beep only, 1: yellow flash, 2: white flash, 3: top flash only).
     bool continuity = false;
     uint8_t continuityFlashMode = 0;
+    // 4-20 mA current-loop mode (GitHub #276): active when Session::currentLoop() is on for mA DC.
+    bool currentLoop = false;
+    dmm::CurrentLoopSettings loopSettings{};
 };
 } // namespace openosc::ui

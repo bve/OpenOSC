@@ -206,6 +206,36 @@ void voltageWarning(JsonObject meter, const MeterPreferences &values) {
     array.add(values.voltageWarning.enabled); array.add(values.voltageWarning.dcVolts); array.add(values.voltageWarning.acVolts);
     array.add(values.voltageWarningColor < ColorCatalog::Swatches ? ColorCatalog::swatch(values.voltageWarningColor).key : ownColor);
 }
+// meter.current_loop (GitHub #276) as [low_tenths, high_tenths, unit, flags], absent at the defaults
+// (4-20 mA, linear, 0.0..100.0 %, NAMUR off, mA in the digits). unit: dmm::LoopUnit's index; flags:
+// dmm::CurrentLoopSettings' bits (1 0-20 mA, 2 square root, 4 NAMUR NE43, 8 scaled digits, 16 whole
+// units). Files of the first prototype have the endpoints only. Each element stands alone: a wrong
+// type or out-of-range value keeps its default.
+void currentLoop(JsonArrayConst array, dmm::CurrentLoopSettings &output) {
+    using S = dmm::CurrentLoopSettings;
+    S value;
+    auto take = [&](unsigned index, int32_t S::*field) {
+        if (!array[index].is<int32_t>()) return;
+        const int32_t raw = array[index].as<int32_t>();
+        if (raw < S::MinimumTenths || raw > S::MaximumTenths) return;
+        value.*field = raw;
+    };
+    take(0, &S::lowTenths);
+    take(1, &S::highTenths);
+    if (array[2].is<uint8_t>() && array[2].as<uint8_t>() < unsigned(dmm::LoopUnit::Count)) value.unit = dmm::LoopUnit(array[2].as<uint8_t>());
+    if (array[3].is<uint8_t>() && !(array[3].as<uint8_t>() & ~S::KnownFlags)) value.flags = array[3].as<uint8_t>();
+    if (value.wholeNumbers()) {
+        value.lowTenths = S::roundWhole(value.lowTenths);
+        value.highTenths = S::roundWhole(value.highTenths);
+    }
+    output = value;
+}
+void currentLoop(JsonObject meter, const dmm::CurrentLoopSettings &values) {
+    if (values == dmm::CurrentLoopSettings{}) return;
+    auto array = meter.createNestedArray("current_loop");
+    array.add(values.lowTenths); array.add(values.highTenths);
+    array.add(unsigned(values.unit)); array.add(unsigned(values.flags));
+}
 // scope.decoder: every field optional; an invalid one (type, name, range) keeps the decoder's
 // defaults whole, never rejects the file (the decoder is not worth losing the Scope's settings).
 // The protocols' own parameters in an object each; LIN's lengths as 64 hex digits (one an ID).
@@ -214,6 +244,7 @@ constexpr const char *stops[] = {"1", "1.5", "2"}, *aligns[] = {"gap", "manual"}
 constexpr const char *canSources[] = {"rxd_ch1", "rxd_ch2", "difference"};
 static_assert(sizeof canSources / sizeof *canSources == unsigned(decoding::CanSource::Count), "a key per CAN source");
 constexpr const char *rs485Sources[] = {"diff", "ro"};
+constexpr const char *smbusPecs[] = {"off", "on", "auto"}; // Settings::smbusPec.
 static_assert(sizeof rs485Sources / sizeof *rs485Sources == unsigned(decoding::Rs485Source::Count), "a key per RS-485 source");
 template<class T> bool small(JsonObjectConst object, const char *name, T &value) { // A uint8_t/uint16_t field.
     uint32_t v = value;
@@ -278,7 +309,8 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
            small(can, "data_sample_point", d.can.dataSamplePointPermille) && rs485Of(object, d.rs485) &&
            flag(object, "sbus_normal", d.sbusNormal) && flag(object, "dshot_bidirectional", d.dshotBidirectional) &&
            flag(object, "dcf77_inverted", d.dcf77Inverted) && flag(object, "dcf77_carrier", d.dcf77Carrier) &&
-           flag(object, "sdi12_normal", d.sdi12Normal);
+           flag(object, "sdi12_normal", d.sdi12Normal) && named(object, "smbus_pec", d.smbusPec, smbusPecs) &&
+           small(object, "swd_turnaround", d.swdTurnaround) && flag(object, "swd_data_phase", d.swdDataPhase);
 }
 void decoder(JsonObjectConst object, decoding::Settings &output) {
     using decoding::Protocols;
@@ -286,7 +318,7 @@ void decoder(JsonObjectConst object, decoding::Settings &output) {
     uint32_t protocol = uint32_t(d.protocol), view = uint32_t(d.view), update = uint32_t(d.update);
     // A file from before the Auto hysteresis with its hysteresis_mv: that value stays in force (Manual).
     uint32_t hysteresis = uint32_t(object.containsKey("hysteresis_mv") ? decoding::Hysteresis::Manual : d.hysteresis);
-    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot", "dcf77", "sdi12"};
+    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot", "dcf77", "sdi12", "smbus", "swd"};
     static constexpr const char *views[] = {"annotations", "split", "table"}, *updates[] = {"complete", "live"};
     static constexpr const char *hysteresisModes[] = {"auto", "manual"};
     static_assert(sizeof hysteresisModes / sizeof *hysteresisModes == unsigned(decoding::Hysteresis::Count));
@@ -340,6 +372,9 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     if (d.dcf77Inverted) object["dcf77_inverted"] = true;
     if (d.dcf77Carrier) object["dcf77_carrier"] = true;
     if (d.sdi12Normal) object["sdi12_normal"] = true;
+    if (d.swdTurnaround != decoding::Settings().swdTurnaround) object["swd_turnaround"] = d.swdTurnaround;
+    if (d.swdDataPhase) object["swd_data_phase"] = true;
+    if (d.smbusPec != decoding::Settings().smbusPec) object["smbus_pec"] = smbusPecs[d.smbusPec % 3u];
     if (d.rs485 == decoding::Rs485Settings()) return; // Written only once changed: the file's budget.
     auto rs485 = object.createNestedArray("rs485");
     rs485.add(d.rs485.thresholdMv); rs485.add(rs485Sources[unsigned(d.rs485.source)]); rs485.add(bool(d.rs485.inverted));
@@ -451,6 +486,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (meter["hold"].is<JsonObjectConst>()) hold(meter["hold"].as<JsonObjectConst>(), output.meter.hold);
     if (meter["log"].is<JsonArrayConst>()) sessionLog(meter["log"].as<JsonArrayConst>(), output.meter.log);
     if (meter["voltage_warning"].is<JsonArrayConst>()) voltageWarning(meter["voltage_warning"].as<JsonArrayConst>(), output.meter);
+    if (meter["current_loop"].is<JsonArrayConst>()) currentLoop(meter["current_loop"].as<JsonArrayConst>(), output.meter.currentLoop);
     // meter.diode_tones (GitHub #49): only on a board with the capability; a wrong type keeps it off.
     if (board::Current::Features.diodeTones && meter["diode_tones"].is<bool>()) output.meter.diodeTones = meter["diode_tones"].as<bool>();
     if (const auto temperature = meter["temperature"].as<JsonObjectConst>(); !temperature.isNull()) {
@@ -489,13 +525,8 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (scope["decoder"].is<JsonObjectConst>()) decoder(scope["decoder"].as<JsonObjectConst>(), s.decoder);
     if (scope["keys"].is<JsonObjectConst>()) keys(scope["keys"].as<JsonObjectConst>(), s.keys);
     if (scope["bode"].is<JsonObjectConst>()) bode(scope["bode"].as<JsonObjectConst>(), output.bode);
-    if (meter.containsKey("range_function")) { // The owner of range_index; absent: unknown.
-        if (!meter["range_function"].is<const char *>()) return false;
-        unsigned f = 0;
-        while (f < MeterFunctionCount && std::strcmp(meter["range_function"], MeterFunctions[f].key)) ++f;
-        if (f == MeterFunctionCount) return false;
-        output.meter.rangeFunction = f;
-    }
+    // An older file without a range owner leaves it unknown.
+    if (!readFunction(meter, "range_function", "range_function_exact", output.meter.rangeFunction)) return false;
     if (scope.containsKey("channels")) {
         const auto channels = scope["channels"].as<JsonArrayConst>();
         if (channels.size() != 2) return false;
@@ -615,11 +646,12 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     meter["appearance_preset"] = presets[values.meter.preset]; // Always: without it a Custom equal to Hybrid would migrate.
     arrangement(meter, "arrangement_digital", values.meter.digitalArrangement);
     arrangement(meter, "arrangement_analog", values.meter.analogArrangement);
-    if (values.meter.rangeFunction < MeterFunctionCount) meter["range_function"] = MeterFunctions[values.meter.rangeFunction].key;
+    if (values.meter.rangeFunction < MeterFunctionCount) writeFunction(meter, "range_function", "range_function_exact", values.meter.rangeFunction);
     appearance(meter, values.meter.appearance);
     hold(meter, values.meter.hold);
     sessionLog(meter, values.meter.log);
     voltageWarning(meter, values.meter);
+    currentLoop(meter, values.meter.currentLoop);
     if (board::Current::Features.diodeTones && values.meter.diodeTones) meter["diode_tones"] = true; // Absent while off.
     const auto &temperature = values.meter.temperature;
     if (!(temperature == dmm::TemperatureSettings{})) {
@@ -631,5 +663,26 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
         if (temperature.type != dmm::ThermocoupleType::K)
             object["type"] = thermocoupleTypes[unsigned(temperature.type)];
     }
+}
+void InstrumentJson::writeFunction(JsonObject meter, const char *key, const char *exactKey, unsigned function) {
+    if (function >= MeterFunctionCount) return;
+    const bool newer = function == unsigned(dmm::Function::CurrentLoop);
+    meter[key] = MeterFunctions[newer ? unsigned(dmm::Function::MilliampsDc) : function].key;
+    if (newer) meter[exactKey] = MeterFunctions[function].key;
+}
+bool InstrumentJson::readFunction(JsonObjectConst meter, const char *key, const char *exactKey, uint32_t &function) {
+    if (!meter.containsKey(key)) return true;
+    if (!meter[key].is<const char *>()) return false;
+    unsigned base = 0;
+    while (base < MeterFunctionCount && std::strcmp(meter[key], MeterFunctions[base].key)) ++base;
+    if (base == MeterFunctionCount) return false;
+    function = base;
+    // An older editor may have changed the base function and left a stale extension behind.
+    if (base == unsigned(dmm::Function::MilliampsDc) && meter.containsKey(exactKey)) {
+        if (!meter[exactKey].is<const char *>()) return false;
+        constexpr unsigned loop = unsigned(dmm::Function::CurrentLoop);
+        if (!std::strcmp(meter[exactKey], MeterFunctions[loop].key)) function = loop;
+    }
+    return true;
 }
 } // namespace openosc

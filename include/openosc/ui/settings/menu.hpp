@@ -41,7 +41,8 @@ enum class SettingsAction : uint8_t {
     // Keys & tips > Key guide: each key tapped, then held, in KeyGuide's row order (read only).
     GuideF1, GuideF1Hold, GuideF2, GuideF2Hold, GuideF3, GuideF3Hold, GuideF4, GuideF4Hold, GuideMode, GuideModeHold,
     GuideMenu, GuideMenuHold, GuideHold, GuideHoldHold, GuideRel, GuideRelHold, GuideAuto, GuideAutoHold,
-    MeterContinuityFlash // Settings > Display > DMM continuity: Beep, or Beep + Flash (Preferences::continuityFlash).
+    MeterContinuityFlash, // Settings > Display > DMM continuity: Beep, or Beep + Flash (Preferences::continuityFlash).
+    ClearCsvLogs, ClearSessions
 };
 struct SettingsEntry {
     TextId name;

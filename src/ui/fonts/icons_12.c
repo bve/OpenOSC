@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 12 px
  * Bpp: 4
- * Opts: --size 12 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build/ui-research/icons/tabler-icons.ttf -r 0xeb38 --lv-font-name openosc_icons_12 -o src/ui/fonts/icons_12.c
+ * Opts: --size 12 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build\fonts\sources\tabler-icons.ttf -r 0xeb38 --lv-font-name openosc_icons_12 -o src\ui\fonts\icons_12.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

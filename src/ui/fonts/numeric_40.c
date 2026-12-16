@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 40 px
  * Bpp: 4
- * Opts: --size 40 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build/ui-research/fonts/NotoSansMono-Regular.ttf --lv-font-name openosc_numeric_40 -o src/ui/fonts/numeric_40.c -r 0x20-0x7e --symbols °±µμΩΔ×÷−
+ * Opts: --size 40 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build\fonts\instances\NotoSansMono-Regular.ttf -r 0x20-0x7e --symbols °±µμΩΔ×÷− --lv-font-name openosc_numeric_40 -o src\ui\fonts\numeric_40.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

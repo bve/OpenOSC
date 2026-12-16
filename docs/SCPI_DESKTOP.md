@@ -14,7 +14,7 @@ indicate firmware upload and installation over USB. Those commands require a USB
 session even when the capability query is sent over Wi-Fi.
 
 `DATA` and `CAL` are semicolon-separated lists. Data kinds include `WAVE`,
-`ENV`, `VIEW`, `MEAS`, `SPEC`, `BODE`, and `DEC`. `CONT`, `MENU`, `LOOKS`,
+`ENV`, `VIEW`, `MEAS`, `TONE`, `SPEC`, `BODE`, and `DEC`. `CONT`, `MENU`, `LOOKS`,
 and `BODECTL` advertise the menu, action, appearance, and Bode control commands.
 Both models list `INT` for interleave offset calibration alongside `ZERO` and `GAIN`.
 Clients should ignore keys and kinds they do not recognize.
@@ -232,7 +232,7 @@ In HOLD or after a completed Single, each query returns the held record.
 When a panel action needs the memory of a record held by a client, the
 instrument releases that record. A query that tries to continue the old
 snapshot (for example, `WAV:DATA?` after `WAV:PRE?`) returns `NAN` and queues
-`-230` once. An interrupted `WAV:MEAS?` also returns `NAN` and queues `-230`.
+`-230` once. An interrupted `WAV:MEAS?` or `WAV:TONE?` also returns `NAN` and queues `-230`.
 A fully buffered block stays valid. If a block still needs samples from the
 released record, the instrument pads the remaining data with zeros to the
 announced length and queues `-230`. The next query can read a new record
@@ -252,7 +252,7 @@ before the client finishes reading the block. This lets the scope continue acqui
 a slow connection. The preview has its own bucket count and leaves the session's other
 waveform settings in place. The record is released after staging, so use `WAV:FRAM?` to
 read measurements or raw samples tied to the frame just received. A preview uses the
-workspace shared with `WAV:MEAS?`, and a busy workspace yields `NAN` with `-200`.
+workspace shared with `WAV:MEAS?` and `WAV:TONE?`, and a busy workspace yields `NAN` with `-200`.
 
 ## Wireless Module commands
 
@@ -339,6 +339,37 @@ virtual COM port for the DMM and the generator. You can also poll instead of wai
 `TRIG:STAT?` or `ACQ:FRAM?` for the scope, and the sequence field of `SYST:DMM:RES?` for
 the DMM.
 
+## Single-frequency measurements
+
+Use `WAV:TONE? <frequency>` to measure one point of a client-controlled sweep.
+For example, `WAV:TONE? 1000` and `WAV:TONE? 1kHz` fit a 1 kHz tone. Look for
+`TONE` in the `DATA` field of `SYST:CAP?` before using the query.
+
+Enable both channels and turn off roll and CH1 interleaving. After the signal
+settles, send `WAV:SNAP` to release the previous record. In RUN the next query
+requests a fresh record. In HOLD it reads the held record. `WAV:TONE?` uses the
+same record as `WAV:SEQ?` and runs the Bode Hann-windowed fit over all sample pairs.
+Source selection, START, STOP and point reduction do not affect the fit. The
+query leaves the generator, ranges and acquisition settings unchanged.
+
+The reply is one CSV line in this order.
+
+```text
+sequence,gain_dB,phase_deg,ch1_Vpp,flags,ch1_peak_codes,ch2_peak_codes
+```
+
+Gain and phase describe CH2 relative to CH1. The voltage includes the probe
+factor. Each peak is the largest absolute excursion from the channel's weighted
+mean in ADC codes, useful for choosing the next range even after clipping.
+
+The decimal flags follow the [Bode flags](#fft-and-bode-data). A clipped input
+(1 or 2), weak reference (4) or absent tone (512) gives `NAN` for gain and
+phase. Weak CH2 (8) suppresses phase. A frequency above 45% of the sample rate
+(16), fewer than three cycles (32), an unusable paired record (64) or missing
+calibration (128) gives `NAN` for all measurements while preserving sequence
+and flags. A nonpositive frequency returns a single `NAN` and queues `-222`.
+The query shares the time limits and analysis workspace of `WAV:MEAS?`.
+
 ## Measurements
 
 `WAV:MEAS? SCR` computes measurements for the sample window selected by
@@ -393,6 +424,26 @@ colors from the current appearance.
 
 The warning depends on the selected measurement function and data reported by the meter. Use a
 suitable measurement procedure to verify the absence of voltage.
+
+## Multimeter 4-20 mA current loop
+
+| Command | Units and choices |
+| --- | --- |
+| `SYST:DMM:CONT[?] LOOPPRESET` | `0` Custom, then the 11 presets (`SYST:DMM:CONT:OPT? LOOPPRESET`) |
+| `SYST:DMM:CONT[?] LOOPLOW` | Value at 4 mA (0 mA with a 0-20 mA input), in tenths, -1000000 to 1000000 |
+| `SYST:DMM:CONT[?] LOOPHIGH` | Value at 20 mA, in tenths, -1000000 to 1000000 |
+| `SYST:DMM:CONT[?] LOOPUNIT` | `0` Auto, then `%`, `°F`, `°C`, `psi`, `bar`, `Pa`, `kPa`, `"WC`, `CFM`, `GPM`, `ppm`, `%RH`, `Hz`, `A`, `kW` |
+| `SYST:DMM:CONT[?] LOOPRES` | `0` 0.1, `1` whole units |
+| `SYST:DMM:CONT[?] LOOPINPUT` | `0` 4-20 mA, `1` 0-20 mA |
+| `SYST:DMM:CONT[?] LOOPXFER` | `0` Linear, `1` Square root |
+| `SYST:DMM:CONT[?] LOOPNAMUR` | `0` Off, `1` On (NAMUR NE43 FAULT LO and FAULT HI) |
+| `SYST:DMM:CONT[?] LOOPDIGITS` | `0` mA, `1` the scaled value in the large digits |
+| `SYST:DMM:CONT LOOPRESET` | Every row back to its default |
+
+Use `CONF:LOOP` to select the loop view. `FUNC?` returns `"LOOP"`. The first field of
+`SYST:DMM:RES?` is `14` in loop mode. Codes 0–12 keep their previous meanings and `13`
+still means an unknown function. The measured current is in amperes.
+The settings match [Measurement → 4-20 mA loop](DMM_CURRENT_LOOP.md).
 
 ## Multimeter temperature
 
@@ -536,6 +587,31 @@ read `ack` or `no_response` in `ack`. `DEC:UART:SOUR` chooses MDC's channel.
 MDIO uses the other channel. Frames carry `?` until the decoder sees a full
 32-bit preamble. Clause 45 fields are displayed by position.
 
+Select `DEC:PROT SWD` for passive Arm Serial Wire Debug decoding. The decoder
+only reads the captured signals. It never drives the bus. Select SWCLK with
+`DEC:UART:SOUR CHAN1` or `CHAN2` and connect SWDIO to the other channel. In the
+decoder menu, open the protocol settings to select SWCLK, turnaround cycles
+and the extra data phase. Match the [probe settings](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__SWD__Configure.html)
+if overrun detection is active. The default is one turnaround clock and no
+extra data on WAIT or FAULT.
+
+The table shows the debug port (DP) or access port (AP), register offset,
+direction, ACK and a 32-bit word for complete transfers with an OK response.
+Detail shows the raw request, channel assignments, turnaround length and parity.
+Read data is the actual word on the wire, including posted AP read responses.
+For reliable alignment, include the line reset in the capture. When a record
+starts inside a transfer, the decoder searches for a valid request and ACK.
+It reports malformed or partial request headers only at known transfer boundaries.
+
+CSV uses `swd_frame` for a complete request and `swd_fragment` for a request
+cut short. The five-bit `id_hex` packs the port in bit 4 (0 for DP, 1 for AP)
+and the byte offset in bits 3–0. For example, `1C` means AP offset 0x0C.
+`rw` is R or W. A complete ACK fills `ack` with `ack`, `wait`, `fault`, `protocol`
+or `invalid`. A partial ACK leaves the field empty. `data_hex` lists the low
+16-bit word first. In `aux_hex`, bits 23–16 hold the request byte, 15–8 count
+captured bits excluding turnaround, 4–3 encode turnaround cycles minus one,
+and 2–0 hold the raw ACK bits.
+
 The single-ended serial and motor-signal decoders report these CSV events.
 
 | Protocol | Event kinds | Frame fields |
@@ -570,6 +646,26 @@ checked on the replies to `aRC` and `aIMC` and on the `aD` replies after `aMC`,
 matching CRC shows `ok`, and one that ends in three CRC characters that do not
 match shows `N/C`.
 
+SMBus reports `SMBUS` and the CSV protocol name `smbus`. It reads the same lines
+and writes the same `i2c_transaction` events as I2C, one for each START or Sr
+segment. Detail names the SMBus message that a segment is part of, such as
+Send Byte, Write Word, Read Word, Block Read or Process Call. A write that ends
+in Sr is the command of the read after it. Words are shown low byte first.
+`DEC:SMB:PEC` sets the PEC, the CRC-8 that covers the whole message from its
+START, the address bytes included:
+
+- `OFF`: every byte is data.
+- `ON` checks the last byte of eligible transfers. A mismatch shows `PEC`.
+  An incomplete message or a 10-bit address cannot be verified.
+- `AUTO` (default): the last byte is taken as the PEC only when it matches. A
+  message without a PEC is still read as one about 1 time in 256.
+
+Quick Command and Host Notify carry no PEC, as defined in the
+[SMBus specification](https://www.smbus.org/specs/SMBus_3_3_1_20241020.pdf).
+A message with a PEC has `crc8_smbus` in `crc_model`, the result in `crc_state`
+and the received PEC in `crc_received`.
+SCL held low for longer than 25 ms (tTIMEOUT) inside a transaction shows `TIM`.
+
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
 
@@ -584,7 +680,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`, `SWD`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -612,17 +708,20 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
 | `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART, MAVLink, CRSF |
 | `DEC:UART:FORM HEX\|ASC` | on-screen byte display format | `HEX` | UART, RS-232, RS-485 |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel), SWD (SWCLK channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
+| `DEC:SWD:TURN 1..4` | SWCLK cycles per turnaround | `1` | SWD |
+| `DEC:SWD:DATA OFF\|ON` | Extra data phase on WAIT or FAULT | `OFF` | SWD |
 | `DEC:SBUS:POL NORM\|INV` | idle high, idle low | `INV` | SBUS |
 | `DEC:DSHOT:MODE NORM\|BID` | unidirectional, bidirectional | `NORM` | DShot |
 | `DEC:DCF77:POL NORM\|INV` | idle high (active-low), idle low (active-high) | `NORM` | DCF77 |
 | `DEC:DCF77:MODE BASE\|AM` | baseband pulses, or 77.5 kHz AM/OOK carrier envelope | `BASE` | DCF77 |
 | `DEC:SDI12:POL NORM\|INV` | idle high, idle low | `INV` | SDI-12 |
+| `DEC:SMB:PEC OFF\|ON\|AUTO` | SMBus PEC: none, always, when it matches | `AUTO` | SMBus |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512, Modbus RTU |
-| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C |
+| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C, SMBus |
 | `DEC:SPI:SCLK CHAN1\|CHAN2` | clock channel, with data on the other channel | `CHAN2` | SPI |
 | `DEC:SPI:MODE <n>` | 0 to 3 | 0 | SPI |
 | `DEC:SPI:BITS <n>` | 4 to 16 bits a word | 8 | SPI |
