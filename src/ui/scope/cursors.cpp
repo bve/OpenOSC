@@ -1,3 +1,4 @@
+#include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/model.hpp"
 #include <cmath>
 
@@ -29,8 +30,7 @@ CursorReadout Model::cursors() const {
         return out;
     }
     if (cursor.time && (options_.mode == Mode::Time || options_.mode == Mode::SpectrumOverlay)) {
-        out.deltaSeconds = double(viewport_.spanQ16) / 65536 * (int(cursor.xB) - cursor.xA) / 1000 /
-                           metadata_.samplesPerSecond.value();
+        out.deltaSeconds = DisplayScale::secondsPerDivision(viewport_, metadata_, options_) * (int(cursor.xB) - cursor.xA) / 100;
         out.timeValid = std::isfinite(out.deltaSeconds);
         if (out.timeValid && out.deltaSeconds != 0) {
             out.reciprocalHz = 1 / std::abs(out.deltaSeconds);

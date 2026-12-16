@@ -96,7 +96,7 @@ void ScopeScreen::cards() {
     else std::snprintf(scale, sizeof scale, "--");
     const bool spectrum = widget.options().spectrumOnly();
     const double secondsPerDivision = framed && !spectrum
-        ? plot::DisplayScale::secondsPerDivision(model.viewport(), shown) : shown.timebaseNs / 1e9;
+        ? plot::DisplayScale::secondsPerDivision(model.viewport(), shown, model.options()) : shown.timebaseNs / 1e9;
     plot::Format::quantity(secondsPerDivision, "s", time, sizeof time, 3);
     char probe[24], next[64] = "";
     plot::DisplayScale::probe(selected, probe, sizeof probe);

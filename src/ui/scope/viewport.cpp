@@ -63,15 +63,23 @@ void Viewport::rollGrid(const scope::FrameMetadata &m) {
     gridRemainder = int16_t(boundary % width);
     startQ16 += int64_t(boundary / width - past);
 }
-uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
-    if (!m.valid() || !o.valid()) return 0;
+uint64_t Viewport::askedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
     // A held record may be shown at the next capture's time/div (Options::heldTimebaseNs); the
     // record's own timebase and sample rate stay what they are.
     const uint64_t timebase = m.timebaseNs && o.heldTimebaseNs ? o.heldTimebaseNs : m.timebaseNs;
     const uint64_t fullSpan = timebase
         ? uint64_t(std::llround(timebase/100000000.0*m.samplesPerSecond.value()*65536))
         : uint64_t(m.samples-1)<<16;
-    return std::max<uint64_t>(65536, fullSpan * o.zoomOut / o.zoom);
+    return fullSpan * o.zoomOut / o.zoom;
+}
+uint64_t Viewport::minimumSpanQ16(const scope::FrameMetadata &m, const Options &o) {
+    return o.heldTimebaseNs && o.heldTimebaseNs < m.timebaseNs && o.mode != Mode::XY ? MinimumHeldSpanQ16 : 65536;
+}
+uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
+    return m.valid() && o.valid() ? std::max(minimumSpanQ16(m, o), askedSpanQ16(m, o)) : 0;
+}
+bool Viewport::heldTooShort(const scope::FrameMetadata &m, const Options &o) {
+    return o.heldTimebaseNs && o.heldTimebaseNs < m.timebaseNs && m.valid() && o.valid() && askedSpanQ16(m, o) < minimumSpanQ16(m, o);
 }
 bool Viewport::phased(const scope::FrameMetadata &m, const Options &o) const {
     return o.lockTrigger && m.triggered && (o.mode == Mode::Time || o.mode == Mode::SpectrumOverlay) && !aggregates();

@@ -9,6 +9,9 @@ struct Viewport {
     // FrameMetadata::valid, which bounds only the record's own: its span stops here, so
     // span * (width - 1) stays in int64. 180 MS/s at 20 s/div is below it.
     static constexpr uint64_t MaximumHeldSpanQ16 = uint64_t(1) << 53;
+    // A held record shown faster than its own time/div may show less than one sample interval (issue
+    // #628), down to this part of one: 1/64, where Q16 positions and the pan's ppb still place it well.
+    static constexpr uint64_t MinimumHeldSpanQ16 = 1024;
     int64_t startQ16 = 0;
     uint64_t spanQ16 = 0;
     uint16_t width = 0, height = 0;
@@ -24,8 +27,12 @@ struct Viewport {
     bool calculate(const scope::FrameMetadata &frame, const Options &options, unsigned w, unsigned h, uint32_t phaseQ16 = 0);
     // The span `options` asks for on `frame` before any bound (calculate then bounds a zoomed-out one
     // by the record): ten divisions at the shown time/div and the record's actual sample rate, times
-    // zoomOut / zoom; at least one sample interval. 0 for a frame calculate refuses.
+    // zoomOut / zoom; at least minimumSpanQ16. 0 for a frame calculate refuses.
     static uint64_t requestedSpanQ16(const scope::FrameMetadata &frame, const Options &options);
+    // One sample interval, or MinimumHeldSpanQ16 (X-Y needs two points to draw a line between).
+    static uint64_t minimumSpanQ16(const scope::FrameMetadata &frame, const Options &options);
+    // A held record is asked for a shorter window than its minimum: it cannot show the next time/div.
+    static bool heldTooShort(const scope::FrameMetadata &frame, const Options &options);
     // A trigger-locked Time or Y-T+FFT window that draws the curve between its points (fewer points
     // than columns): the only one a crossing between points places (an aggregating window keeps the
     // index: a fraction of a point moves its columns by less than one). After calculate().
@@ -53,6 +60,7 @@ struct Viewport {
                gridRemainder == o.gridRemainder;
     }
 private:
+    static uint64_t askedSpanQ16(const scope::FrameMetadata &frame, const Options &options); // Without the minimum.
     // An aggregating Roll window on the grid of its continuous history (FrameMetadata::rollPhase).
     void rollGrid(const scope::FrameMetadata &m);
     // The window's Q16 length before the trigger: spanQ16 * point / (samples - 1), exact (floor)

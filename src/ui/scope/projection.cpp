@@ -1,3 +1,4 @@
+#include "openosc/acquisition/measurements.hpp"
 #include "openosc/ui/scope/source.hpp"
 #include "openosc/ui/scope/column_cache.hpp"
 #include "openosc/ui/scope/math_scale.hpp"
@@ -338,13 +339,43 @@ void Model::adapt(const int32_t (&excursion)[2], bool fresh, uint32_t now) {
 }
 // Completes the screen series of the plot's window: an aggregated one keeps its per-column samples; a
 // window of fewer points than columns takes each of its record points (at most MaximumWidth) as they are.
-void Model::screenSeries(const scope::FrameView &frame, const Source &source, scope::BandEstimate (&bands)[2]) {
+void Model::screenSeries(const scope::FrameView &frame, Source &source, scope::BandEstimate (&bands)[2]) {
     auto &screen = storage_.screen;
     const auto &m = frame.metadata();
     const double rate = m.samplesPerSecond.value();
     screen.aggregated = viewport_.aggregates();
     if (screen.aggregated) {
         screen.samplesPerSecond = rate * viewport_.width * 65536.0 / double(viewport_.spanQ16 + 65536);
+    } else if (viewport_.spanQ16 < 65536) {
+        // Less than one sample interval (issue #628): even steps along the drawn curve.
+        constexpr unsigned Steps = 16;
+        const int64_t span = viewport_.spanQ16, end = viewport_.startQ16 + span;
+        screen.first = uint32_t(std::clamp<int64_t>(Viewport::floorSample(viewport_.startQ16), 0, m.samples));
+        screen.last = uint32_t(std::clamp<int64_t>(1 - Viewport::floorSample(-end), 0, m.samples));
+        screen.samplesPerSecond = rate * 65536.0 * Steps / double(span);
+        // Sinc may pass the code range: only the record's own points mark a clipped reading.
+        int32_t low[2] = {scope::Measurements::ClipLow + 1, scope::Measurements::ClipLow + 1};
+        int32_t high[2] = {scope::Measurements::ClipHigh - 1, scope::Measurements::ClipHigh - 1};
+        for (uint32_t i = screen.first; i < screen.last; ++i) for (unsigned c = 0; c < 2; ++c) {
+            int16_t code;
+            if (!source.enabled(c) || !frame.signedCode(scope::Channel(c), i, code)) continue;
+            low[c] = std::min<int32_t>(low[c], code); high[c] = std::max<int32_t>(high[c], code);
+            if (const int64_t at = int64_t(i) * 65536; at < viewport_.startQ16 || at > end) continue;
+            screen.minimum[c] = std::min(screen.minimum[c], code); // In the window, perhaps between two steps.
+            screen.maximum[c] = std::max(screen.maximum[c], code);
+        }
+        for (unsigned i = 0; i <= Steps; ++i) {
+            int32_t values[3];
+            if (!source.interpolate(viewport_.startQ16 + span * i / Steps, values)) continue; // Outside the record.
+            for (unsigned c = 0; c < 2; ++c) if (source.enabled(c)) {
+                const auto code = int16_t(std::clamp((values[c] + 128) >> 8, low[c], high[c]));
+                screen.codes[c][screen.count[c]++] = int8_t(code);
+                screen.minimum[c] = std::min(screen.minimum[c], code);
+                screen.maximum[c] = std::max(screen.maximum[c], code);
+            }
+        }
+        for (unsigned c = 0; c < 2; ++c) // One unit: a slope's ends are no spikes.
+            if (screen.count[c]) bands[c].add(screen.minimum[c], screen.maximum[c]);
     } else {
         const int64_t a = std::max<int64_t>(0, -Viewport::floorSample(-viewport_.startQ16));
         const int64_t b = std::min<int64_t>(m.samples, Viewport::floorSample(viewport_.startQ16 + int64_t(viewport_.spanQ16)) + 1);

@@ -31,7 +31,7 @@ ViewZoom::Step ViewZoom::step(Options &options, int direction, const Model &mode
     if (!before.calculate(m, options, shown.width, shown.height, shown.phaseQ16) ||
         !after.calculate(m, next, shown.width, shown.height, shown.phaseQ16))
         return Step::Unavailable;
-    if (direction > 0 && after.spanQ16 < (uint64_t(MinimumIntervals) << 16)) return Step::Limit;
+    if (direction > 0 && options.zoomOut <= 1 && after.spanQ16 < (uint64_t(MinimumIntervals) << 16)) return Step::Limit;
     const uint64_t record = uint64_t(m.samples - 1) << 16;
     if (direction < 0 && (before.spanQ16 >= record || !fits(m, next) || after.spanQ16 <= before.spanQ16))
         return Step::Limit;
