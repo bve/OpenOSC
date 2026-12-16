@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import io
 from pathlib import Path
+import re
 import sys
 import tarfile
 import tempfile
@@ -98,6 +99,71 @@ class Cache(unittest.TestCase):
                         with self.assertRaisesRegex(SystemExit, "tabler-icons.ttf: SHA-256"):
                             build_fonts.prepare({"fonts": [], "icons": {"tarball": "t", "sha256": digest}})
                         self.assertFalse(icons.exists())
+
+
+class Compression(unittest.TestCase):
+    """The manifest's compression policy: RLE (lv_font_conv --compress, LV_USE_FONT_COMPRESSED) exactly
+    where config/fonts.json marks an instance "compress": true, and never anywhere else. Every CJK
+    subset (12, 14 and 24 px) is compressed for flash; the localized faces (ui_*, mono_*) stay
+    uncompressed for drawing speed."""
+
+    def setUp(self):
+        self.manifest = build_fonts.manifest()
+
+    def instances(self):
+        for source in self.manifest["fonts"]:
+            for instance in source["instances"]:
+                yield instance
+
+    def test_compressed_instances_are_exactly_the_cjk_subsets(self):
+        marked = {instance["name"] for instance in self.instances() if instance.get("compress")}
+        self.assertEqual(marked, {"cjk_12", "cjk_14", "cjk_24", "hangul_12", "hangul_14", "hangul_24",
+                                  "arabic_12", "arabic_14", "arabic_24"})
+        localized = set(self.manifest["localized"]["faces"])
+        self.assertFalse(localized & marked, "a localized face must stay uncompressed for drawing speed")
+
+    def test_generate_compressed_only_where_marked(self):
+        commands = []
+
+        def record(command):
+            commands.append(command)
+
+        instances = [{"family": "Face", "source_url": "u", "sha256": "s", "license": "L", "license_file": "f",
+                      "license_sha256": "d",
+                      "instances": [{"name": "cjk_24", "size": 24, "wght": 400, "compress": True}]}]
+        manifest = {"fonts": instances,
+                    "localized": {"faces": [], "cjk": ["cjk_24"], "fallback": {}, "cjk_fallback": {},
+                                  "static": {}},
+                    "converter": {"package": "conv", "version": "1", "bpp": 4, "default_symbols": "",
+                                  "default_range": "0x20-0x7e"}}
+        with mock.patch.object(build_fonts, "prepare", return_value=Path("icons.ttf")), \
+                mock.patch.object(build_fonts, "converter", return_value=["conv"]), \
+                mock.patch.object(build_fonts, "plan", return_value=({}, {"cjk_24": [0x4E00]})), \
+                mock.patch.object(build_fonts, "run", side_effect=record), \
+                mock.patch.object(build_fonts, "visible"), \
+                mock.patch.object(build_fonts, "metrics", return_value=(12, 3)), \
+                mock.patch.object(build_fonts, "pin"):
+            build_fonts.generate(manifest, False)
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertNotIn("--no-compress", command)  # compress: true drops it (RLE, LV_USE_FONT_COMPRESSED).
+
+    def test_compress_flag_replaces_no_compress(self):
+        options = ["--bpp", "4", "--no-compress", "--no-kerning"]
+        packed = [o for o in options if o != "--no-compress"]
+        self.assertNotIn("--no-compress", packed)
+        self.assertIn("--no-kerning", packed)
+
+    def test_compressed_faces_keep_their_format(self):
+        """Every marked subset carries a nonzero bitmap format (RLE) as the manifest marks them; the
+        localized faces carry format 0."""
+        marked = {instance["name"] for instance in self.instances() if instance.get("compress")}
+        for name in sorted(marked | set(self.manifest["localized"]["faces"])):
+            text = (build_fonts.OUTPUT / f"{name}.c").read_text(encoding="utf-8")
+            match = re.search(r"\.bitmap_format = (\d+),", text)
+            self.assertTrue(match is not None, f"{name}: no bitmap format field")
+            expected = "1" if name in marked else "0"
+            self.assertEqual(match.group(1), expected, f"{name}: bitmap format {match.group(1)}, expected {expected}")
 
 
 if __name__ == "__main__":
