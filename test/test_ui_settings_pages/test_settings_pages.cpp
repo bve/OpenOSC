@@ -645,6 +645,42 @@ void test_thermocouple_settings_keep_the_selected_curve() {
     }
 }
 
+// GitHub #608: the reading offset is written only when set, round-trips over its whole range, and a
+// wrong or out-of-range value is dropped while the rest of the temperature settings load.
+void test_temperature_offset_round_trip() {
+    using dmm::TemperatureSettings;
+    Preferences settings, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    settings.meter.temperature.fahrenheit = true; // Written without an offset: the key stays absent.
+    size_t bytes = PreferencesJson::encode(settings, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"temperature\":"));
+    TEST_ASSERT_NULL(std::strstr(json, "\"offset_deci_c\""));
+    for (int32_t offset : {-TemperatureSettings::OffsetLimit, -1, 20, TemperatureSettings::OffsetLimit}) {
+        settings.meter.temperature.offsetDeciC = int8_t(offset);
+        TEST_ASSERT_TRUE(settings.meter.temperature.valid());
+        bytes = PreferencesJson::encode(settings, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_NOT_NULL(std::strstr(json, "\"offset_deci_c\""));
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_TRUE(decoded.meter.temperature == settings.meter.temperature);
+    }
+    for (int32_t offset : {-TemperatureSettings::OffsetLimit - 1, TemperatureSettings::OffsetLimit + 1}) {
+        settings.meter.temperature.offsetDeciC = int8_t(offset);
+        TEST_ASSERT_FALSE(settings.meter.temperature.valid());
+    }
+    for (const char *offset : {"101", "-101", "\"20\"", "1.5", "null"}) {
+        const int written = std::snprintf(json, sizeof json,
+            "{\"schema\":1,\"multimeter\":{\"temperature\":"
+            "{\"junction_deci_c\":230,\"fahrenheit\":true,\"type\":\"J\",\"offset_deci_c\":%s}}}", offset);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, written, decoded));
+        TEST_ASSERT_EQUAL_INT32(0, decoded.meter.temperature.offsetDeciC);
+        TEST_ASSERT_EQUAL_INT32(230, decoded.meter.temperature.junctionDeciC);
+        TEST_ASSERT_TRUE(decoded.meter.temperature.fahrenheit);
+        TEST_ASSERT_EQUAL_UINT8(unsigned(dmm::ThermocoupleType::J), unsigned(decoded.meter.temperature.type));
+    }
+}
+
 void test_voltage_warning_settings_round_trip() {
     static char json[PreferencesJson::MaxBytes + 1];
     Preferences settings, decoded;
@@ -757,6 +793,7 @@ int main() {
     RUN_TEST(test_scope_auto_offset_setting_round_trip);
     RUN_TEST(test_power_generator_reference_setting_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
+    RUN_TEST(test_temperature_offset_round_trip);
     RUN_TEST(test_voltage_warning_settings_round_trip);
     RUN_TEST(test_diode_tones_settings_round_trip);
     return UNITY_END();

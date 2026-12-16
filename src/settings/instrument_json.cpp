@@ -499,6 +499,10 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
             settings.fahrenheit = fahrenheit != 0;
             settings.source = dmm::JunctionSource(source);
             settings.type = dmm::ThermocoupleType(type);
+            // The reading offset (GitHub #608): a wrong type or a value out of range keeps none.
+            int32_t offset = 0;
+            if (number(temperature, "offset_deci_c", offset) && dmm::TemperatureSettings::offsetInRange(offset))
+                settings.offsetDeciC = int8_t(offset);
             output.meter.temperature = settings;
         }
     }
@@ -643,6 +647,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
             object["source"] = junctionSources[unsigned(temperature.source)];
         if (temperature.type != dmm::ThermocoupleType::K)
             object["type"] = thermocoupleTypes[unsigned(temperature.type)];
+        if (temperature.offsetDeciC) object["offset_deci_c"] = int(temperature.offsetDeciC); // Absent at 0: older builds ignore it.
     }
 }
 void InstrumentJson::writeFunction(JsonObject meter, const char *key, const char *exactKey, unsigned function) {
