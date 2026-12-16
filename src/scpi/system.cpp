@@ -63,7 +63,7 @@ bool Engine::systemCommand(const Command &c) {
         return true;
     }
     const bool power = match("SYSTem:POWer:TIMeout"), timeout = match("SYSTem:DISPlay:TIMeout"), dim = match("SYSTem:DISPlay:DIM");
-    if (power || timeout || dim) { // Minutes (0, 15, 30, 60), seconds (0, 30, 60, 120), percent (0, 5..25 by 5); 0: off.
+    if (power || timeout || dim) { // Minutes (0, 15, 30, 60), seconds (0, 30, 60, 120, 300, 600, 1800), percent (0, 5..25 by 5); 0: off.
         IdleSettings s;
         if (!backend_.idleSettings(s)) { error(-241, c.query); return true; }
         auto &value = power ? s.powerOffMinutes : timeout ? s.backlightSeconds : s.dimPercent;

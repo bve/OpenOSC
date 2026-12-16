@@ -37,6 +37,18 @@ template<class T> bool number(JsonObjectConst object, const char *key, T &value)
 bool section(JsonObjectConst root, const char *key) {
     return !root.containsKey(key) || root[key].is<JsonObjectConst>();
 }
+// A backlight timeout in minutes (GitHub #436) beside the older builds' longest. An older editor
+// may have changed backlight_timeout_s and left a stale one, and a newer build's unknown timeout
+// keeps that longest.
+bool backlightExact(JsonObjectConst display, uint32_t &seconds) {
+    if (!display.containsKey("backlight_timeout_exact_s")) return true;
+    if (!display["backlight_timeout_exact_s"].is<uint32_t>()) return false;
+    const uint32_t exact = display["backlight_timeout_exact_s"].as<uint32_t>();
+    if (seconds != IdleSettings::OlderBacklightLimit || exact <= IdleSettings::OlderBacklightLimit) return true;
+    for (uint32_t offered : IdleSettings::BacklightChoices)
+        if (offered == exact) seconds = exact;
+    return true;
+}
 } // namespace
 bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output) {
     if (bytes > MaxBytes || !JsonInput::completeObject(input, bytes, 6))
@@ -55,6 +67,7 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         !number(root["display"],"backlight_idle_percent",candidate.idle.dimPercent) ||
         !number(root,"power_off_minutes",candidate.idle.powerOffMinutes))
         return false;
+    if (!backlightExact(root["display"], candidate.idle.backlightSeconds)) return false;
     const auto indicators = root["display"].as<JsonObjectConst>();
     if (indicators.containsKey("show_fps")) {
         if (!indicators["show_fps"].is<bool>()) return false;
@@ -276,7 +289,8 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["schema"] = 1;
     document["mode"] = InstrumentModeKeys[values.mode];
     document["display"]["brightness"] = values.brightness;
-    document["display"]["backlight_timeout_s"]=values.idle.backlightSeconds;
+    document["display"]["backlight_timeout_s"]=IdleSettings::savedBacklight(values.idle.backlightSeconds);
+    if (values.idle.backlightSeconds>IdleSettings::OlderBacklightLimit) document["display"]["backlight_timeout_exact_s"]=values.idle.backlightSeconds;
     document["display"]["backlight_idle_percent"]=values.idle.dimPercent;
     document["power_off_minutes"]=values.idle.powerOffMinutes;
     document["display"]["theme"] = values.useBuiltinTheme() ? "builtin" : "custom";

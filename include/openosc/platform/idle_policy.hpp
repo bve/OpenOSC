@@ -21,7 +21,12 @@ struct IdleSettings {
     Wake wake=Wake::Off;
     bool meterWakes() const { return wake==Wake::Meter || wake==Wake::Both; }
     bool scopeWakes() const { return wake==Wake::Scope || wake==Wake::Both; }
-    static constexpr uint32_t BacklightChoices[]={0,30,60,120}; // backlightSeconds: Off or these.
+    // backlightSeconds: Off or these. The minutes (GitHub #436) are saved for older builds, which
+    // refuse a file whose timeout they do not offer, as their longest (savedBacklight) with the real
+    // one beside it (backlight_timeout_exact_s).
+    static constexpr uint32_t BacklightChoices[]={0,30,60,120,300,600,1800};
+    static constexpr uint32_t OlderBacklightLimit=120;
+    static uint32_t savedBacklight(uint32_t seconds) { return seconds<OlderBacklightLimit ? seconds : OlderBacklightLimit; }
     static constexpr uint32_t DimLevels[]={0,5,10,15,20,25};
     static constexpr uint32_t OffChoices[]={0,15,30,60}, LegacyOff[]={1,10,120};
     static bool legacyOff(uint32_t minutes) { for (uint32_t m : LegacyOff) if (m==minutes) return true; return false; }
