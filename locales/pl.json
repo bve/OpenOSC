@@ -1796,8 +1796,8 @@
         "clear_screenshots_notice": "Zrzuty PNG/BMP w {directory}: {count}",
         "clear_waveforms_notice": "Przebiegi CSV/RAW w {directory}: {count}; pozostałe pliki zostaną",
         "scope_card_next_line": {"full": "Następna linia", "short": "Nast. linia"},
-        "scope_analog_zero_hint": "Sprzętowe zero wejścia. Przesuwa zakres ADC dla nowych akwizycji.",
-        "scope_analog_zero_hint_held": "Sprzętowe zero wejścia. Działa po RUN.",
+        "scope_analog_zero_hint": "Sprzętowe zero, przesuwane też przez Góra/Dół w Pozycja. Widok domyślny (przytrzymanie F2) je wyśrodkowuje.",
+        "scope_analog_zero_hint_held": "Sprzętowe zero, przesuwane też przez Góra/Dół w Pozycja. Działa po RUN.",
         "scope_digital_offset_hint": "Przesuwa tylko rysowany ślad. Rekord i wyzwalanie bez zmian.",
         "msg_check_fat_recovery": "Tylko odczyt. Check FAT w Recovery"
     }

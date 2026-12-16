@@ -76,7 +76,8 @@ private:
 // CHANNEL as the keys show it (GitHub #201 menu map): the input's own fields first, then Trace (what
 // the view draws) and Digital adjustments (the view's scaling of the record), each a page. With the
 // panel's navigator, Analog zero and Digital offset say over the rows what they change while selected:
-// the input's zero in hardware for the next captures (held: after RUN), or only the drawn trace.
+// the input's zero in hardware for the next captures (held: after RUN), the one the Position card's
+// Up/Down move and Home view centres (GitHub #476), or only the drawn trace.
 class ChannelMenu final : public MappedList {
 public:
     enum class Page : uint8_t { Root, Trace, Digital, Count };

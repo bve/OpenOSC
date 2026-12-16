@@ -1715,8 +1715,8 @@
         "clear_screenshots_notice": "{count} screenshot PNG/BMP in {directory}",
         "clear_waveforms_notice": "{count} forme d'onda CSV/RAW in {directory}; gli altri file restano",
         "scope_card_next_line": "Linea succ.",
-        "scope_analog_zero_hint": "Zero hardware dell'ingresso. Sposta il range ADC delle nuove acquisizioni.",
-        "scope_analog_zero_hint_held": "Zero hardware dell'ingresso. Si applica dopo RUN.",
+        "scope_analog_zero_hint": "Zero hardware, spostato anche da Su/Giù in Posizione. Vista iniziale (F2 premuto) lo centra.",
+        "scope_analog_zero_hint_held": "Zero hardware, spostato anche da Su/Giù in Posizione. Si applica dopo RUN.",
         "scope_digital_offset_hint": "Sposta solo la traccia disegnata. Record e trigger restano invariati.",
         "msg_check_fat_recovery": "Sola lettura. Check FAT in Recovery"
     }

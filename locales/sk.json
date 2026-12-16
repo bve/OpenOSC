@@ -1915,8 +1915,8 @@
         "clear_screenshots_notice": "Snímky PNG/BMP v {directory}: {count}",
         "clear_waveforms_notice": "Priebehy CSV/RAW v {directory}: {count}; ostatné súbory zostanú",
         "scope_card_next_line": "Ďalšia čiara",
-        "scope_analog_zero_hint": "Hardvérová nula vstupu. Posúva rozsah ADC pre nové zachytenia.",
-        "scope_analog_zero_hint_held": "Hardvérová nula vstupu. Uplatní sa po RUN.",
+        "scope_analog_zero_hint": "Hardvérová nula, posúvajú ju aj Hore/Dolu v Pozícia. Predvolené zobrazenie (F2 podržanie) ju vycentruje.",
+        "scope_analog_zero_hint_held": "Hardvérová nula, posúvajú ju aj Hore/Dolu v Pozícia. Uplatní sa po RUN.",
         "scope_digital_offset_hint": "Posúva iba vykreslenú stopu. Záznam a trigger sa nemenia.",
         "msg_check_fat_recovery": "Iba na čítanie. Check FAT v Recovery"
     }

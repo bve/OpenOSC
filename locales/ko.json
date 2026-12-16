@@ -1646,8 +1646,8 @@
     "clear_screenshots_notice": "{directory}의 PNG/BMP 스크린샷 {count}개",
     "clear_waveforms_notice": "{directory}의 CSV/RAW 파형 {count}개; 다른 파일은 유지",
     "scope_card_next_line": "다음 커서",
-    "scope_analog_zero_hint": "입력 하드웨어 영점. 새 수집의 ADC 범위 이동.",
-    "scope_analog_zero_hint_held": "입력 하드웨어 영점. RUN 후 적용.",
+    "scope_analog_zero_hint": "하드웨어 영점. 위치의 Up/Down으로도 이동. 처음 화면(F2 길게)에서 가운데로.",
+    "scope_analog_zero_hint_held": "하드웨어 영점. 위치의 Up/Down으로도 이동. RUN 후 적용.",
     "scope_digital_offset_hint": "표시된 트레이스만 이동. 기록과 트리거는 유지.",
     "msg_check_fat_recovery": "읽기 전용. Recovery에서 Check FAT 실행"
   }

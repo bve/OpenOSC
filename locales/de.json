@@ -1830,8 +1830,8 @@
     "clear_screenshots_notice": "{count} PNG/BMP-Screenshots in {directory}",
     "clear_waveforms_notice": "{count} CSV/RAW-Signalverläufe in {directory}; andere Dateien bleiben erhalten",
     "scope_card_next_line": "Nächste Linie",
-    "scope_analog_zero_hint": "Hardware-Nullpunkt des Eingangs. Verschiebt den ADC-Bereich für neue Erfassungen.",
-    "scope_analog_zero_hint_held": "Hardware-Nullpunkt des Eingangs. Gilt nach RUN.",
+    "scope_analog_zero_hint": "Hardware-Nullpunkt, auch per Auf/Ab unter Position. Standardansicht (F2 halten) zentriert ihn.",
+    "scope_analog_zero_hint_held": "Hardware-Nullpunkt, auch per Auf/Ab unter Position. Gilt nach RUN.",
     "scope_digital_offset_hint": "Verschiebt nur die gezeichnete Kurve. Aufzeichnung und Trigger bleiben.",
     "msg_check_fat_recovery": "Nur Lesen. Check FAT in Recovery starten"
   }
