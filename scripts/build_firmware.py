@@ -142,6 +142,28 @@ def partitions(target=None):
         return {row[0].strip(): (int(row[3], 0), int(row[4], 0)) for row in rows}
 
 
+def preserved_flash_segments(image, layout):
+    """Bytes of a merged USB image to write, leaving the NVS partition untouched.
+
+    The merged file is contiguous and pads NVS with 0xFF. Writing that file at
+    offset zero erases saved Wi-Fi and module settings. These segments are the
+    same bytes with that padding removed, so a first-time flash of blank flash
+    and a later flash both leave an existing NVS partition as it is.
+    """
+    if "nvs" not in layout:
+        raise ValueError("Partition table has no nvs partition")
+    start, size = layout["nvs"]
+    end = start + size
+    if start < 0 or size <= 0 or end > len(image):
+        raise ValueError(f"NVS partition 0x{start:x}+0x{size:x} does not fit a {len(image)}-byte image")
+    segments = []
+    if start:
+        segments.append((0, image[:start]))
+    if end < len(image):
+        segments.append((end, image[end:]))
+    return segments
+
+
 def ota_selection(size):
     # esp_ota_select_entry_t. Slot 0 starts at sequence 1 and state ESP_OTA_IMG_VALID.
     seq = struct.pack("<I", 1)

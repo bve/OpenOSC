@@ -61,7 +61,9 @@ Extract the desired `.bin` from the ZIP for your board. The ESP32-S3 and ESP32-C
 | `esp32c3-addon-app-vX.Y.Z.bin` | `OpenOSC-Companion-ESP32-C3.bin` | **Update module app** in the web admin page |
 | `esp32c3-addon-recovery-vX.Y.Z.bin` | `OpenOSC-Companion-ESP32-C3-Recovery.bin` | **Update Recovery** in the web admin page |
 
-An existing 4 MiB OpenOSC module with the original 1.5 MiB application slot can migrate over Wi-Fi. Install **Update Recovery** first, then **Update module app**. Recovery expands the original slot before receiving the application and keeps saved Wi-Fi and module settings. Use the full USB image for initial installation or for a module whose layout Recovery cannot migrate. The full USB image resets the module's settings.
+An existing 4 MiB OpenOSC module with the original 1.5 MiB application slot can migrate over Wi-Fi. Install **Update Recovery** first, then **Update module app**. Recovery expands the original slot before receiving the application and keeps saved Wi-Fi and module settings. Use the full USB image for initial installation or for a module whose layout Recovery cannot migrate.
+
+Wi-Fi and module settings live in the `nvs` data partition at `0x9000` (20 KiB) in the namespace `companion`, plus `openosc_web`, `osc_remote` and `osc_scpi`. **Update module app** writes only the companion slot (`src/esp32/main/ota/upload.cpp`). **Update Recovery** writes only the factory slot. Neither one erases NVS, so a web update keeps the station password, AP password, band, transmit-power limit, SCPI and Bluetooth choices, web language, relay settings and bonded Bluetooth peers. The merged USB file is different: `scripts/build_firmware.py` fills the NVS span with `0xFF`, and `write_flash` at offset zero erases those sectors. That is a settings reset, not a firmware requirement. There is no NVS schema number. The `web_ota_v1` and `relay` blobs are kept only when their stored length still matches the current struct; a mismatch is ignored and that one feature starts unset. The credential strings are unchanged, so an image from this branch can keep the NVS written by the previous companion image.
 
 For initial USB installation, disconnect the module from the instrument before connecting its USB cable. Enter the ROM bootloader by holding **BOOT** while pressing **RESET**, then release BOOT. On the ESP32-C3 SuperMini, BOOT is GPIO9. On the ESP32-S3 SuperMini, BOOT is GPIO0. On the ESP32-C5 Mini, BOOT is GPIO28. Flash the USB image at offset zero. This initializes the ESP flash layout and its settings area. With esptool 4.x installed:
 
@@ -70,6 +72,14 @@ esptool.py --chip esp32c3 --port <esp32-c3-usb-port> write_flash 0x0 build/esp32
 esptool.py --chip esp32s3 --port <esp32-s3-usb-port> write_flash 0x0 build/esp32s3/OpenOSC-Companion-ESP32-S3-USB.bin
 esptool.py --chip esp32c5 --port <esp32-c5-usb-port> write_flash 0x0 build/esp32c5/OpenOSC-Companion-ESP32-C5-USB.bin
 ```
+
+That command erases saved settings. To flash the same USB image and keep them, skip the NVS partition. The bootloader, partition table, otadata, Recovery and application are still written, and otadata is set so the new application boots:
+
+```sh
+python3 scripts/flash_companion.py --chip esp32c5 --port <esp32-c5-usb-port> build/esp32c5/OpenOSC-Companion-ESP32-C5-USB.bin
+```
+
+Pass `--dry-run` to print the two `esptool.py write_flash` ranges without opening a port. Use `esp32c3` or `esp32s3` and that chip's USB image for the other boards. Both layouts keep NVS at `0x9000`–`0xe000`. On a module that already runs this partition table, flashing only the application file at the companion offset (`0xf0000` on the ESP32-C5, `0xd0000` on the ESP32-C3 and ESP32-S3) also keeps NVS, and leaves Recovery and the bootloader unchanged. Holding the recovery button erases otadata only (`CONFIG_BOOTLOADER_DATA_FACTORY_RESET` is empty); it does not clear NVS.
 
 The USB images use DIO flash mode at 80 MHz with a 4 MiB flash size in their bootloader header.
 
