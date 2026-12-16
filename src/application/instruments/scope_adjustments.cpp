@@ -138,8 +138,9 @@ void ApplicationController::dismissDisabledAdjustment() {
         else if (area.width > 1 && frame.samplesPerSecond.valid()) {
             const int64_t zero = frame.triggered ? int64_t(frame.triggerIndex) * 65536 - area.phaseQ16
                                  : frame.pretriggerKnown ? int64_t(frame.pretrigger) * 65536 : 0;
-            const double seconds = double(area.position(plot::cursorPixel(position, area.width - 1)) - zero) /
-                                   65536 / frame.samplesPerSecond.value();
+            const double seconds = double(area.startQ16 - zero) / 65536 / frame.samplesPerSecond.value() +
+                plot::DisplayScale::secondsPerDivision(area, frame, options) * 10 *
+                    plot::cursorPixel(position, area.width - 1) / (area.width - 1);
             scopeAdjustment(title, seconds, "s", now);
         }
         return;

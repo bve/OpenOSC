@@ -13,7 +13,8 @@ class ColumnCache;
 class Phosphor;
 // The screen's compact view of a time projection, for the fast readouts. Extrema are exact over
 // every record point the window covers; the series holds one record sample per display column
-// (its first point), or every point when the window shows fewer points than columns.
+// (its first point), or every point when the window shows fewer points than columns (of a window
+// shorter than one sample interval: even steps along the drawn curve).
 struct ScreenSeries {
     int8_t codes[2][MaximumWidth]; // ADC codes are signed 8-bit; the arena shares AXI with this.
     // With one sample per column, the span of that column's own envelope (high - low of all its
@@ -148,7 +149,7 @@ private:
     // swing or a narrow excursion (excursion: the largest high - low - |last - first| of a column).
     void adapt(const int32_t (&excursion)[2], bool fresh, uint32_t now);
     // bands: the robust estimate of each channel, from the columns when aggregated; completed here.
-    void screenSeries(const scope::FrameView &frame, const Source &source, scope::BandEstimate (&bands)[2]);
+    void screenSeries(const scope::FrameView &frame, Source &source, scope::BandEstimate (&bands)[2]);
     bool projectXY(const scope::FrameView &frame);
     // continuing: a new frame in the shown spectrum's context, which joins its mean (FFT averages).
     bool projectSpectrum(const scope::FrameView &frame, bool recalculate, bool continuing);

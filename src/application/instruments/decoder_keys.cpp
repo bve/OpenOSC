@@ -4,6 +4,7 @@
 #include "openosc/decode/table_history.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
+#include "openosc/ui/scope/trigger_phase.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -298,7 +299,8 @@ void ApplicationController::jumpToEvent(uint32_t now) {
     auto zero = options; zero.panPpb = 0;
     const auto &shownViewport = view_.waveform().model().viewport();
     const unsigned width = shownViewport.width > 1 ? shownViewport.width : unsigned(plot::PlotFrame::PlotWidth);
-    if (m.samples < 2 || !base.calculate(m, zero, width, shownViewport.height ? shownViewport.height : 1)) return;
+    if (m.samples < 2 || !base.calculate(m, zero, width, shownViewport.height ? shownViewport.height : 1,
+                                            plot::TriggerPhase::before(held.view(), zero))) return; // Placed as the plot is.
     const int64_t centre = (int64_t(e.first) + int64_t(e.last)) * 32768; // Q16 of the middle point.
     const int64_t shift = centre - int64_t(base.spanQ16 / 2) - base.startQ16;
     const double pan = std::round(double(shift) * plot::Options::PanFull / (double(m.samples - 1) * 65536));

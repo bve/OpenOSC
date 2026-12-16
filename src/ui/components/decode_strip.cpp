@@ -17,7 +17,10 @@ void box(lv_layer_t *layer, const lv_area_t &area, lv_color_t fill, lv_color_t b
 } // namespace
 bool DecodeStrip::columns(const plot::Viewport &viewport, uint32_t first, uint32_t last, int &x1, int &x2) {
     if (!viewport.spanQ16 || viewport.width < 2 || last <= first) return false;
-    const int a = viewport.sampleX(first), b = viewport.sampleX(last - 1); // Its own last point (`last` is the next one's first).
+    const int a = viewport.sampleX(first);
+    // Its own last point (`last` is the next one's first). A window shorter than one interval may lie
+    // between the two: the event then reaches up to the next one.
+    const int b = viewport.spanQ16 < 65536 ? viewport.sampleX(last) - 1 : viewport.sampleX(last - 1);
     if (b < 0 || a >= viewport.width) return false;
     x1 = std::max(a, 0); x2 = std::min(std::max(b, a), int(viewport.width) - 1);
     return true;

@@ -34,16 +34,18 @@ bool Source::interpolate(int64_t position,int32_t (&values)[3]) {
     if (!fraction) return true;
     if (options_.interpolation==Interpolation::Sinc && first>=3 && first+4<count_) {
         static const SincTable table;
-        const auto *weights=table.weights[(fraction+512)>>10];
+        // Between two phases: a window of a few samples or less would show their steps.
+        const auto *weights=table.weights[fraction>>10], *after=table.weights[(fraction>>10)+1];
+        const int32_t blend=fraction&1023;
         int64_t sums[3]{};
         for (unsigned i=0; i<8; ++i) {
             int32_t sampleValues[3];
             if (!sample(first-3+i,sampleValues)) return false;
-            for (unsigned c=0; c<3; ++c) sums[c]+=int64_t(sampleValues[c])*weights[i];
+            for (unsigned c=0; c<3; ++c) sums[c]+=int64_t(sampleValues[c])*(weights[i]*(1024-blend)+after[i]*blend);
         }
         for (unsigned c=0; c<3; ++c) {
             const int32_t limit = c == MathView::TraceIndex ? MathLimitQ8 : 16777216;
-            values[c] = std::clamp<int64_t>(sums[c] / 65536, -limit, limit);
+            values[c] = std::clamp<int64_t>(sums[c] / (65536 * 1024), -limit, limit);
         }
         return true;
     }
