@@ -1103,6 +1103,7 @@
         "meter_thermocouple_type": "Thermocouple type",
         "meter_junction_source": "Junction source",
         "meter_manual_junction": "Manual junction",
+        "meter_temperature_offset": "Temp offset",
         "meter_temperature_units": "Temp units",
         "meter_serial": "Serial 115200",
         "meter_diode_tones": "Diode tones",

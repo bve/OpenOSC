@@ -899,6 +899,7 @@
     "meter_thermocouple_type": "열전대 종류",
     "meter_junction_source": "접점 소스",
     "meter_manual_junction": "수동 접점",
+    "meter_temperature_offset": "온도 보정",
     "meter_temperature_units": "온도 단위",
     "meter_serial": "시리얼 115200",
     "meter_diode_tones": "다이오드 소리",

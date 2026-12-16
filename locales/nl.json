@@ -951,6 +951,7 @@
         "meter_thermocouple_type": "Thermokoppeltype",
         "meter_junction_source": "Junctiebron",
         "meter_manual_junction": "Handmatige junctie",
+        "meter_temperature_offset": "Temp.-offset",
         "meter_temperature_units": "Temp.-eenheid",
         "meter_serial": "Serieel 115200",
         "meter_diode_tones": "Diodetonen",
