@@ -156,8 +156,18 @@ class WirelessModuleTargets(unittest.TestCase):
                 for name, image in (("factory", recovery), ("companion", ota)):
                     offset = layout[name][0]
                     self.assertEqual(merged[offset:offset + image.stat().st_size], image.read_bytes())
+                nvs_offset, nvs_size = layout["nvs"]
+                self.assertEqual(merged[nvs_offset:nvs_offset + nvs_size], b"\xff" * nvs_size)
+                segments = fw.preserved_flash_segments(merged, layout)
+                self.assertEqual([offset for offset, _ in segments], [0, nvs_offset + nvs_size])
+                self.assertEqual(segments[0][1], merged[:nvs_offset])
+                self.assertEqual(segments[1][1], merged[nvs_offset + nvs_size:])
+                self.assertEqual(b"".join(data for _, data in segments),
+                                 merged[:nvs_offset] + merged[nvs_offset + nvs_size:])
                 with self.assertRaisesRegex(ValueError, "has version"):
                     fw.package(target, build, "0.23.5")
+                with self.assertRaisesRegex(ValueError, "does not fit"):
+                    fw.preserved_flash_segments(merged[:layout["nvs"][0] + 16], layout)
 
 
 class ReleaseStaging(unittest.TestCase):
