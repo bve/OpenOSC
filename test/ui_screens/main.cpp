@@ -1,6 +1,6 @@
 // The main screens in every language of locales/languages.json, drawn by the real views
-// (scripts/test_ui_screens.py builds and runs this). Coverage includes Scope, FFT, FFT waterfall, Trigger and
-// Analyze panels, DMM digital, analog, live trend and menus, the generator and its panels, the Bode plot, results
+// (scripts/test_ui_screens.py builds and runs this). Coverage includes Scope, FFT, FFT waterfall, Trigger,
+// Analyze and Channel panels, DMM digital, analog, live trend and menus, the generator and its panels, the Bode plot, results
 // and table, the decoder's panels, table and strip with decoded events, and a long notice.
 // Gate for each language: no critical overflow (a setting, value, reading, state or warning that does
 // not fit: ui::TextDiagnostics), no label clipped (one ending in an ellipsis is a name and allowed) or
@@ -18,6 +18,7 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
+#include "openosc/ui/editors/scope_editor.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
@@ -861,6 +862,21 @@ int main(int argc, char **argv) {
         panel("analyze", ui::AnalyzeMenu(actions, AnalyzePage::Root));
         panel("analyze-save", ui::AnalyzeMenu(actions, AnalyzePage::Save));
         panel("analyze-position", ui::AnalyzeMenu(actions, AnalyzePage::Position));
+        // CHANNEL with Analog zero or Digital offset selected: the hint over the rows, in RUN and HOLD.
+        ui::ChannelEditor channelEditor;
+        channelEditor.begin(ScopeRequest{}, plot::Options{}, 0);
+        for (const bool held : {false, true}) {
+            for (const auto row : {ui::ChannelEditor::Zero, ui::ChannelEditor::DigitalOffset}) {
+                if (held && row == ui::ChannelEditor::DigitalOffset) continue; // Its hint is the same in HOLD.
+                ui::PropertyNavigator navigator;
+                const ui::ChannelMenu channelMenu(channelEditor, ui::ChannelMenu::pageOf(row), &navigator, held);
+                navigator.reset(channelMenu.index(row));
+                begin(row == ui::ChannelEditor::Zero ? held ? "channel-zero-held" : "channel-zero" : "channel-digital-offset");
+                view.captureStatus(DataStatus::Ok, held); // The status bar reads STOP with the held menu, as on the device.
+                view.properties(channelMenu, navigator);
+                shot(display);
+            }
+        }
         fresh();
         view.measurement(state);
         auto options = view.waveform().options();
@@ -1257,7 +1273,7 @@ int main(int argc, char **argv) {
         failed += !ok;
     }
     std::fclose(report);
-    std::printf("Main screens (Scope, FFT, Trigger, decoder, DMM, generator, Bode, notice) in %u languages: %s; findings in %s/report.tsv\n",
+    std::printf("Main screens (Scope, FFT, Trigger, Channel, decoder, DMM, generator, Bode, notice) in %u languages: %s; findings in %s/report.tsv\n",
                 i18n::languageCount(), failed ? "FAILED" : "passed", directory.c_str());
     return failed ? 1 : 0;
 }
