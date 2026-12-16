@@ -3,6 +3,7 @@
 #include "openosc/companion/capture_window.hpp"
 #include "openosc/companion/link_recovery.hpp"
 #include "openosc/companion/protocol.hpp"
+#include "openosc/companion/wifi_band.hpp"
 #include "openosc/companion/retry.hpp"
 #include "openosc/companion/time_zone.hpp"
 #include "openosc/companion/uart.hpp"
@@ -15,11 +16,20 @@ namespace companion {
 class Link {
 public:
     enum class State { Off, Starting, On, Stopping, Unavailable, Debug };
-    struct Network { char ssid[SsidBytes + 1]; int8_t signal; bool secure; };
+    struct Network {
+        char ssid[SsidBytes + 1];
+        int8_t signal;
+        bool secure;
+        bool details; // Band mask, generation, security and channels are from a current module.
+        uint8_t bands, generation, security, channel24, channel5;
+    };
     struct Status {
         Mode mode = Mode::Off;
-        uint8_t flags = 0, idle = 0, networks = 0, wifiPower = 0;
+        uint8_t flags = 0, idle = 0, networks = 0, wifiPower = 0, wifiBand = uint8_t(DefaultWifiBand);
         bool developmentAvailable = false, developmentEnabled = false, scpiSession = false, reported = false;
+        bool wifiBandKnown = false, wifiBandSupported = false;
+        // The station the module is on now (0: not associated). The access-point band is wifiBand.
+        uint8_t staBands = 0, staChannel = 0, staGeneration = 0;
         uint32_t ip = 0, pin = 0;
         SignalLevels signals;
         BuzzerStatus buzzer;
@@ -137,6 +147,9 @@ private:
     bool busBlocked_ = false, transferActive_ = false;
     bool peerMayBeFast_ = false;
     bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;
+    bool networkLegacy_ = false; // Network replies name the band only from a module that knows WifiBand.
+    bool wifiBandQuery_ = false;
+    bool associationStale_ = false; // The station's band is asked again when the joined network changes.
     bool autoClockPending_ = false;
     bool buzzerAwaitingStatus_ = false;
 };

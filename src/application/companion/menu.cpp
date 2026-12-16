@@ -1,8 +1,12 @@
 #include "openosc/companion/link.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/i18n/text.hpp"
+#include "openosc/companion/wifi_band.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "openosc/companion/wireless_glyph.hpp"
+#include "openosc/ui/components/elements.hpp"
+#include "openosc/ui/components/menu_row.hpp"
+#include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/text_keyboard.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
@@ -11,6 +15,7 @@
 #include "openosc/usb/instrument_usb.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <new>
 
@@ -23,6 +28,73 @@ using companion::Mode;
 using ui::PropertyKind;
 
 constexpr Mode WifiModes[] = {Mode::Off, Mode::AccessPoint, Mode::Station};
+
+TextId securityName(uint8_t security) {
+    using T = TextId;
+    switch (companion::WifiSecurity(security)) {
+    case companion::WifiSecurity::Open: return T::CompanionOpen;
+    case companion::WifiSecurity::Wep: return T::CompanionWifiWep;
+    case companion::WifiSecurity::Wpa: return T::CompanionWifiWpa;
+    case companion::WifiSecurity::Wpa2: return T::CompanionWifiWpa2;
+    case companion::WifiSecurity::WpaWpa2: return T::CompanionWifiWpaWpa2;
+    case companion::WifiSecurity::Wpa2Enterprise: return T::CompanionWifiWpa2Enterprise;
+    case companion::WifiSecurity::Wpa3: return T::CompanionWifiWpa3;
+    case companion::WifiSecurity::Wpa2Wpa3: return T::CompanionWifiWpa2Wpa3;
+    case companion::WifiSecurity::Wapi: return T::CompanionWifiWapi;
+    case companion::WifiSecurity::Owe: return T::CompanionWifiOwe;
+    case companion::WifiSecurity::Wpa3Enterprise: return T::CompanionWifiWpa3Enterprise;
+    case companion::WifiSecurity::Other: break;
+    }
+    return T::CompanionSecured;
+}
+TextId generationName(uint8_t generation) {
+    using T = TextId;
+    if (generation == companion::WifiGeneration6) return T::CompanionWifi6;
+    if (generation == companion::WifiGeneration5) return T::CompanionWifi5;
+    if (generation == companion::WifiGeneration4) return T::CompanionWifi4;
+    return T::Count;
+}
+void appendPiece(char *out, size_t size, const char *piece) {
+    if (!piece || !*piece || !size) return;
+    const auto used = std::strlen(out);
+    if (used >= size) return;
+    std::snprintf(out + used, size - used, used ? ", %s" : "%s", piece);
+}
+void bandText(uint8_t bands, char *out, size_t size) {
+    const bool on24 = bands & companion::WifiBand24Bit, on5 = bands & companion::WifiBand5Bit;
+    if (on24 && on5) std::snprintf(out, size, "%s, %s", tr(TextId::CompanionBand24), tr(TextId::CompanionBand5));
+    else std::snprintf(out, size, "%s", tr(on5 ? TextId::CompanionBand5 : TextId::CompanionBand24));
+}
+void channelText(uint8_t channel24, uint8_t channel5, char *out, size_t size) {
+    if (size) out[0] = '\0';
+    if (channel24 && channel5)
+        i18n::format<TextId::CompanionWifiChannels>(out, size, i18n::Integer(channel24), i18n::Integer(channel5));
+    else if (channel24 || channel5)
+        i18n::format<TextId::CompanionWifiChannel>(out, size, i18n::Integer(channel24 ? channel24 : channel5));
+}
+// The value shares the row with the network name. Bands stay. Generation and channel are kept when
+// they still fit the wide value column in the 12 px face, so a long line does not hide the name.
+bool valueFits(const char *text) {
+    return ui::TextFit::width(text, ui::Elements::font(12)) <= ui::MenuRow::WideColumn;
+}
+void networkValue(const companion::Link::Network &network, char *out, size_t size) {
+    const auto security = network.details ? securityName(network.security) : network.secure ? TextId::CompanionSecured : TextId::CompanionOpen;
+    i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(security), i18n::Integer(network.signal));
+    if (!network.details) return;
+    char bands[48]{}, channel[32]{};
+    bandText(network.bands, bands, sizeof bands);
+    channelText(network.channel24, network.channel5, channel, sizeof channel);
+    const auto generation = generationName(network.generation);
+    appendPiece(out, size, bands);
+    char withGeneration[96];
+    std::snprintf(withGeneration, sizeof withGeneration, "%s", out);
+    if (generation != TextId::Count) appendPiece(withGeneration, sizeof withGeneration, tr(generation));
+    char withChannel[96];
+    std::snprintf(withChannel, sizeof withChannel, "%s", withGeneration);
+    appendPiece(withChannel, sizeof withChannel, channel);
+    const char *shown = valueFits(withChannel) ? withChannel : valueFits(withGeneration) ? withGeneration : out;
+    std::snprintf(out, size, "%s", shown);
+}
 
 void signalValue(int8_t dbm, char *out, size_t size) {
     const auto quality = companion::signalQuality(dbm);
@@ -40,7 +112,7 @@ void signalValue(int8_t dbm, char *out, size_t size) {
 class CompanionRows final : public ui::PropertyList {
 public:
     enum class Page { Main, WifiOptions, Bluetooth, Time, Development, Scan, Password };
-    enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Zone, Utc, Local,
+    enum Row { Power, WirelessSwd, Wifi, TxPower, Band, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Zone, Utc, Local,
                Network, Address, ApPassword, Pin, Development, GroupWifi, GroupBle, GroupTime, GroupDevelopment, RowCount };
 
     const char *title() const override {
@@ -87,6 +159,7 @@ public:
         if (link().state() != Link::State::On && item != Utc && item != Zone && item != Local) return PropertyKind::Info;
         switch (item) {
         case Wifi: case Idle: case Zone: return PropertyKind::Choice;
+        case Band: return link().status().wifiBandSupported ? PropertyKind::Choice : PropertyKind::Info;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
         case Tcp: case Ble: return PropertyKind::Toggle;
@@ -97,7 +170,7 @@ public:
     TextId nameId(unsigned row) const override {
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
-            T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
+            T::CompanionWifiBand, T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
             T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime, T::CompanionTimeZone,
             T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin,
             T::CompanionDevelopment, T::CompanionWifiOptions, T::CompanionBluetoothGroup, T::CompanionTime, T::CompanionDevelopmentGroup};
@@ -117,9 +190,7 @@ public:
     void value(unsigned row, char *out, size_t size) const override {
         if (size) out[0] = '\0';
         if (page == Page::Scan) {
-            if (const auto *n = row ? link().network(row - 1) : nullptr)
-                i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
-                                                             i18n::Integer(n->signal));
+            if (const auto *n = row ? link().network(row - 1) : nullptr) networkValue(*n, out, size);
             return;
         }
         const auto &status = link().status();
@@ -140,7 +211,19 @@ public:
             signalValue(item == WifiSignal ? signals.wifi : signals.ble, out, size);
         } else if (link().state() == Link::State::On || link().state() == Link::State::Debug) {
             switch (item) {
-            case Network: std::snprintf(out, size, "%s", status.ssid); break;
+            case Network:
+                std::snprintf(out, size, "%s", status.ssid);
+                if (status.mode == Mode::Station && status.staBands) {
+                    char bands[48]{}, channel[32]{};
+                    bandText(status.staBands, bands, sizeof bands);
+                    appendPiece(out, size, bands);
+                    if (const auto generation = generationName(status.staGeneration); generation != TextId::Count)
+                        appendPiece(out, size, tr(generation));
+                    channelText(status.staBands & companion::WifiBand24Bit ? status.staChannel : 0,
+                                status.staBands & companion::WifiBand5Bit ? status.staChannel : 0, channel, sizeof channel);
+                    appendPiece(out, size, channel);
+                }
+                break;
             case Address:
                 if (status.ip) std::snprintf(out, size, "%u.%u.%u.%u", unsigned(status.ip >> 24),
                     unsigned(status.ip >> 16 & 255), unsigned(status.ip >> 8 & 255), unsigned(status.ip & 255));
@@ -150,6 +233,10 @@ public:
             case TxPower:
                 if (!(status.flags & Flag::WifiSettings)) i18n::copy(out, size, TextId::CompanionUpdateEsp);
                 else PropertyList::value(row, out, size);
+                break;
+            case Band:
+                if (status.wifiBandKnown)
+                    i18n::copy(out, size, status.wifiBand == uint8_t(companion::WifiBand::GHz5) ? TextId::CompanionBand5 : TextId::CompanionBand24);
                 break;
             case Development:
                 if (!status.developmentAvailable) i18n::copy(out, size, TextId::CompanionUpdateEsp);
@@ -168,6 +255,7 @@ public:
         if (item == Zone) return companion::TimeZone::Count; // A setting of the instrument: also with the module off.
         if (link().state() != Link::State::On) return 0;
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
+        if (item == Band) return link().status().wifiBandSupported ? companion::WifiBandCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
         return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes) : item == Tcp || item == Ble ? 2 : 0;
     }
@@ -177,6 +265,7 @@ public:
         if (item == Zone) { const unsigned zone = companion::TimeZone::index(link().zone()); return zone < companion::TimeZone::Count ? zone : companion::TimeZone::Utc; }
         if (item == Wifi) return unsigned(std::find(std::begin(WifiModes), std::end(WifiModes), status.mode) - std::begin(WifiModes));
         if (item == TxPower) return companion::wifiPowerIndex(status.wifiPower);
+        if (item == Band) return status.wifiBand < companion::WifiBandCount ? status.wifiBand : 0;
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
         if (item == Development) return status.developmentEnabled;
@@ -191,6 +280,8 @@ public:
         } else if (item == Wifi) {
             static constexpr TextId modes[] = {TextId::Off, TextId::CompanionStation, TextId::CompanionAccessPoint};
             i18n::copy(out, size, index < std::size(WifiModes) ? modes[unsigned(WifiModes[index]) % 3] : TextId::Count);
+        } else if (item == Band) {
+            i18n::copy(out, size, index == unsigned(companion::WifiBand::GHz5) ? TextId::CompanionBand5 : TextId::CompanionBand24);
         } else if (item == TxPower && index < companion::WifiPowerCount) {
             std::snprintf(out, size, "%s dBm", companion::WifiPowerLevels[index].dbm);
         } else if (item == Idle && index < options(row)) {
@@ -205,6 +296,7 @@ public:
         case Wifi: return link().set(Command::Mode, uint8_t(WifiModes[index]));
         case Idle: return link().set(Command::Idle, companion::IdleMinutes[index]);
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
+        case Band: return link().set(Command::WifiBand, index);
         case Tcp: return link().set(Command::Tcp, index);
         case Ble: return link().set(Command::Bluetooth, index);
         case Development: return showDevelopment_ && link().set(Command::DevelopmentMode, index);
@@ -223,7 +315,7 @@ private:
     // Each page's rows in order; Development and its group only where the firmware allows them.
     const Row *rows(Page shown, unsigned &n) const {
         static constexpr Row main[] = {Power, Wifi, Address, Networks, Network, GroupWifi, GroupBle, GroupTime, Idle, GroupDevelopment};
-        static constexpr Row wifi[] = {WifiSignal, TxPower, Tcp, ApPassword};
+        static constexpr Row wifi[] = {WifiSignal, TxPower, Band, Tcp, ApPassword};
         static constexpr Row ble[] = {Ble, BleSignal, Pin};
         static constexpr Row time[] = {Sync, Zone, Local, Utc};
         static constexpr Row development[] = {Development, WirelessSwd};

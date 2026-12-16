@@ -20,6 +20,21 @@ unsigned speedIndex(unsigned baud) {
     for (unsigned i = 0; i < SpeedCount; ++i) if (Speeds[i] == baud) return i;
     return 0;
 }
+void readWifiBand(Link::Status &status, bool &legacy, const Frame &frame) {
+    status.wifiBand = uint8_t(WifiBand::GHz24);
+    status.wifiBandSupported = false;
+    status.staBands = status.staChannel = status.staGeneration = 0;
+    status.wifiBandKnown = true;
+    if (frame.data[0] == uint8_t(Result::Ok) && frame.size >= 3 && wifiBandValid(frame.data[1])) {
+        status.wifiBand = frame.data[1];
+        status.wifiBandSupported = frame.data[2] & WifiBand5GHz;
+        if (frame.size >= 6 && (!frame.data[3] || wifiNetworkBandsValid(frame.data[3]))) {
+            status.staBands = frame.data[3];
+            status.staChannel = frame.data[4];
+            status.staGeneration = frame.data[5];
+        }
+    } else legacy = true; // The command is unknown: network names stay in the original reply.
+}
 }
 
 unsigned Link::streamCapacity(unsigned wireCapacity) {
@@ -86,7 +101,7 @@ bool Link::begin() {
     status_ = {};
     autoClockAt_ = 0;
     networkCount_ = 0;
-    loadingNetworks_ = false;
+    loadingNetworks_ = networkLegacy_ = wifiBandQuery_ = associationStale_ = false;
     wakePending_ = true;
     ++revision_;
     return true;
@@ -120,8 +135,21 @@ bool Link::join(unsigned index, const char *password) {
     const unsigned secret = std::strlen(password);
     if (!target || secret > PasswordBytes || (target->secure && secret < 8)) return false;
     const unsigned size = std::strlen(target->ssid);
+    // One band: start on that channel. Both bands: no channel, so roaming and band steering choose.
+    uint8_t channel = 0;
+    if (target->details && target->bands == WifiBand24Bit) channel = target->channel24;
+    else if (target->details && target->bands == WifiBand5Bit) channel = target->channel5;
+    if (target->details && !networkLegacy_) {
+        uint8_t data[SsidBytes + PasswordBytes + 3];
+        data[0] = 0;
+        data[1] = uint8_t(size);
+        data[2] = channel;
+        std::memcpy(data + 3, target->ssid, size);
+        std::memcpy(data + 3 + size, password, secret);
+        return request(Command::Join, data, size + secret + 3);
+    }
     uint8_t data[SsidBytes + PasswordBytes + 1];
-    data[0] = size;
+    data[0] = uint8_t(size);
     std::memcpy(data + 1, target->ssid, size);
     std::memcpy(data + 1 + size, password, secret);
     return request(Command::Join, data, size + secret + 1);
@@ -161,6 +189,7 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
     autoClockPending_ = autoClock;
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
                      : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
+    wifiBandQuery_ = command == Command::WifiBand && !size;
     if (command == Command::Buzzer || command == Command::BuzzerHold) buzzerAwaitingStatus_ = true;
     const auto kind = command == Command::Link ? Retry::Kind::Link : command == Command::Stream ? Retry::Kind::Long : Retry::Kind::Ordinary;
     retry_.start(kind, speedIndex(uart_.baud()), now,
@@ -197,6 +226,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     state_ = next;
     if (next != State::Debug) status_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
+    networkLegacy_ = wifiBandQuery_ = associationStale_ = false;
     busBlocked_ = transferActive_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
     reject_ = false;
@@ -263,8 +293,18 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         speed_ = uart_.baud() != Baud ? Speed::Fast : Speed::Refused;
         return;
     }
+    if (frame.command == Command::WifiBand && wifiBandQuery_) {
+        wifiBandQuery_ = false;
+        readWifiBand(status_, networkLegacy_, frame);
+        ++revision_;
+        return;
+    }
     if (frame.data[0] != uint8_t(Result::Ok)) {
         if (autoClock) return;
+        if (frame.command == Command::Network && !networkLegacy_) {
+            networkLegacy_ = true; // Ask again; the module names each network without a band byte.
+            return;
+        }
         if (frame.command == Command::Network || frame.command == Command::Scan) loadingNetworks_ = false;
         notice_ = frame.data[0] == uint8_t(Result::NoSavedNetwork)
             ? TextId::MsgCompanionChooseFind
@@ -315,6 +355,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             next.idle != status_.idle || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
+        if (next.mode != status_.mode || ((next.flags ^ status_.flags) & Flag::Connected) || std::strcmp(next.ssid, status_.ssid))
+            associationStale_ = true; // Ask which band the station joined, once that changes.
         status_ = next;
         if (frame.command == Command::Status) buzzerAwaitingStatus_ = false;
         if (frame.command == Command::Hello && state_ == State::Starting) {
@@ -325,15 +367,33 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         }
         break;
     }
-    case Command::Network:
-        if (frame.size >= 4 && unsigned(frame.size - 4) <= SsidBytes && frame.data[1] == networkCount_ && networkCount_ < Networks) {
+    case Command::Network: {
+        const bool detailed = !networkLegacy_;
+        const unsigned nameAt = detailed ? 8 : 4;
+        if (frame.size >= nameAt && unsigned(frame.size - nameAt) <= SsidBytes && frame.data[1] == networkCount_ &&
+            networkCount_ < Networks && (!detailed || wifiNetworkBandsValid(frame.data[4]))) {
             auto &network = networks_[networkCount_++];
             network = {};
-            network.secure = frame.data[2]; network.signal = int8_t(frame.data[3]);
-            std::memcpy(network.ssid, frame.data + 4, frame.size - 4);
+            network.signal = int8_t(frame.data[3]);
+            if (detailed) {
+                network.details = true;
+                network.security = frame.data[2];
+                network.secure = network.security != uint8_t(WifiSecurity::Open);
+                network.bands = frame.data[4];
+                network.generation = frame.data[5];
+                network.channel24 = frame.data[6];
+                network.channel5 = frame.data[7];
+            } else network.secure = frame.data[2];
+            std::memcpy(network.ssid, frame.data + nameAt, frame.size - nameAt);
             if (networkCount_ >= status_.networks || networkCount_ == Networks) loadingNetworks_ = false;
             ++revision_;
         }
+        break;
+    }
+    case Command::WifiBand:
+        readWifiBand(status_, networkLegacy_, frame);
+        notice_ = TextId::Count;
+        ++revision_;
         break;
     case Command::Scan:
         loadingNetworks_ = true; networkCount_ = 0; status_.flags |= Flag::Scanning;
@@ -626,6 +686,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
+    } else if (!status_.wifiBandKnown || (associationStale_ && !networkLegacy_)) {
+        associationStale_ = false; // A status change after this send asks again.
+        launch(Command::WifiBand, nullptr, 0, now);
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               IncludeBuzzer | IncludeBuzzerHold |
@@ -634,7 +697,11 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::Status, &flags, 1, now); statusAt_ = now + 550; touched_ = false;
     } else if (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) {
         const uint8_t index = networkCount_;
-        launch(Command::Network, &index, 1, now);
+        if (networkLegacy_) launch(Command::Network, &index, 1, now);
+        else {
+            const uint8_t request[] = {index, 1};
+            launch(Command::Network, request, sizeof request, now);
+        }
     } else if (fileDue(now) && (preferFiles_ || !exchangeDue(now))) {
         launch(Command::FileExchange, fileReply_.data, fileReply_.size, now);
         fileAt_ = now + 8;

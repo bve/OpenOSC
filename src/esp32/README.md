@@ -1,13 +1,16 @@
 # OpenOSC Wireless Module
 
-This ESP-IDF project runs on the ESP32-C3 SuperMini and the ESP32-S3 SuperMini. Both boards use the same sources and link protocol. Each board needs the images built for its chip. Both the ZT703S and ZT706S use the same add-on image for a given board and expose **Settings → Wireless Module**. Install the OpenOSC firmware for your instrument model.
+This ESP-IDF project runs on the ESP32-C3 SuperMini, the ESP32-S3 SuperMini and ESP32-C5 boards. The boards use the same sources and link protocol. Each board needs the images built for its chip. Both the ZT703S and ZT706S use the same add-on image for a given board and expose **Settings → Wireless Module**. Install the OpenOSC firmware for your instrument model.
 
 | Board | Release ZIP | Chip | Flash |
 | --- | --- | --- | --- |
 | ESP32-C3 SuperMini | `OpenOSC-ESP32-C3-vX.Y.Z.zip` | ESP32-C3 | 4 MiB |
 | ESP32-S3 SuperMini | `OpenOSC-ESP32-S3-vX.Y.Z.zip` | ESP32-S3 | 4 MiB embedded quad flash |
+| ESP32-C5 | `OpenOSC-ESP32-C5-vX.Y.Z.zip` | ESP32-C5 | 4 MiB |
 
 The ESP32-S3 images leave any PSRAM unused and run the application on one core. Each module accepts only application and Recovery images built for its own chip.
+
+The ESP32-C5 uses the ESP32-C3 link pins. GPIO4 and GPIO3 are LP GPIOs on the C5, so GPIO4 still wakes it from deep sleep. **GPIO1** is the buzzer output. **GPIO10** is ESP Recovery: hold it low for one second at power-up. The bootloader samples that hold and starts the Recovery image. Leave **GPIO7** open. It is the JTAG-source strap. **GPIO5** is a different input. The application samples it at startup and starts the standalone wireless SWD probe, the same pin the ESP32-C3 uses. Keep GPIO10 free, or wire it only to a button to ground. Its Recovery image does not fit the shared factory slot, so the C5 partition table is `partitions-esp32c5.csv` (Recovery at 0x10000, 0xe0000 bytes; the application at 0xf0000). The ROM loads the bootloader from 0x2000. The USB image still flashes at offset zero: the bootloader bytes sit at 0x2000 inside that file.
 
 ## Wiring
 
@@ -20,15 +23,17 @@ The ESP32-S3 images leave any PSRAM unused and run the application on one core. 
 
 Use 3.3 V logic. Connect the SuperMini's 3V3 pin directly to the instrument's VDD pad and connect their grounds. Switching off the instrument cuts power to the SuperMini.
 
-On both SuperMini targets, **GPIO1** provides an active-high 3.3 V PWM signal for an optional buzzer driver. Connect it to a suitable driver input, such as the optocoupler input used for the ZT706S bench. The instrument sends notes and rests over the same GPIO link. [Wireless buzzer commands](../../docs/SCPI_DESKTOP.md#wireless-module-commands)
+On the ESP32-C5 Mini, measure VDD against GND with the module disconnected before choosing a power pin. The chip supply must stay within 3.0–3.6 V. When the reading is already in that range, connect VDD to the Mini's 3V3 pin. When it is higher, connect VDD to VIN, the input of the Mini's 3.3 V regulator, with no series diode in that feed. A diode in the VIN/5V feed on a ZT703S whose VDD measured about 3.9 V dropped the regulator input far enough for the module to brown out. The meter then reported **Companion link timed out** even though the wires were otherwise correct. A series diode is only the alternative when powering the 3V3 pin from a higher VDD, and the 3V3 pin must still measure 3.0–3.6 V under load. Use only one of those power inputs. The signal wires are the ESP32-C3 column: GPIO4 (IO4) to SWCLK / PA14, which is the instrument's transmit wire and the high pulse that wakes the module, and GPIO3 (IO3) to SWDIO / PA13, which is the module's transmit wire. GPIO4 must idle low. Its 2.4 GHz and 5 GHz paths share the onboard antenna, and an IPEX connector can take an external dual-band antenna. Keep the antenna end toward a plastic opening, away from the battery and the shield. Do not plug USB into the Mini while it is wired to the instrument.
 
-On ZT703S, **Measurement → Alerts → Diode tones** signals a short with a steady tone up to 0.100 V. It gives two beeps from 0.101 to 0.449 V and one from 0.450 to 0.900 V. These forward-voltage bands are approximate. The steady tone requires module firmware that supports holding it, and the module stops it if the instrument stops renewing it.
+On the ESP32-C3, ESP32-S3 and ESP32-C5, **GPIO1** provides an active-high 3.3 V PWM signal for an optional buzzer driver. Connect it to a suitable driver input, such as the optocoupler input used for the ZT706S bench. The instrument sends notes and rests over the same GPIO link. [Wireless buzzer commands](../../docs/SCPI_DESKTOP.md#wireless-module-commands)
+
+On ZT703S, open the multimeter, press **MENU**, then **MEASUREMENT → Alerts → Diode tones**. A short sounds up to 0.100 V. It gives two beeps from 0.101 to 0.449 V and one from 0.450 to 0.900 V. These forward-voltage bands are approximate. The steady tone requires module firmware that supports holding it, and the module stops it if the instrument stops renewing it. The ZT706S firmware does not offer this row: `diodeTones` is false for that board, and the playback code is built only for the ZT703S. Continuity beeps stay on the meter's own beeper.
 
 Disconnect the SWD debug probe before enabling the companion. Restart the instrument with the probe disconnected if the menu still reports an attached debugger. The instrument returns the pins to SWD when the link closes. The companion leaves its TX pin as an input before the handshake and during sleep. Disconnect the companion from the SWD pins when debugging or programming the STM32 over SWD.
 
 PA13 and PA14 have no USART alternate function on the STM32H7B0. The instrument uses GPIO with LPTIM2/3 and BDMA2. The ESP uses UART1. The link starts at 500000 baud, 8N2, after each wake. Both sides can then negotiate up to 4000000 baud and step down when replies are missed. Earlier builds without speed negotiation run at 500000 baud. Update both firmwares to enable faster transfers. The PA14 wire idles low and a high pulse wakes the module. The ESP32-C3 wakes through its GPIO deep-sleep wakeup. The ESP32-S3 uses the EXT0 wakeup of RTC_GPIO13, which keeps its RTC peripherals powered during sleep. [STM32H7B0 datasheet](https://www.st.com/resource/en/datasheet/stm32h7b0vb.pdf)
 
-The default Wi-Fi transmit-power limit is 8.5 dBm. The **Wi-Fi TX power** row and web settings offer limits from 2 to 20 dBm. The same saved limit applies in Access point and Station modes. Recovery uses it during a browser update. A Recovery started by the physical pin uses the default limit.
+The default Wi-Fi transmit-power limit is 8.5 dBm. The **Wi-Fi TX power** row and web settings offer limits from 2 to 20 dBm. The same saved limit applies in Access point and Station modes. Recovery uses it during a browser update. A Recovery started by the physical pin (GPIO7 on the ESP32-C3 and ESP32-S3, GPIO10 on the ESP32-C5) uses the default limit.
 
 The **Signal** row under the transmit power in web settings shows live RSSI, refreshed about once a second. In Station mode it shows the joined access point. In Access point mode it shows the weakest connected client and the client count. Bluetooth LE shows the connected central. Levels from −60 dBm are good, from −75 dBm fair, and lower levels weak. `GET /signal` returns the same reading as JSON, with `null` for a level without a current reading.
 
@@ -36,19 +41,19 @@ Only the instrument opens a reply window. Roll and other low-rate captures can c
 
 ## Build and install
 
-Build the companion application, Recovery and initial USB image for both boards from the OpenOSC checkout using PlatformIO:
+Build the companion application, Recovery and initial USB image for each board from the OpenOSC checkout using PlatformIO:
 
 ```sh
 python3 scripts/build_firmware.py --esp32-only
 ```
 
 The ESP-IDF 5.5 build uses 4 MiB of available flash. The development output directories are
-`build/esp32c3/` and `build/esp32s3/`. A full build stages the instrument firmware, both Wireless
-Module ZIPs, and their checksums in `build/releases/vX.Y.Z/`. To stage just the two ZIPs and update
+`build/esp32c3/`, `build/esp32s3/` and `build/esp32c5/`. A full build stages the instrument firmware, the Wireless
+Module ZIPs, and their checksums in `build/releases/vX.Y.Z/`. To stage just the Wireless Module ZIPs and update
 their checksums, pass `--esp32-only --release-dir <directory>`.
 
-Extract the desired `.bin` from the ZIP for your board. The ESP32-S3 files use the `esp32s3` and
-`ESP32-S3` names in place of `esp32c3` and `ESP32-C3`.
+Extract the desired `.bin` from the ZIP for your board. The ESP32-S3 and ESP32-C5 files use `esp32s3` /
+`ESP32-S3` and `esp32c5` / `ESP32-C5` in place of `esp32c3` and `ESP32-C3`.
 
 | File in the release ZIP | Development image | Use |
 | --- | --- | --- |
@@ -56,16 +61,27 @@ Extract the desired `.bin` from the ZIP for your board. The ESP32-S3 files use t
 | `esp32c3-addon-app-vX.Y.Z.bin` | `OpenOSC-Companion-ESP32-C3.bin` | **Update module app** in the web admin page |
 | `esp32c3-addon-recovery-vX.Y.Z.bin` | `OpenOSC-Companion-ESP32-C3-Recovery.bin` | **Update Recovery** in the web admin page |
 
-An existing 4 MiB OpenOSC module with the original 1.5 MiB application slot can migrate over Wi-Fi. Install **Update Recovery** first, then **Update module app**. Recovery expands the original slot before receiving the application and keeps saved Wi-Fi and module settings. Use the full USB image for initial installation or for a module whose layout Recovery cannot migrate. The full USB image resets the module's settings.
+An existing 4 MiB OpenOSC module with the original 1.5 MiB application slot can migrate over Wi-Fi. Install **Update Recovery** first, then **Update module app**. Recovery expands the original slot before receiving the application and keeps saved Wi-Fi and module settings. Use the full USB image for initial installation or for a module whose layout Recovery cannot migrate.
 
-For initial USB installation, disconnect the SuperMini from the instrument before connecting its USB cable. Enter the ROM bootloader by holding **BOOT** while pressing **RESET** and flash the USB image at offset zero. This initializes the ESP flash layout and its settings area. With esptool 4.x installed:
+Wi-Fi and module settings live in the `nvs` data partition at `0x9000` (20 KiB) in the namespace `companion`, plus `openosc_web`, `osc_remote` and `osc_scpi`. **Update module app** writes only the companion slot (`src/esp32/main/ota/upload.cpp`). **Update Recovery** writes only the factory slot. Neither one erases NVS, so a web update keeps the station password, AP password, band, transmit-power limit, SCPI and Bluetooth choices, web language, relay settings and bonded Bluetooth peers. The merged USB file is different: `scripts/build_firmware.py` fills the NVS span with `0xFF`, and `write_flash` at offset zero erases those sectors. That is a settings reset, not a firmware requirement. There is no NVS schema number. The `web_ota_v1` and `relay` blobs are kept only when their stored length still matches the current struct; a mismatch is ignored and that one feature starts unset. The credential strings are unchanged, so an image from this branch can keep the NVS written by the previous companion image.
+
+For initial USB installation, disconnect the module from the instrument before connecting its USB cable. Enter the ROM bootloader by holding **BOOT** while pressing **RESET**, then release BOOT. On the ESP32-C3 SuperMini, BOOT is GPIO9. On the ESP32-S3 SuperMini, BOOT is GPIO0. On the ESP32-C5 Mini, BOOT is GPIO28. Flash the USB image at offset zero. This initializes the ESP flash layout and its settings area. With esptool 4.x installed:
 
 ```sh
 esptool.py --chip esp32c3 --port <esp32-c3-usb-port> write_flash 0x0 build/esp32c3/OpenOSC-Companion-ESP32-C3-USB.bin
 esptool.py --chip esp32s3 --port <esp32-s3-usb-port> write_flash 0x0 build/esp32s3/OpenOSC-Companion-ESP32-S3-USB.bin
+esptool.py --chip esp32c5 --port <esp32-c5-usb-port> write_flash 0x0 build/esp32c5/OpenOSC-Companion-ESP32-C5-USB.bin
 ```
 
-Both USB images use DIO flash mode at 80 MHz with a 4 MiB flash size in their bootloader header.
+That command erases saved settings. To flash the same USB image and keep them, skip the NVS partition. The bootloader, partition table, otadata, Recovery and application are still written, and otadata is set so the new application boots:
+
+```sh
+python3 scripts/flash_companion.py --chip esp32c5 --port <esp32-c5-usb-port> build/esp32c5/OpenOSC-Companion-ESP32-C5-USB.bin
+```
+
+Pass `--dry-run` to print the two `esptool.py write_flash` ranges without opening a port. Use `esp32c3` or `esp32s3` and that chip's USB image for the other boards. Both layouts keep NVS at `0x9000`–`0xe000`. On a module that already runs this partition table, flashing only the application file at the companion offset (`0xf0000` on the ESP32-C5, `0xd0000` on the ESP32-C3 and ESP32-S3) also keeps NVS, and leaves Recovery and the bootloader unchanged. Holding the recovery button erases otadata only (`CONFIG_BOOTLOADER_DATA_FACTORY_RESET` is empty); it does not clear NVS.
+
+The USB images use DIO flash mode at 80 MHz with a 4 MiB flash size in their bootloader header.
 
 Build the matching STM32 firmware with `pio run -e firmware` for the ZT703S or `pio run -e zt706s_firmware` for the ZT706S. Install the model's `.OSC` file through OpenOSC Recovery.
 
@@ -73,13 +89,13 @@ Build the matching STM32 firmware with `pio run -e firmware` for the ZT703S or `
 
 1. Open the main Settings menu by holding **MENU**. Open **Wireless Module** and select **Power** to wake the board.
 2. Select **Wi-Fi mode → Access point** to start the protected `OpenOSC-xxxxxx` network. Its suffix is the last six hexadecimal digits of the module's Wi-Fi MAC address. The **Network**, **IPv4 address** and **Wi-Fi options → AP password** rows show the connection details. After installing the full USB image, join with password `12345678`. Updates through the web admin retain the saved AP password. Open `http://openosc.local/` if the captive portal does not open automatically. The web admin opens without a login.
-3. To join an existing 2.4 GHz network, use **Find Wi-Fi networks**, select the network, enter the password and select **Connect**. The password opens a keyboard: the arrows move the frame, **MENU** types the framed key, **F1** shifts, **F2** switches to the symbols, **F3** deletes the last character and **F4** goes back to the networks. The field shows the last character typed and hides the others. The same STA setup is available in the web admin page. In **Station** mode the module automatically retries the saved network if the connection drops.
+3. On an ESP32-C5, station mode uses 2.4 GHz and 5 GHz together, including roaming and band steering. **Find Wi-Fi networks** lists each name once and tags the bands it is on (2.4 GHz, 5 GHz, or both), with the security, signal, Wi-Fi generation and channel. Choosing a network that is only on one band starts on that channel. **Wi-Fi options → AP band** chooses 2.4 GHz or 5 GHz for the access point only; 2.4 GHz is the default. The ESP32-C3 and ESP32-S3 stay on 2.4 GHz. Select the network, enter the password and select **Connect**. The password opens a keyboard: the arrows move the frame, **MENU** types the framed key, **F1** shifts, **F2** switches to the symbols, **F3** deletes the last character and **F4** goes back to the networks. The field shows the last character typed and hides the others. The same STA setup is available in the web admin page. In **Station** mode the module automatically retries the saved network if the connection drops.
 4. Once the Wi-Fi module has valid time and the instrument's clock is unset, the instrument fetches the companion's clock automatically, retrying every 5 seconds until it succeeds. **Time → Sync time** fetches it on demand. The companion gets network time in Station mode. In AP mode, the admin page can set the companion clock from a browser. The instrument displays UTC and local time and uses the local time for new FAT file timestamps for the current boot. **Time → Time zone** sets the fixed offset from UTC, from UTC-12:00 to UTC+14:00 including the half- and quarter-hour zones. It is an instrument setting: it works with the module off, is saved in `settings.json` as `utc_offset_minutes` and survives restarts. There is no automatic daylight saving: change the offset when the clocks change.
 5. **Sleep when idle** offers Never, 1, 5, 15 or 30 minutes. The default is 15 minutes, and the module keeps any previously saved choice. The countdown restarts after the last client disconnects or after an action in the Wireless Module menu. Devices joined to the access point, Bluetooth LE links, and open SCPI and web administration connections keep the module awake. In Station mode, the router provides network access and the timer follows connections to the instrument. Select **Power** again to disconnect clients, turn off both radios and enter deep sleep. The instrument reports **No reply** if it cannot confirm the sleep request. With Development Mode off, the ESP waits in deep sleep for the instrument on power-up.
 
 The `openosc.local` address uses multicast DNS and works in both AP and Station modes from the same local network. If the client cannot resolve `.local` names or another instrument is using that name, open `http://192.168.4.1/` in AP mode or use the **IPv4 address** shown on the instrument in Station mode.
 
-Use **Save AP password** in the web admin to choose an 8–63 character WPA2 password. An active Access point restarts with the new password. Upgrade ESP Recovery before changing the password to keep browser updates on the same network. The AP password, Wi-Fi transmit-power limit, station credentials, Wi-Fi SCPI and Bluetooth LE choices and inactivity timeout are stored on the ESP. Bluetooth LE stays off until it is first turned on from the instrument or the web admin. With Development Mode off, Wi-Fi and Bluetooth start with their radios off after the STM32 wakes the companion. When the GPIO link is up, the module turns Bluetooth LE back on if it was last turned on, and the instrument re-applies the remembered Wi-Fi mode, as described in [Startup and status bar](#startup-and-status-bar).
+Use **Save AP password** in the web admin to choose an 8–63 character WPA2 password. An active Access point restarts with the new password. Upgrade ESP Recovery before changing the password to keep browser updates on the same network. The AP password, access-point band, Wi-Fi transmit-power limit, station credentials, Wi-Fi SCPI and Bluetooth LE choices and inactivity timeout are stored on the ESP. Bluetooth LE stays off until it is first turned on from the instrument or the web admin. With Development Mode off, Wi-Fi and Bluetooth start with their radios off after the STM32 wakes the companion. When the GPIO link is up, the module turns Bluetooth LE back on if it was last turned on, and the instrument re-applies the remembered Wi-Fi mode, as described in [Startup and status bar](#startup-and-status-bar).
 
 ### Startup and status bar
 
@@ -124,15 +140,15 @@ For a local build, run `python3 scripts/build_firmware.py --esp32-only --panel` 
 root. The script uses the standard Python library to download the official
 [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) release asset from
 <https://github.com/Fyfar/openosc-panel/releases/latest/download/openosc-panel.html.gz> and stages it as
-`build/esp32c3/panel/openosc-panel.html.gz` and `build/esp32s3/panel/openosc-panel.html.gz`. Panel releases have included this asset since v0.31.0.
+`build/esp32c3/panel/openosc-panel.html.gz`, `build/esp32s3/panel/openosc-panel.html.gz` and `build/esp32c5/panel/openosc-panel.html.gz`. Panel releases have included this asset since v0.31.0.
 For Panel v0.48.0 and v0.49.0, the build adds [menu styles](panel_menu.css) to the official bundles identified by SHA-256.
 The toolbar wraps on narrow screens. Browsers with native popovers but no CSS anchor positioning show menus in the center of the screen.
 The compressed bundle can be up to 256 KiB (262,144 bytes) on either chip.
 Add `--panel-tag v0.31.0` to embed a specific release.
 The build needs no Node.js, npm or local Panel checkout. The images are written under
-`build/esp32c3/panel/` and `build/esp32s3/panel/`, and both release ZIPs contain the Panel build.
-Omit `--esp32-only` to stage a full release. The `esp32c3-supermini-panel` and
-`esp32s3-supermini-panel` PlatformIO environments embed the staged file and stop with instructions
+`build/esp32c3/panel/`, `build/esp32s3/panel/` and `build/esp32c5/panel/`, and the release ZIPs contain the Panel build.
+Omit `--esp32-only` to stage a full release. The `esp32c3-supermini-panel`, `esp32s3-supermini-panel` and
+`esp32c5-supermini-panel` PlatformIO environments embed the staged file and stop with instructions
 when it is missing.
 
 ## Internet access through a relay
@@ -149,7 +165,7 @@ Remote access keeps Wi-Fi awake while the instrument is on in Station mode. It s
 ## SCPI over Wi-Fi and Bluetooth LE
 
 - Enable **Wi-Fi options → Wi-Fi SCPI**, then connect to the displayed IPv4 address on TCP port **5025**. Use a raw socket (VISA resource `TCPIP0::<address>::5025::SOCKET`) and newline-terminated commands such as `*IDN?\n`. The AP and STA modes both support this socket. Use it on a trusted network. The raw SCPI socket itself uses plain TCP.
-- Open **Bluetooth**, enable **Bluetooth LE** and use the **BLE PIN** on the instrument to pair. The service uses the Nordic UART Service UUIDs. The PC bridge below exposes it to the same raw SCPI clients on the local PC. ESP32-C3 and ESP32-S3 provide Bluetooth LE. [Espressif BLE guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32c3/api-guides/ble/overview.html)
+- Open **Bluetooth**, enable **Bluetooth LE** and use the **BLE PIN** on the instrument to pair. The service uses the Nordic UART Service UUIDs. The PC bridge below exposes it to the same raw SCPI clients on the local PC. ESP32-C3, ESP32-S3 and ESP32-C5 provide Bluetooth LE. [Espressif BLE guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32c3/api-guides/ble/overview.html)
 
 A paired computer or phone reconnects without the PIN. If you forget the module on that device, the module keeps its copy of the pairing. To pair it again, turn **Bluetooth LE** off and back on in **Settings → Wireless Module** on the instrument, then pair within one minute using the **BLE PIN**. Each Off → On in that menu allows one attempt to replace an existing pairing. Turning Bluetooth LE on in the web admin, or its automatic return after sleep or an instrument restart, keeps the existing pairings.
 
@@ -208,11 +224,11 @@ OpenOCD and GDB can halt and resume the CPU, read and write memory and registers
 
 ### Recover an instrument that cannot start OpenOSC
 
-Keep the STM32 powered and reset it to release its SWD pins. Temporarily connect **GPIO5 to GND** on the SuperMini and reset the **SuperMini**. GPIO5 is sampled at startup. The companion starts its WPA2 AP and BLE probe independently of the STM32. The SuperMini USB serial console prints the AP name, Wi-Fi password and pairing PIN. Remove the jumper for normal companion operation.
+Keep the STM32 powered and reset it to release its SWD pins. Temporarily connect **GPIO5 to GND** on the ESP32-C3, ESP32-S3 or ESP32-C5 and reset the module. GPIO5 is sampled at startup. This starts the standalone probe. It does not start ESP Recovery. The companion starts its WPA2 AP and BLE probe independently of the STM32. The USB serial console prints the AP name, Wi-Fi password and pairing PIN. Remove the jumper for normal companion operation.
 
 After detaching a standalone probe, the ESP returns to deep sleep until the instrument wakes it.
 
-The two-wire connection supports software reset through SWD. For hardware reset or connect-under-reset, wire **GPIO6** on the SuperMini to **NRST** on the target. GPIO6 is open drain. With the wire installed, add `-c 'reset_config srst_only srst_nogate connect_assert_srst'` to the OpenOCD command.
+The two-wire connection supports software reset through SWD. For hardware reset or connect-under-reset, wire **GPIO6** on the ESP32-C3, ESP32-S3 or ESP32-C5 to **NRST** on the target. GPIO6 is open drain. With the wire installed, add `-c 'reset_config srst_only srst_nogate connect_assert_srst'` to the OpenOCD command.
 
 [Arm CMSIS-DAP commands](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Commands__gr.html) · [OpenOCD debug adapter configuration](https://openocd.org/doc/html/Debug-Adapter-Configuration.html)
 
@@ -227,7 +243,7 @@ Available: English, Deutsch, Español, Français, Italiano, Русский, Ук
 Chinese (`zh`, also `zh-TW`) gets the Simplified Chinese pages.
 
 Each language is a dictionary in `main/i18n_<lang>.hpp`. A key is the English text of the page, a value is its
-translation, and `{name}` marks a value that the page inserts. `{chip}` stands for the chip name (ESP32-C3 or ESP32-S3). A text without an entry stays English.
+translation, and `{name}` marks a value that the page inserts. `{chip}` stands for the chip name (ESP32-C3, ESP32-S3 or ESP32-C5). A text without an entry stays English.
 Texts of files and folders on the instrument are never translated.
 
 To add a language, copy `main/i18n_de.hpp` to `main/i18n_<lang>.hpp`, translate the values and add the language
@@ -236,11 +252,11 @@ placeholders differ from their key and page texts that have no entry.
 
 ## Update the module over Wi-Fi
 
-1. Open the companion's web admin page on its access point or at its station address and select **ESP32-C3 Update** or **ESP32-S3 Update**. Use the images from the ZIP for the same chip. To update the instrument, use OpenOSC Recovery on the instrument.
+1. Open the companion's web admin page on its access point or at its station address and select **ESP32-C3 Update**, **ESP32-S3 Update** or **ESP32-C5 Update**. Use the images from the ZIP for the same chip. To update the instrument, use OpenOSC Recovery on the instrument.
 2. When upgrading from the original 1.5 MiB layout, select the new Recovery image and press **Update Recovery** first. The running companion verifies the new Recovery while leaving the application and settings in place. If the transfer is interrupted, retry from this page before updating the application.
 3. Select the application image and press **Update module app**. Keep the instrument powered and the browser tab open until the module returns. If the module has the original layout, Recovery expands the slot and restarts once more before it receives the application. In AP mode, the SSID, password and address stay the same. In Station mode, Recovery rejoins the saved Wi-Fi and uses the current address for the upload.
 
-Recovery runs from a 768 KiB factory partition and writes one 3,264 KiB application slot. If an application upload is interrupted, reconnect to the module's Wi-Fi network and upload the application `.bin` again from the Recovery web page. In AP mode the address is `http://192.168.4.1/`. Recovery can return to a valid installed application after two minutes without an active upload. To enter Recovery, hold **GPIO7 to GND** while resetting the SuperMini and release it after Recovery starts. It exposes the usual `OpenOSC-xxxxxx` access point. Use **Start module application** if the application is still valid.
+On the ESP32-C3 and ESP32-S3, Recovery runs from a 768 KiB factory partition and writes one 3,264 KiB application slot. The ESP32-C5 Recovery and application sizes are in the introduction. If an application upload is interrupted, reconnect to the module's Wi-Fi network and upload the application `.bin` again from the Recovery web page. In AP mode the address is `http://192.168.4.1/`. Recovery can return to a valid installed application after two minutes without an active upload. To enter Recovery on an ESP32-C3 or ESP32-S3, hold **GPIO7 to GND** while resetting the module and release it after Recovery starts. On an ESP32-C5, hold **GPIO10 to GND** for one second instead, and leave GPIO7 open. Recovery exposes the usual `OpenOSC-xxxxxx` access point. Use **Start module application** if the application is still valid.
 
 The instrument can show **Companion link timed out** while ESP Recovery is writing. Once the module admin page has returned, select **Power** in **Wireless Module** if the instrument link needs to reconnect.
 

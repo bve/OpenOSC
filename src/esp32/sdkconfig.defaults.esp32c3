@@ -1,0 +1,6 @@
+# Dynamic frequency scaling for the ESP32-C3. ESP-IDF loads this after sdkconfig.defaults.
+# The maximum is the 160 MHz default. The application floor is 80 MHz, not the
+# 40 MHz crystal: UART1 uses APB, and APB stays 80 MHz at 80 and 160 MHz.
+# CONFIG_PM_DFS_INIT_AUTO is left off because it would select the crystal.
+# Light sleep stays off.
+CONFIG_PM_ENABLE=y

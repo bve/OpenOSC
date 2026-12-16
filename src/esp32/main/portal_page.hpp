@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/companion/wifi_band.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "esp_wifi.h"
 #include "file_page.hpp"
@@ -54,6 +55,19 @@ inline constexpr char PowerStart[] = R"html(
 inline constexpr char PowerEnd[] = R"html(
 </select></label></div>
 <button>Apply TX power</button>
+</form>
+)html";
+inline constexpr char BandFixed[] = R"html(
+<div class="row"><h3>Access point band</h3><p class="hint">2.4 GHz. Station mode uses the band of the network you join.</p></div>
+)html";
+inline constexpr char BandStart[] = R"html(
+<form class="row" method="post" action="/wifi-band">
+<div><h3>Access point band</h3><p class="hint">Station mode uses 2.4 and 5 GHz, with roaming and band steering. This sets the access point.</p></div>
+<div class="fields"><label>Band <select name="band">
+)html";
+inline constexpr char BandEnd[] = R"html(
+</select></label></div>
+<button>Apply band</button>
 </form>
 )html";
 inline constexpr char SettingsRest[] = R"html(
@@ -153,7 +167,15 @@ inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {
     return httpd_resp_sendstr_chunk(req, "</textarea></label><button>Save hostnames</button></form>");
 }
 
-inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot::Reading &signal, bool development,
+inline esp_err_t wifiBandRow(httpd_req_t *req, uint8_t band, bool fiveGigahertz) {
+    if (!fiveGigahertz) return httpd_resp_sendstr_chunk(req, BandFixed);
+    if (httpd_resp_sendstr_chunk(req, BandStart) != ESP_OK ||
+        option(req, uint8_t(WifiBand::GHz24), band == uint8_t(WifiBand::GHz24), "2.4 GHz") != ESP_OK ||
+        option(req, uint8_t(WifiBand::GHz5), band == uint8_t(WifiBand::GHz5), "5 GHz") != ESP_OK) return ESP_FAIL;
+    return httpd_resp_sendstr_chunk(req, BandEnd);
+}
+
+inline esp_err_t settings(httpd_req_t *req, uint8_t power, uint8_t band, bool fiveGigahertz, const SignalSnapshot::Reading &signal, bool development,
                           bool developmentEnabled, bool swdReady, bool swdFailed, bool relayEnabled, bool relayConnected,
                           const char *scpiHosts) {
     wifi_mode_t mode = WIFI_MODE_NULL;
@@ -166,7 +188,8 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot:
     for (const auto &level : WifiPowerLevels) {
         if (option(req, level.quarters, level.quarters == power, level.dbm, " dBm") != ESP_OK) return ESP_FAIL;
     }
-    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
+    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || wifiBandRow(req, band, fiveGigahertz) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
         trustedScpiHosts(req, scpiHosts) != ESP_OK ||
         relayAccess(req, relayEnabled, relayConnected) != ESP_OK ||

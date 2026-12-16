@@ -38,6 +38,8 @@ class EspTarget:
     key: str  # The ESP-IDF target name and the PlatformIO environment prefix.
     chip: str
     chip_id: int  # esp_chip_id_t in the image header.
+    partitions_file: str = "partitions.csv"
+    bootloader_offset: int = 0  # ESP32-C5's ROM loads the bootloader from 0x2000.
 
     @property
     def app(self):
@@ -64,7 +66,8 @@ class EspTarget:
 
 ESP32C3 = EspTarget("esp32c3", "ESP32-C3", 0x0005)
 ESP32S3 = EspTarget("esp32s3", "ESP32-S3", 0x0009)
-ESP_TARGETS = (ESP32C3, ESP32S3)
+ESP32C5 = EspTarget("esp32c5", "ESP32-C5", 0x0017, "partitions-esp32c5.csv", 0x2000)
+ESP_TARGETS = (ESP32C3, ESP32S3, ESP32C5)
 PANEL_ASSET = "openosc-panel.html.gz"
 PANEL_RELEASES = "https://github.com/Fyfar/openosc-panel/releases"
 PANEL_SIZE_LIMIT = 256 * 1024  # Maximum compressed bundle size in bytes.
@@ -132,10 +135,33 @@ def stage_panel(output, data):
             staged.replace(asset)
 
 
-def partitions():
-    with (ESP / "partitions.csv").open(encoding="ascii") as stream:
+def partitions(target=None):
+    name = target.partitions_file if target is not None else "partitions.csv"
+    with (ESP / name).open(encoding="ascii") as stream:
         rows = csv.reader(line for line in stream if line.strip() and not line.lstrip().startswith("#"))
         return {row[0].strip(): (int(row[3], 0), int(row[4], 0)) for row in rows}
+
+
+def preserved_flash_segments(image, layout):
+    """Bytes of a merged USB image to write, leaving the NVS partition untouched.
+
+    The merged file is contiguous and pads NVS with 0xFF. Writing that file at
+    offset zero erases saved Wi-Fi and module settings. These segments are the
+    same bytes with that padding removed, so a first-time flash of blank flash
+    and a later flash both leave an existing NVS partition as it is.
+    """
+    if "nvs" not in layout:
+        raise ValueError("Partition table has no nvs partition")
+    start, size = layout["nvs"]
+    end = start + size
+    if start < 0 or size <= 0 or end > len(image):
+        raise ValueError(f"NVS partition 0x{start:x}+0x{size:x} does not fit a {len(image)}-byte image")
+    segments = []
+    if start:
+        segments.append((0, image[:start]))
+    if end < len(image):
+        segments.append((end, image[end:]))
+    return segments
 
 
 def ota_selection(size):
@@ -169,7 +195,7 @@ def esp_image(path, version, target):
 
 
 def package(target, build, version, *, panel=None):
-    layout = partitions()
+    layout = partitions(target)
     app_environment = target.app if panel is None else target.panel_app
     output = target.output(panel is not None)
     app = esp_image(build / app_environment / "firmware.bin", version, target)
@@ -181,7 +207,7 @@ def package(target, build, version, *, panel=None):
     if table != (build / app_environment / "partitions.bin").read_bytes():
         raise RuntimeError(f"The two {target.chip} builds used different partition tables")
     regions = [
-        (0x0000, 0x8000, bootloader),
+        (target.bootloader_offset, 0x8000 - target.bootloader_offset, bootloader),
         (0x8000, 0x1000, table),
         (*layout["otadata"], ota_selection(layout["otadata"][1])),
         (*layout["factory"], recovery),
@@ -299,7 +325,7 @@ def stage_release(version, esp_packages, release, *, esp_only=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esp32-only", action="store_true",
-                        help="Build only the Wireless Module images. Add --release-dir to stage both ZIPs.")
+                        help="Build only the Wireless Module images. Add --release-dir to stage their ZIPs.")
     parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the Wireless Module images")
     parser.add_argument("--panel-tag", help="Fetch a specific OpenOSC Panel release tag instead of latest")
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")

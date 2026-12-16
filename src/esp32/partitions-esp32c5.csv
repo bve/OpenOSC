@@ -1,0 +1,7 @@
+# Name, Type, SubType, Offset, Size
+# ESP32-C5 Recovery is larger than the shared 0xc0000 factory slot (the 5 GHz Wi-Fi libraries).
+# Recovery's partition migration only expands a companion slot at 0xd0000, so it leaves this layout alone.
+nvs,       data, nvs,     0x9000, 0x5000
+otadata,   data, ota,     0xe000, 0x2000
+factory,   app,  factory, 0x10000, 0xe0000
+companion, app,  ota_0,   0xf0000, 0x310000

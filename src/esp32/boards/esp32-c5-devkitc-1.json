@@ -1,0 +1,27 @@
+{
+  "build": {
+    "core": "esp32",
+    "f_cpu": "240000000L",
+    "f_flash": "80000000L",
+    "flash_mode": "dio",
+    "mcu": "esp32c5"
+  },
+  "connectivity": [
+    "wifi",
+    "bluetooth"
+  ],
+  "frameworks": [
+    "espidf"
+  ],
+  "name": "Espressif ESP32-C5-DevKitC-1",
+  "upload": {
+    "flash_size": "4MB",
+    "maximum_ram_size": 393216,
+    "maximum_size": 4194304,
+    "require_upload_port": true,
+    "speed": 460800,
+    "bootloader_offset": "0x2000"
+  },
+  "url": "https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/hw-reference/esp32c5/user-guide-devkitc-1.html",
+  "vendor": "Espressif"
+}

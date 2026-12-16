@@ -2,6 +2,7 @@
 #include "bridge.hpp"
 #include "scpi_websocket.hpp"
 #include "openosc/companion/signal_levels.hpp"
+#include "openosc/companion/wifi_band.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -12,8 +13,8 @@
 
 namespace openosc::companion {
 struct PortalRequest {
-    enum class Action : uint8_t { Join, Mode, Services, Time, WifiPower, ApPassword, Development, StartSwd } action{};
-    uint8_t mode = 0, ble = 0, tcp = 0, idle = 0, power = 0;
+    enum class Action : uint8_t { Join, Mode, Services, Time, WifiPower, WifiBand, ApPassword, Development, StartSwd } action{};
+    uint8_t mode = 0, ble = 0, tcp = 0, idle = 0, power = 0, band = 0;
     uint32_t epoch = 0;
     char ssid[SsidBytes + 1]{};
     char password[PasswordBytes + 1]{};
@@ -33,8 +34,15 @@ public:
     Mode mode() const { return mode_; }
     bool mode(Mode value, uint32_t now);
     bool scan();
-    bool join(const char *ssid, const char *password, uint32_t now);
-    const wifi_ap_record_t *network(unsigned index) const { return index < count_ ? networks_ + index : nullptr; }
+    // `channel` 0: no preference (both bands, or a saved network). Otherwise the chosen AP's channel.
+    bool join(const char *ssid, const char *password, uint32_t now, uint8_t channel = 0);
+    struct ScannedNetwork {
+        char ssid[SsidBytes + 1]{};
+        int8_t rssi = -128;
+        uint8_t bands = 0, generation = 0, security = 0, channel24 = 0, channel5 = 0;
+        int8_t rssi24 = -128, rssi5 = -128;
+    };
+    const ScannedNetwork *network(unsigned index) const { return index < count_ ? networks_ + index : nullptr; }
     unsigned count() const { return count_; }
     uint8_t flags() const;
     uint32_t ipv4() const;
@@ -43,6 +51,10 @@ public:
     const char *name() const { return name_; }
     const char *apPassword() const { return apPassword_; }
     uint8_t wifiPower() const { return wifiPower_.load(); }
+    uint8_t wifiBand() const { return wifiBand_.load(); }
+    bool wifiBandSupported() const;
+    // The station association: band mask, channel and generation. All zero when not associated.
+    void association(uint8_t &band, uint8_t &channel, uint8_t &generation) const;
     const char *ssid() const { return ssid_; }
     uint32_t passkey() const { return passkey_; }
     bool tcp() const { return tcp_; }
@@ -57,6 +69,7 @@ public:
     bool setTcp(bool value);
     bool setIdle(uint8_t value);
     bool setWifiPower(uint8_t value);
+    bool setWifiBand(uint8_t value, uint32_t now);
     bool setApPassword(const char *value, uint32_t now);
     Mode startupMode() const { return *ssid_ ? Mode::Station : Mode::AccessPoint; }
     bool developmentAllowed() const { return developmentAllowed_.load(); }
@@ -74,6 +87,7 @@ private:
     void serveDns();
     void offerDns(uint32_t ip);
     bool saveDevelopment(bool enabled);
+    void publishScan();
     Bridge &bridge_;
     ScpiWebSocket webScpi_;
     LocalName localName_;
@@ -88,12 +102,13 @@ private:
     std::atomic<bool> scanDone_{false}, apClients_{false}, stationDisconnected_{false};
     std::atomic<bool> developmentAllowed_{false}, developmentEnabled_{false};
     std::atomic<uint8_t> wifiPower_{DefaultWifiPower};
-    uint8_t idle_ = DefaultIdleMinutes;
+    std::atomic<uint8_t> wifiBand_{uint8_t(DefaultWifiBand)};
+    uint8_t idle_ = DefaultIdleMinutes, stationChannel_ = 0;
     unsigned count_ = 0;
     uint32_t joiningUntil_ = 0, stationAttemptAt_ = 0, stationRetryMs_ = 0, passkey_ = 0;
     char name_[ApNameBytes + 1]{}, ssid_[SsidBytes + 1]{}, password_[PasswordBytes + 1]{};
     char apPassword_[PasswordBytes + 1]{};
-    wifi_ap_record_t networks_[Networks]{};
+    ScannedNetwork networks_[Networks]{};
     int listener_ = -1, client_ = -1, dns_ = -1;
 };
 }
