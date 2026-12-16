@@ -451,6 +451,7 @@ The settings match [Measurement → 4-20 mA loop](DMM_CURRENT_LOOP.md).
 | --- | --- |
 | `SYST:DMM:TEMP:TYPE[?]` | Thermocouple type: `B`, `E`, `J`, `K`, `N`, `R`, `S` or `T` |
 | `SYST:DMM:TEMP:CJUN[?]` | Manual cold junction in °C, -50 to 100 in steps of 0.1, or `NONE` |
+| `SYST:DMM:TEMP:OFFS[?]` | Reading offset in °C, -10 to 10 in steps of 0.1 (default 0) |
 | `SYST:DMM:TEMP:UNIT[?]` | `C` or `F` on the screen; readings over SCPI are always in °C |
 
 Under **Measurement → Temperature**, these commands set **Thermocouple type**,
@@ -464,10 +465,16 @@ temperature until it is back inside: `MEAS?`, `READ?` and `FETC?` reply `NAN`
 and the error queue reports `-230`. Without a manual junction, `CJUN?` replies `NAN`
 and the error queue reports `-230`.
 
+The offset is added to every temperature reading: thermocouple readings and a temperature
+the meter reports itself, on the screen, in statistics and logs and over SCPI. It corrects a
+probe or a cold junction that reads consistently high or low. It is always set in °C, also while
+the screen shows °F. A reading taken with the meter's own REL is a difference and is not offset.
+
 The measuring junction has its own range. Type B covers approximately 250 to 1820 °C,
 and the type N and T curves start at approximately -250 °C. Inputs beyond the fitted
 voltage range report overload. Firmware releases with only type K use the K curve
-when loading a settings file from a newer release.
+when loading a settings file from a newer release. Releases without the offset load such a file
+without it.
 
 ## Files
 
