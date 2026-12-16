@@ -15,7 +15,7 @@ constexpr uint8_t Root[] = {R::Range, R::Hold, R::Relative, R::Display, group(P:
 constexpr uint8_t Logging[] = {R::SessionLog, R::Logging, MeterMenu::SavedSessions, MeterMenu::CsvFiles, R::SerialOutput};
 constexpr uint8_t Statistics[] = {R::Statistics, R::ResetStatistics};
 constexpr uint8_t Alerts[] = {R::VoltageWarning, R::DiodeTones};
-constexpr uint8_t Temperature[] = {R::ThermocoupleType, R::JunctionSource, R::ColdJunction, R::TemperatureUnit};
+constexpr uint8_t Temperature[] = {R::ThermocoupleType, R::JunctionSource, R::ColdJunction, R::TemperatureOffset, R::TemperatureUnit};
 constexpr uint8_t Appearance[] = {R::Colors, R::Digits, R::Appearance, R::ReadingSize, R::Layout, R::BarGraph, R::BarUnit};
 constexpr uint8_t FunctionKeys[] = {R::RememberFunction, R::F2Priority};
 template <size_t N> constexpr Layout page(TextId title, const uint8_t (&entries)[N]) { return {title, entries, uint8_t(N)}; }

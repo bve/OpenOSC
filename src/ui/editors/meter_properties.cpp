@@ -27,7 +27,7 @@ PropertyKind MeterProperties::kind(unsigned row) const {
     switch (row) {
     case Range: case Display: case Colors: case Digits: case ThermocoupleType: case JunctionSource: case TemperatureUnit: case ReadingSize:
     case F2Priority: return PropertyKind::Choice;
-    case ColdJunction: return PropertyKind::Number;
+    case ColdJunction: case TemperatureOffset: return PropertyKind::Number;
     case ResetStatistics: return PropertyKind::Action;
     case Appearance: case Layout: case Hold: case VoltageWarning: case CurrentLoop: case SessionLog:
         return PropertyKind::Page; // Own lists (MeterAppearance/MeterHold/MeterVoltageWarning/MeterCurrentLoop/MeterLog/ArrangementProperties).
@@ -40,7 +40,7 @@ TextId MeterProperties::nameId(unsigned row) const {
                                   T::MeterStatistics, T::MeterBarGraph, T::MeterBarUnit, T::MeterRelative, T::HoldRow, T::VoltageWarningRow,
                                   T::CurrentLoopRow, T::MeterResetStatistics,
                                   T::MeterCsvLogging, T::MeterSessionLog, T::MeterThermocoupleType, T::MeterJunctionSource, T::MeterManualJunction,
-                                  T::MeterTemperatureUnits, T::SettingsReadingDigitsSize, T::MeterRememberFunction, T::MeterF2Priority,
+                                  T::MeterTemperatureOffset, T::MeterTemperatureUnits, T::SettingsReadingDigitsSize, T::MeterRememberFunction, T::MeterF2Priority,
                                   T::MeterSerial, T::MeterDiodeTones};
     static_assert(sizeof names / sizeof *names == Count);
     if (row == CurrentLoop && currentLoop_.zeroBased()) return T::CurrentLoopZeroRow;
@@ -141,6 +141,11 @@ void MeterProperties::value(unsigned row, char *output, size_t capacity) const {
             std::snprintf(output, capacity, "%s °C%s", value, temperature_.source == dmm::JunctionSource::Manual ? note : "");
         else i18n::copy(output, capacity, TextId::JunctionSet);
     }
+    else if (row == TemperatureOffset) {
+        char value[16]{};
+        Decimal::fixed(temperature_.offsetCelsius(), 1, value, sizeof value);
+        std::snprintf(output, capacity, "%s%s °C", temperature_.offsetDeciC > 0 ? "+" : "", value);
+    }
     else PropertyList::value(row, output, capacity);
 }
 // The choices are taken at once by the controller (meterChanged), one changed row at a time; it
@@ -174,10 +179,12 @@ bool MeterProperties::choose(unsigned row, unsigned index) {
     return true;
 }
 int32_t MeterProperties::number(unsigned row) const {
-    return row == ColdJunction ? temperature_.junctionDeciC : 0;
+    return row == ColdJunction ? temperature_.junctionDeciC : row == TemperatureOffset ? temperature_.offsetDeciC : 0;
 }
 void MeterProperties::setNumber(unsigned row, int32_t value) {
     if (row == ColdJunction) temperature_.junctionDeciC = value;
+    else if (row == TemperatureOffset)
+        temperature_.offsetDeciC = int8_t(std::clamp(value, -dmm::TemperatureSettings::OffsetLimit, dmm::TemperatureSettings::OffsetLimit));
 }
 void MeterProperties::beginEdit(unsigned row) {
     if (row == ColdJunction && !temperature_.manualConfigured()) setNumber(row, dmm::TemperatureSettings::DefaultJunction);
@@ -185,6 +192,8 @@ void MeterProperties::beginEdit(unsigned row) {
 void MeterProperties::adjust(unsigned row, int step) {
     if (row == ColdJunction)
         setNumber(row, std::clamp(number(row) + step, dmm::TemperatureSettings::Minimum, dmm::TemperatureSettings::Maximum));
+    else if (row == TemperatureOffset)
+        setNumber(row, std::clamp(number(row) + step, -dmm::TemperatureSettings::OffsetLimit, dmm::TemperatureSettings::OffsetLimit));
 }
 bool MeterProperties::ranged() const { return dmm::Ranges::selectable(dmm::Functions::identify(result_)); }
 bool MeterProperties::optionSwatch(unsigned row, unsigned index, uint32_t &rgb) const {

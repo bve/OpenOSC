@@ -455,7 +455,7 @@ The settings match [Measurement → 4-20 mA loop](DMM_CURRENT_LOOP.md).
 | `SYST:DMM:TEMP:UNIT[?]` | `C` or `F` on the screen; readings over SCPI are always in °C |
 
 Under **Measurement → Temperature**, these commands set **Thermocouple type**,
-**Manual junction** and **Temp units**. A `CJUN` value or
+**Manual junction**, **Temp offset** and **Temp units**. A `CJUN` value or
 `NONE` also sets **Junction source** to Manual. The type selects the curve
 the temperature reading uses, so a client reading temperature should query
 it. `CJUN` accepts the whole -50 to 100 range for every type. A junction
