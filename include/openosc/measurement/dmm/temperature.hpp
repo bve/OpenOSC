@@ -11,20 +11,26 @@ enum class JunctionSource : uint8_t { Manual, McuStartup, McuLive, Count };
 struct TemperatureSettings {
     static constexpr int32_t Minimum = -500, Maximum = 1000, Unset = Minimum - 1;
     static constexpr int32_t DefaultJunction = 250;
+    // The reading offset (GitHub #608): added to every absolute temperature, -10.0..10.0 degC.
+    static constexpr int32_t OffsetLimit = 100;
     int32_t junctionDeciC = DefaultJunction;
     bool fahrenheit = false;
     JunctionSource source = JunctionSource::Manual;
     ThermocoupleType type = ThermocoupleType::K;
+    int8_t offsetDeciC = 0; // One byte: TemperatureSettings stays 8 bytes inside Preferences' stack budget.
+    static constexpr bool offsetInRange(int32_t deciC) { return deciC >= -OffsetLimit && deciC <= OffsetLimit; }
     constexpr bool manualConfigured() const { return junctionDeciC >= Minimum && junctionDeciC <= Maximum; }
     constexpr bool configured() const { return source != JunctionSource::Manual || manualConfigured(); }
     constexpr bool valid() const {
-        return source < JunctionSource::Count && type < ThermocoupleType::Count && (manualConfigured() || junctionDeciC == Unset);
+        return source < JunctionSource::Count && type < ThermocoupleType::Count && (manualConfigured() || junctionDeciC == Unset) &&
+               offsetInRange(offsetDeciC);
     }
     constexpr bool operator==(const TemperatureSettings &other) const {
         return junctionDeciC == other.junctionDeciC && fahrenheit == other.fahrenheit && source == other.source &&
-               type == other.type;
+               type == other.type && offsetDeciC == other.offsetDeciC;
     }
     constexpr double junctionCelsius() const { return junctionDeciC / 10.0; }
+    constexpr double offsetCelsius() const { return offsetDeciC / 10.0; }
     // The cold junction in effect (degC): the manual value, or the MCU reading; none while it is not known.
     std::optional<double> junctionInEffect(std::optional<int16_t> mcuDeciC) const {
         if (source == JunctionSource::Manual) return manualConfigured() ? std::optional<double>(junctionCelsius()) : std::nullopt;
