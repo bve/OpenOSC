@@ -206,7 +206,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
             performance_.ui(DWT->CYCCNT-start);
         }
         const bool activity=InputService::activity();
-        const bool wake=servicePower(InputService::keys() || activity,now,measurementActivity());
+        const bool wake=servicePower(InputService::keys(),activity,now,measurementActivity());
         if (wake) {
             InputService::wake();
             autoKey_.cancel();

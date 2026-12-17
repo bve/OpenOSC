@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/i18n/text_id.hpp"
+#include "openosc/platform/input.hpp"
 #include <cstdint>
 
 namespace openosc {
@@ -42,10 +43,15 @@ struct IdleSettings {
         return dim && off && backlight && unsigned(wake)<WakeCount;
     }
     uint32_t dimmedBrightness(uint32_t brightness) const { return dimPercent<brightness ? dimPercent : brightness; }
-    // Whether the key that ends the sleep only wakes (InputService::wake takes its stroke): only when
-    // the screen it was pressed on is dark, the idle level in force being 0. A visible idle
-    // backlight (5..25 %, or the working brightness below it) wakes and the key acts as usual.
-    bool wakeTakesKey(bool dimmed,uint32_t brightness) const { return dimmed && dimmedBrightness(brightness)==0; }
+    // Whether the key that ends the sleep only wakes (InputService::wake takes the strokes held): on
+    // a dark screen (the idle level in force 0) any key; on a dimmed one (5..25 %, below the working
+    // brightness) only with MENU among `held` (GitHub #388), the other keys waking and acting as
+    // usual. An idle level at or above the working brightness never darkened the screen: keys act.
+    bool wakeTakesKey(bool dimmed,uint32_t brightness,uint32_t held) const {
+        if (!dimmed) return false;
+        const uint32_t level=dimmedBrightness(brightness);
+        return level==0 || (level<brightness && (held & Keypad::Menu));
+    }
 };
 class IdlePolicy {
 public:
