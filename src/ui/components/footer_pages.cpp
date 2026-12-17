@@ -7,7 +7,7 @@ bool selected(uint32_t value) { return value < scope::Measurements::Count && val
 } // namespace
 // Fixed cells (plan S06): a readout keeps its place, an Off one leaves its cell empty. Two channels on:
 // two cells each, readouts 1-2 then 3-4 (REL); one channel: its four in the four cells, one page.
-bool FooterPages::plan(const scope::ReadoutSelection &selection, const bool (&enabled)[2], bool spectrum, bool scales) {
+bool FooterPages::plan(const scope::ReadoutSelection &selection, const bool (&enabled)[2], bool spectrum, bool scales, unsigned cursors) {
     bool chosen[2][scope::ReadoutSelection::PerChannel]{};
     bool any = false, later = false; // A readout on an enabled channel; one of its 3-4: the second page.
     for (unsigned c = 0; c < 2; ++c)
@@ -18,18 +18,24 @@ bool FooterPages::plan(const scope::ReadoutSelection &selection, const bool (&en
         }
     // Both channels off: one page that says so ("CHn Off"); every readout Off: none (scales only).
     const unsigned pages = !enabled[0] && !enabled[1] ? 1 : !any ? 0 : enabled[0] != enabled[1] || !later ? 1 : 2;
-    const unsigned count = pages + (scales ? 1 : 0) + (spectrum ? 1 : 0);
-    bool changed = count != count_ || spectrum != spectrum_ || scales != scales_;
+    const unsigned count = pages + (scales ? 1 : 0) + (spectrum ? 1 : 0) + (cursors ? 1 : 0);
+    bool changed = count != count_ || spectrum != spectrum_ || scales != scales_ || cursors != cursors_;
     for (unsigned c = 0; c < 2; ++c) {
         changed = changed || enabled[c] != enabled_[c] || !std::equal(chosen[c], chosen[c] + scope::ReadoutSelection::PerChannel, chosen_[c]);
         std::copy(chosen[c], chosen[c] + scope::ReadoutSelection::PerChannel, chosen_[c]);
         enabled_[c] = enabled[c];
     }
-    spectrum_ = spectrum; scales_ = scales; readoutPages_ = pages; count_ = count;
-    if (page_ >= count_) page_ = 0;
+    // The cursors page comes first and is shown when the cursor mode turns on or changes; the user may
+    // page away, and moving the cursors never brings it back.
+    const bool modeChanged = cursors && cursors != cursors_;
+    if (!cursors && cursors_ && page_ > 0) --page_;
+    spectrum_ = spectrum; scales_ = scales; cursors_ = uint8_t(cursors); readoutPages_ = pages; count_ = count;
+    if (page_ >= count_ || modeChanged) page_ = 0;
     return changed;
 }
 FooterPages::Kind FooterPages::kind(unsigned page) const {
+    if (cursors_ && !page) return Kind::Cursors;
+    page -= cursors_ ? 1 : 0;
     if (spectrum_ && !page) return Kind::Spectrum;
     return page - (spectrum_ ? 1 : 0) < readoutPages_ ? Kind::Readouts : Kind::Scales;
 }
@@ -43,7 +49,7 @@ FooterPages::Cell FooterPages::cell(unsigned page, unsigned index) const {
     }
     cell.channel = uint8_t(view_.input(index / PerChannel));
     if (!enabled_[cell.channel]) { cell.slot = index % PerChannel ? Empty : ChannelOff; return cell; }
-    const unsigned slot = (page - (spectrum_ ? 1 : 0)) * PerChannel + index % PerChannel;
+    const unsigned slot = (page - (cursors_ ? 1 : 0) - (spectrum_ ? 1 : 0)) * PerChannel + index % PerChannel;
     if (slot < scope::ReadoutSelection::PerChannel && chosen_[cell.channel][slot]) cell.slot = uint8_t(slot);
     return cell;
 }

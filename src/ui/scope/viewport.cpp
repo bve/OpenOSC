@@ -43,7 +43,7 @@ bool Viewport::calculate(const scope::FrameMetadata &m, const Options &o, unsign
                   : (int64_t(record) - int64_t(spanQ16)) / 2;
     // An explicitly centered held trigger can leave part of the viewport outside the record.
     if (o.zoomOut > 1 && !centered) startQ16 = std::clamp<int64_t>(startQ16, origin, origin + int64_t(record - spanQ16));
-    gridRemainder = -1;
+    gridRemainder = -1; rollShiftQ16 = 0;
     if (m.hasRollPhase() && aggregates() && (o.mode == Mode::Time || o.mode == Mode::SpectrumOverlay)) rollGrid(m);
     return true;
 }
@@ -61,7 +61,8 @@ void Viewport::rollGrid(const scope::FrameMetadata &m) {
     const uint64_t cell = (past * width + length - 1) / length;
     const uint64_t boundary = cell * length;
     gridRemainder = int16_t(boundary % width);
-    startQ16 += int64_t(boundary / width - past);
+    rollShiftQ16 = int64_t(boundary / width - past);
+    startQ16 += rollShiftQ16;
 }
 uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
     if (!m.valid() || !o.valid()) return 0;

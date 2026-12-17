@@ -250,9 +250,12 @@ void ApplicationController::displayData(uint32_t now) {
             options.spectrum.channel ^= 1;
             view_.waveform().configure(options);
         }
-        if (options.cursors.voltage && !channelShown(options.cursors.channel) && channelShown(options.cursors.channel^1)) {
-            auto cursors=options.cursors; cursors.channel^=1;
-            view_.waveform().cursorLines(cursors); queuePlotSave(now);
+        if ((options.cursors.time || options.cursors.voltage) && !channelShown(options.cursors.channel) &&
+            channelShown(options.cursors.channel ^ 1)) {
+            auto cursors = options.cursors;
+            cursors.channel ^= 1;
+            view_.cursorLines(cursors);
+            queuePlotSave(now);
         }
         followShownChannel();
         if (options.mode==plot::Mode::XY && (!channelShown(0) || !channelShown(1))) {

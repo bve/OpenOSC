@@ -36,6 +36,18 @@ public:
     bool scopeReadouts(const scope::ReadoutResult &result, const ui::ReadoutState &state) { return scope_.readouts(result, state); }
     bool scopeReadoutsPainted() const { return scope_.readoutsPainted(); }
     void scopeFooterPage() { scope_.nextFooterPage(); }
+    void scopeFooterRefresh() { host_.scopeFooter().cursorsChanged(); }
+    // The cursor lines, taken at once; the footer's Cursors page follows (also while held).
+    bool cursorLines(const plot::CursorOptions &cursors) {
+        if (!waveform().cursorLines(cursors)) return false;
+        host_.scopeFooter().cursorsChanged();
+        return true;
+    }
+    void cursorFocus(plot::CursorLine line) {
+        if (waveform().model().cursorFocus() == line) return;
+        waveform().cursorFocus(line);
+        host_.scopeFooter().cursorsChanged();
+    }
     const ui::ScopeFooter &scopeFooter() const { return host_.scopeFooter(); } // Its pages and basis indicator.
     void scopeAutoSetup(bool active) { scope_.autoSetup(active); refreshIndicators(); }
     void scopeCalibrating(bool active) { scope_.calibrating(active); refreshIndicators(); }

@@ -53,7 +53,7 @@ void ScopeFooter::selection(const scope::ReadoutSelection &selection) {
 void ScopeFooter::frame(const plot::Model &model) {
     const bool first = model_ != &model;
     model_ = &model;
-    // Readout cells change with a result; the scales and the spectrum with every frame.
+    // Readout cells change with a result; the scales, spectrum and cursors with every frame.
     if (!replan() && !first && pages_.count() && pages_.kind() == FooterPages::Kind::Readouts) return;
     paint();
 }
@@ -71,6 +71,10 @@ void ScopeFooter::view(const plot::ChannelView &view) {
     view_ = view; pages_.view(view);
     paint();
 }
+void ScopeFooter::cursorsChanged() {
+    if (!model_) return;
+    if (replan() || (pages_.count() && (pages_.kind() == FooterPages::Kind::Cursors || pages_.kind() == FooterPages::Kind::Scales))) paint();
+}
 void ScopeFooter::nextPage() {
     pages_.next();
     paint();
@@ -78,12 +82,16 @@ void ScopeFooter::nextPage() {
 bool ScopeFooter::replan() {
     bool enabled[2] = {true, true};
     bool spectrum = false, scales = false;
+    unsigned cursors = 0;
     if (model_) {
         for (unsigned c = 0; c < 2; ++c) enabled[c] = model_->metadata().channels[c].enabled;
         spectrum = model_->options().spectrumOnly();
         scales = model_->options().showScale;
+        const auto &cursor = model_->options().cursors;
+        if (model_->options().mode != plot::Mode::XY && model_->options().mode != plot::Mode::Waterfall) // X-Y and Waterfall have no cursor values (Model::cursors).
+            cursors = (cursor.time ? FooterPages::CursorsTime : 0) | (cursor.voltage ? FooterPages::CursorsLevel : 0);
     } else if (countersValid_) for (unsigned c = 0; c < 2; ++c) enabled[c] = counters_.enabled & (1U << c);
-    return pages_.plan(selection_, enabled, spectrum, scales);
+    return pages_.plan(selection_, enabled, spectrum, scales, cursors);
 }
 bool ScopeFooter::enabled(unsigned channel) const {
     return model_ ? model_->metadata().channels[channel].enabled : !countersValid_ || (counters_.enabled & (1U << channel));
@@ -116,6 +124,7 @@ void ScopeFooter::paint() {
     case FooterPages::Kind::Readouts: readoutPage(); break;
     case FooterPages::Kind::Scales: scalesPage(); break;
     case FooterPages::Kind::Spectrum: spectrumPage(); break;
+    case FooterPages::Kind::Cursors: cursorsPage(); break;
     }
     for (auto &panel : panels_) panel.commit(count != 0);
     // A dot per page, the one on show bright; none when there is only one.
@@ -234,5 +243,49 @@ void ScopeFooter::spectrumPage() {
     panels_[0].add(0, text, color);
     ReadoutText::fit("", true, (model_->spectrumFrequency(1000) - model_->spectrumFrequency(0)) / 10, "Hz", Layout::TextWidth, text, sizeof text, "/div");
     panels_[1].add(0, text, neutral());
+}
+// The cursors' actual values (Model::cursors): A | B (time, or frequency in the FFT) in the left panel,
+// a | b (level) in the right, in fixed cells. A value that is not shown stays "-", so nothing moves. The
+// active line's tag is bright, the others dimmed. The level panel takes the cursors' channel colour, muted
+// when that input is off; the time panel keeps that channel's, or the other input's when it is off.
+void ScopeFooter::cursorsPage() {
+    if (!model_) return;
+    const auto &options = model_->options();
+    const auto readout = model_->cursors();
+    const bool spectrum = options.mode == plot::Mode::Spectrum;
+    const unsigned channel = spectrum ? options.spectrum.channel : options.cursors.channel;
+    const auto channelActive = [&](unsigned c) {
+        return enabled(c) && (spectrum || options.channels[c].visible);
+    };
+    const unsigned timeChannel = !channelActive(channel) && channelActive(channel ^ 1) ? channel ^ 1 : channel;
+    const uint32_t timeColor = channelActive(timeChannel) ? channelColor(timeChannel) : theme_->muted;
+    const uint32_t levelColor = !options.cursors.voltage ? timeColor
+                                : channelActive(channel) ? channelColor(channel)
+                                                         : theme_->muted;
+    const uint32_t colors[2] = {timeColor, levelColor};
+    const auto focus = model_->cursorFocus();
+    using Line = plot::CursorLine;
+    struct Cell { const char *tag; Line line; bool valid; double value; const char *unit; };
+    const bool decibels = readout.decibelsValid, volts = readout.voltsValid;
+    // Use compact "dB" / "V" units in the 64 px footer cells so values keep 3 significant digits.
+    const Cell cells[Panels][PerChannel] = {
+        {{"A", Line::TimeA, readout.frequencyValid || readout.timeValid, spectrum ? readout.frequencyA : readout.timeA, spectrum ? "Hz" : "s"},
+         {"B", Line::TimeB, readout.frequencyValid || readout.timeValid, spectrum ? readout.frequencyB : readout.timeB, spectrum ? "Hz" : "s"}},
+        {{"a", Line::LevelA, decibels || readout.codesValid, decibels ? readout.levelADecibels : volts ? readout.levelAVolts : readout.levelACodes, decibels ? "dB" : volts ? "V" : "cnt"},
+         {"b", Line::LevelB, decibels || readout.codesValid, decibels ? readout.levelBDecibels : volts ? readout.levelBVolts : readout.levelBCodes, decibels ? "dB" : volts ? "V" : "cnt"}}};
+    for (unsigned p = 0; p < Panels; ++p) {
+        look(p, &colors[p]);
+        for (unsigned k = 0; k < PerChannel; ++k) {
+            const auto &cell = cells[p][k];
+            const int x = int(k) * Layout::CellWidth, tag = Elements::textWidth(cell.tag) + Layout::CellGap;
+            const uint32_t value = colors[p];
+            const uint32_t tagColor = cell.line == focus ? value : mix(value, theme_->background, light(theme_->background) ? 160 : Tag);
+            panels_[p].add(x, cell.tag, tagColor);
+            char text[24];
+            if (cell.valid) ReadoutText::fit("", true, cell.value, cell.unit, Layout::CellWidth - tag - (k ? 0 : Layout::CellGap), text, sizeof text);
+            else std::snprintf(text, sizeof text, "-");
+            panels_[p].add(x + tag, text, cell.valid ? value : theme_->muted);
+        }
+    }
 }
 } // namespace openosc::ui

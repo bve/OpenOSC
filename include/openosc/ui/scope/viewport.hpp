@@ -40,6 +40,8 @@ struct Viewport {
     uint16_t phaseQ16 = 0; // Below one point.
     // The Roll grid's remainder at the window's start. A negative value marks an ordinary window.
     int16_t gridRemainder = -1;
+    // The sub-column Q16 shift added by rollGrid() so columns align to the Roll history grid.
+    int64_t rollShiftQ16 = 0;
     // Every record point lands in a column (the window spans at least a point per column).
     bool aggregates() const { return spanQ16 >= uint64_t(width - 1) * 65536; }
     // Column x's record points [first, last) of a record of `samples` (aggregating windows).
@@ -50,7 +52,7 @@ struct Viewport {
     }
     bool operator==(const Viewport &o) const {
         return startQ16 == o.startQ16 && spanQ16 == o.spanQ16 && width == o.width && height == o.height && phaseQ16 == o.phaseQ16 &&
-               gridRemainder == o.gridRemainder;
+               gridRemainder == o.gridRemainder && rollShiftQ16 == o.rollShiftQ16;
     }
 private:
     // An aggregating Roll window on the grid of its continuous history (FrameMetadata::rollPhase).
