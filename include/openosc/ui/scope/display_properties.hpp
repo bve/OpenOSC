@@ -10,13 +10,13 @@ class DisplayProperties final : public PropertyList {
 public:
     // Display's list in order (GitHub #201 menu map): View, the pages of plot::Controls groups, and
     // Layout and Colors, which open their own panels.
-    enum class Entry : uint8_t { View, Trace, Grid, Math, Zoom, Layout, Colors, Fft, Cursors, History, Count };
+    enum class Entry : uint8_t { View, Trace, Grid, Math, Zoom, Layout, Colors, Fft, Cursors, History, GeneratorDetails, Count };
     static constexpr unsigned Entries = unsigned(Entry::Count);
     explicit DisplayProperties(plot::Controls &controls, bool fine = true) : controls_(controls), fine_(fine) {}
     // The group a list entry opens (Group::Count: View, Layout, Colors), and the entry of a group.
     static plot::Controls::Group group(Entry entry) {
         using G = plot::Controls::Group;
-        static constexpr G groups[] = {G::Count, G::Trace, G::Grid, G::Math, G::Zoom, G::Count, G::Count, G::Fft, G::Cursors, G::History};
+        static constexpr G groups[] = {G::Count, G::Trace, G::Grid, G::Math, G::Zoom, G::Count, G::Count, G::Fft, G::Cursors, G::History, G::Count};
         static_assert(sizeof groups / sizeof *groups == Entries);
         return unsigned(entry) < Entries ? groups[unsigned(entry)] : G::Count;
     }
@@ -28,7 +28,7 @@ public:
     bool listing() const { return controls_.listing; }
     // The control row (plot::Controls::Row) of an index; in the list, View on its first row and Section on the pages.
     unsigned row(unsigned index) const {
-        if (controls_.listing) return index == unsigned(Entry::View) ? unsigned(plot::Controls::View) : unsigned(plot::Controls::Section);
+        if (controls_.listing) return index == unsigned(Entry::View) ? unsigned(plot::Controls::View) : index == unsigned(Entry::GeneratorDetails) ? unsigned(plot::Controls::GeneratorDetails) : unsigned(plot::Controls::Section);
         return controls_.row(index);
     }
     void value(unsigned index, char *output, size_t capacity) const override {
@@ -60,10 +60,11 @@ public:
     unsigned count() const override { return controls_.listing ? Entries : controls_.count(); }
     PropertyKind kind(unsigned index) const override {
         if (!controls_.listing) return controls_.kind(row(index));
+        if (Entry(index) == Entry::GeneratorDetails) return PropertyKind::Toggle;
         return Entry(index) == Entry::View ? PropertyKind::Choice : PropertyKind::Page;
     }
     TextId nameId(unsigned index) const override {
-        if (!controls_.listing || Entry(index) == Entry::View) return controls_.nameId(row(index));
+        if (!controls_.listing || Entry(index) == Entry::View || Entry(index) == Entry::GeneratorDetails) return controls_.nameId(row(index));
         const auto entry = Entry(index);
         return entry == Entry::Layout ? TextId::AnalyzeLayout : entry == Entry::Colors ? TextId::AnalyzeColors
              : plot::Controls::groupId(unsigned(group(entry)));
@@ -75,7 +76,7 @@ public:
     }
 private:
     // A row that is a control field: a page's row, or View in the list.
-    bool field(unsigned index) const { return index < count() && (!controls_.listing || Entry(index) == Entry::View); }
+    bool field(unsigned index) const { return index < count() && (!controls_.listing || Entry(index) == Entry::View || Entry(index) == Entry::GeneratorDetails); }
     bool pan(unsigned index) const { return !controls_.listing && index < count() && row(index) == unsigned(plot::Controls::Pan); }
     plot::Controls &controls_;
     bool fine_;

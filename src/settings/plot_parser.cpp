@@ -77,6 +77,7 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
         !flag(object, "show_zero", o.showZero) || !flag(object, "glow", o.glow) ||
         !flag(object, "peak_hold", o.peakHold) || !flag(object, "show_scale", o.showScale) ||
         !integer(object, "grid_brightness", o.gridBrightness) || // GitHub #86: absent in older themes (100).
+        !flag(object, "show_generator_details", o.showGeneratorDetails) ||
         !flag(object, "square_grid", o.squareGrid))
         return false;
     o.mathView = {};
