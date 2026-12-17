@@ -33,7 +33,7 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
         if (scopeMenuKeys(keys, now)) return;
         const auto key = fieldKeys(keys, list, now);
         if (key == FieldKey::Committed) {
-            applyDisplay(plot::Controls::View, now);
+            applyDisplay(list.row(navigator_.row()), now);
             view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
             return;
         }
