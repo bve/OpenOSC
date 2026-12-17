@@ -16,7 +16,7 @@
 namespace openosc::ui {
 namespace {
 using Action = SettingsAction;
-constexpr uint32_t Backlight[] = {0, 30, 60, 120};
+constexpr const auto &Backlight = IdleSettings::BacklightChoices;
 constexpr unsigned BacklightCount = sizeof Backlight / sizeof *Backlight;
 constexpr unsigned DimCount = sizeof IdleSettings::DimLevels / sizeof *IdleSettings::DimLevels;
 constexpr unsigned OffCount = sizeof IdleSettings::OffChoices / sizeof *IdleSettings::OffChoices;
@@ -62,6 +62,11 @@ template <size_t N> unsigned indexOf(uint32_t value, const uint32_t (&choices)[N
 void seconds(uint32_t value, const char *unit, char *output, size_t capacity) {
     if (value) std::snprintf(output, capacity, "%lu %s", (unsigned long)value, unit);
     else i18n::copy(output, capacity, TextId::Off);
+}
+// Backlight timeouts: seconds, and the longer ones (GitHub #436) in minutes as Power off's.
+void backlight(uint32_t value, char *output, size_t capacity) {
+    if (value > 120 && value % 60 == 0) seconds(value / 60, "min", output, capacity);
+    else seconds(value, "s", output, capacity);
 }
 }
 PropertyKind SettingsProperties::kind(unsigned row) const {
@@ -186,7 +191,7 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
         i18n::format<TextId::TotalPoints>(output, capacity, points);
         break;
     }
-    case Action::BacklightTimeout: seconds(Backlight[index % BacklightCount], "s", output, capacity); break;
+    case Action::BacklightTimeout: backlight(Backlight[index % BacklightCount], output, capacity); break;
     case Action::BacklightIdleLevel:
         if (IdleSettings::DimLevels[index % DimCount]) std::snprintf(output, capacity, "%lu%%", (unsigned long)IdleSettings::DimLevels[index % DimCount]);
         else text(TextId::Off);
@@ -285,8 +290,8 @@ void SettingsProperties::value(unsigned row, char *output, size_t capacity) cons
         else if (action(row) == Action::BufferSize) {
             char points[10]; plot::Format::points(prefs_.scope.recordPoints, points, sizeof points);
             i18n::format<TextId::TotalPoints>(output, capacity, points);
-        } else seconds(action(row) == Action::BacklightTimeout ? prefs_.idle.backlightSeconds : prefs_.idle.dimPercent,
-                       action(row) == Action::BacklightTimeout ? "s" : "%", output, capacity);
+        } else if (action(row) == Action::BacklightTimeout) backlight(prefs_.idle.backlightSeconds, output, capacity);
+        else seconds(prefs_.idle.dimPercent, "%", output, capacity);
         break;
     default:
         if (const unsigned key = guideRow(action(row)); key < KeyGuide::Rows) KeyGuide::value(key, mode_, prefs_.scope.keys, output, capacity);

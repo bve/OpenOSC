@@ -178,11 +178,19 @@ JsonObject parent(JsonDocument &tree, const char *path, char (&copy)[PathBytes],
     }
     return object;
 }
+// A setting whose key holds older builds' stand-in for a value they do not offer, with the value
+// itself in a sibling key (GitHub #436: a backlight timeout in minutes is saved as 120 s beside
+// backlight_timeout_exact_s). Hosts read and write the value; the file keeps both.
+const char *exactKey(const Setting &s) {
+    return !std::strcmp(s.path, "display.backlight_timeout_s") ? "backlight_timeout_exact_s" : nullptr;
+}
 Status valueIn(JsonDocument &tree, const Setting &s, char *out, size_t size) {
     char copy[PathBytes], *key;
     const JsonObject object = parent(tree, s.path, copy, key);
     if (object.isNull()) return Status::Unavailable;
-    const JsonVariantConst value = JsonObjectConst(object)[static_cast<const char *>(key)];
+    const char *const exact = exactKey(s);
+    const JsonVariantConst value = exact && JsonObjectConst(object).containsKey(exact) ? JsonObjectConst(object)[exact]
+                                                                                       : JsonObjectConst(object)[static_cast<const char *>(key)];
     if (value.isNull()) {
         if (!s.absent) return Status::Unavailable; // A row this board does not show (its key not written).
         std::snprintf(out, size, "%s", s.absent);
@@ -243,6 +251,7 @@ SettingPaths::Status SettingPaths::choose(const Preferences &current, const Sett
         char copy[PathBytes], *key;
         JsonObject object = parent(tree, s.path, copy, key);
         value.assign(s.kind, object[key]);
+        if (const char *exact = exactKey(s)) object.remove(exact); // The value written is the value.
         if (s.clears && value.flag) object[s.clears] = false;
         bytes = measureJson(tree);
         if (tree.overflowed() || bytes >= Half) return Status::Busy;

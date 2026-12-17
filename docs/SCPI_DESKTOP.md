@@ -804,7 +804,7 @@ DEC:RES?
 | Command | Units and choices |
 | --- | --- |
 | `SYST:POW:TIM[?]` | Minutes, 0 (off), 15, 30 or 60 |
-| `SYST:DISP:TIM[?]` | Seconds, 0 (off), 30, 60 or 120 |
+| `SYST:DISP:TIM[?]` | Seconds, 0 (off), 30, 60, 120, 300, 600 or 1800 |
 | `SYST:DISP:DIM[?]` | Percent of full brightness, 0, 5, 10, 15, 20 or 25 |
 
 These set the same values as the local settings menu. A USB host keeps
