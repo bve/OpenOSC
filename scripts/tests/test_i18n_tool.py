@@ -84,8 +84,10 @@ class Repository(unittest.TestCase):
         locales = i18n.load()
         default = i18n.build_locales({})
         codes = [locale.code for locale in default]
-        # Persian's shaped tables fit beside English alone (GitHub #493); every language stays validated.
-        self.assertEqual([locale.code for locale in locales if locale.code != "fa"], codes)
+        # The default image leaves out the languages marked "default_build": false (their own release
+        # images carry them); every language stays validated.
+        excluded = {"ru", "uk", "fa"}
+        self.assertEqual([locale.code for locale in locales if locale.code not in excluded], codes)
         self.assertIn("pl", codes)
         self.assertIn("fa", [locale.code for locale in locales])
         self.assertEqual(list(i18n.render(default)[2]), [*codes, "en-XA"])

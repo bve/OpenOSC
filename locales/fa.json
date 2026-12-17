@@ -4958,6 +4958,7 @@
         },
         "language_english_name": {
             "full": "Persian"
-        }
+        },
+        "msg_check_fat_recovery": "فقط خواندنی. Check FAT را در Recovery اجرا کنید"
     }
 }
