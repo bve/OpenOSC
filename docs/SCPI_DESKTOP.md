@@ -3,6 +3,19 @@
 These commands work over USBTMC and the virtual COM port. The existing
 `WAV:PRE?` and `WAV:DATA?` commands retain their per-channel interface.
 
+## Channel numbering
+
+SCPI channel numbers identify physical inputs. `CHAN1` is the input 1
+connector and `CHAN2` is the input 2 connector. This applies to every
+command and reply that names a channel, including `CHANn` menus, trigger,
+measurement, waveform, FFT, math and decoder sources.
+
+**Settings → Display → Swap CH1/CH2** changes only the Scope view. With the
+option on, the screen labels input 1 as CH2 and input 2 as CH1, but SCPI
+numbering stays the same. Clients that label channels the same way as the
+screen can read `SYST:SET? "display.swap_channels"`. A reply of `true` means
+that on-screen CH1 is `CHAN2` and on-screen CH2 is `CHAN1`.
+
 ## Capabilities
 
 `SYST:CAP?` returns a CSV line of `KEY=value` fields. The fields identify the board
