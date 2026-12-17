@@ -129,6 +129,7 @@ For Panel v0.48.0 and v0.49.0, the build adds [menu styles](panel_menu.css) to t
 The toolbar wraps on narrow screens. Browsers with native popovers but no CSS anchor positioning show menus in the center of the screen.
 The compressed bundle can be up to 256 KiB (262,144 bytes) on either chip.
 Add `--panel-tag v0.31.0` to embed a specific release.
+Add `--esp32-target esp32c3` or `--esp32-target esp32s3` together with `--esp32-only` to build only that Wireless Module target.
 The build needs no Node.js, npm or local Panel checkout. The images are written under
 `build/esp32c3/panel/` and `build/esp32s3/panel/`, and both release ZIPs contain the Panel build.
 Omit `--esp32-only` to stage a full release. The `esp32c3-supermini-panel` and
