@@ -61,6 +61,10 @@ unsigned MeterMenu::map(unsigned row) const {
     return shown < Group ? shown : unsigned(MeterProperties::Count);
 }
 const char *MeterMenu::title() const { return tr(Pages[unsigned(page_)].title); }
+const char *MeterMenu::notice() const {
+    if (page_ == Page::Temperature && meter_.temperaturePreview(notice_, sizeof notice_)) return notice_;
+    return MappedList::notice();
+}
 PropertyKind MeterMenu::kind(unsigned row) const { return own(row) ? PropertyKind::Page : MappedList::kind(row); }
 TextId MeterMenu::nameId(unsigned row) const {
     const unsigned shown = entry(row);

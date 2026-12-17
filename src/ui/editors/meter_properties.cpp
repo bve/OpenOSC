@@ -11,6 +11,7 @@
 #include "openosc/settings/instrument_preferences.hpp"
 #include "openosc/data/decimal.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace openosc::ui {
 namespace {
@@ -147,6 +148,19 @@ void MeterProperties::value(unsigned row, char *output, size_t capacity) const {
         std::snprintf(output, capacity, "%s%s °C", temperature_.offsetDeciC > 0 ? "+" : "", value);
     }
     else PropertyList::value(row, output, capacity);
+}
+bool MeterProperties::temperaturePreview(char *output, size_t capacity) const {
+    if (!output || !capacity || !result_.primary.valid() ||
+        result_.primary.quantity != Quantity::Temperature || result_.peerRelative)
+        return false;
+    const double previewC = result_.primary.si + (int32_t(temperature_.offsetDeciC) - int32_t(baseOffsetDeciC_)) / 10.0;
+    const char *unit = dmm::TemperatureUnits::unit(temperature_.fahrenheit);
+    double shown = dmm::TemperatureUnits::display(previewC, unit, false);
+    if (std::fabs(shown) < 0.05) shown = 0.0;
+    char value[16]{};
+    if (!Decimal::fixed(shown, 1, value, sizeof value)) return false;
+    std::snprintf(output, capacity, "%s: %s %s", MeterText::function(result_), value, temperature_.fahrenheit ? "°F" : "°C");
+    return true;
 }
 // The choices are taken at once by the controller (meterChanged), one changed row at a time; it
 // reports what it could not apply.

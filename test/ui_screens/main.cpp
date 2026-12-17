@@ -1173,6 +1173,54 @@ int main(int argc, char **argv) {
         begin("dmm-thermocouple-manual");
         view.properties(meterMenu, meterMenu.row(ui::MeterProperties::ColdJunction));
         shot(display);
+        {
+            dmm::Result tempReading;
+            tempReading.primary = {3.0, Quantity::Temperature, DataStatus::Ok};
+            std::strcpy(tempReading.mainText, "3.0");
+            std::strcpy(tempReading.unit, "degC");
+            std::strcpy(tempReading.rawUnit, "degC");
+            ui::MeterProperties tempMeter(tempReading);
+            dmm::TemperatureSettings tempSettings{250, false, dmm::JunctionSource::Manual, dmm::ThermocoupleType::K, 0};
+            tempMeter.temperature(tempSettings);
+            ui::MeterMenu tempMenu(tempMeter);
+            tempMenu.page(MeterPage::Temperature);
+            if (language == "en" && std::strcmp(tempMenu.notice(), "Temperature: 3.0 °C") != 0) {
+                std::printf("en: expected initial temperature preview, got '%s'\n", tempMenu.notice());
+                ++failed;
+            }
+            tempMeter.adjust(ui::MeterProperties::TemperatureOffset, -30); // Draft -3.0 degC -> 0.0 degC live.
+            if (language == "en" && std::strcmp(tempMenu.notice(), "Temperature: 0.0 °C") != 0) {
+                std::printf("en: expected stepped temperature preview, got '%s'\n", tempMenu.notice());
+                ++failed;
+            }
+            begin("dmm-temp-offset");
+            view.properties(tempMenu, tempMenu.row(ui::MeterProperties::TemperatureOffset));
+            shot(display);
+            // Live reading update must preserve the active draft offset.
+            tempReading.primary.si = 2.9;
+            tempMeter.reading(tempReading, 0);
+            if (language == "en" && std::strcmp(tempMenu.notice(), "Temperature: -0.1 °C") != 0) {
+                std::printf("en: expected live updated preview, got '%s'\n", tempMenu.notice());
+                ++failed;
+            }
+            // Fahrenheit mode previews in °F (0.0 degC -> 32.0 degF).
+            tempReading.primary.si = 3.0;
+            tempSettings.fahrenheit = true;
+            tempMeter.temperature(tempSettings);
+            tempMeter.reading(tempReading, 0);
+            tempMeter.adjust(ui::MeterProperties::TemperatureOffset, -30);
+            if (language == "en" && std::strcmp(tempMenu.notice(), "Temperature: 32.0 °F") != 0) {
+                std::printf("en: expected Fahrenheit preview, got '%s'\n", tempMenu.notice());
+                ++failed;
+            }
+            // Peer REL is a delta, so the absolute preview falls back to the function name.
+            tempReading.peerRelative = true;
+            tempMeter.reading(tempReading, 0);
+            if (language == "en" && std::strcmp(tempMenu.notice(), "Temperature") != 0) {
+                std::printf("en: expected peer REL fallback, got '%s'\n", tempMenu.notice());
+                ++failed;
+            }
+        }
         auto automatic = junction;
         automatic.source = dmm::JunctionSource::McuLive;
         meter.temperature(automatic).mcuJunction(-100);
