@@ -135,6 +135,10 @@ keeps the session.
   session, from the menu or with `SYST:DMM:TEMP:TYPE`, the readings after the change are recorded as
   `other_function` without a value, because they follow another curve. Set the type back to continue the
   session, or stop it and start a new one.
+- A temperature session also keeps the **Temp offset** it started with, and its values include it. If the
+  offset changes during the session, from the menu or with `SYST:DMM:TEMP:OFFS`, the readings after the
+  change are recorded as `other_function` without a value. Set the offset back to continue the session, or
+  stop it and start a new one.
 
 ## Statuses
 
@@ -144,7 +148,7 @@ keeps the session.
 | `overload` | OL readings only (rows with values count their OL readings in `overloads`). |
 | `no_reading` | Blank, dashes or an unreadable display. |
 | `held` | The meter's own HOLD froze the reading. |
-| `other_function` | Another function or quantity, another thermocouple type, or the meter's own REL changed. |
+| `other_function` | Another function or quantity, another thermocouple type or temperature offset, or the meter's own REL changed. |
 | `no_data` | No packet at all. |
 
 When a row without values received several kinds of readings, its status is the first of `overload`,
@@ -174,6 +178,14 @@ A temperature session adds the thermocouple type it started with, a letter from 
 The `function` key stays `temperature_k` for every type; the curve is in `thermocouple=`. Other
 functions, and a temperature the meter reports itself, have no `thermocouple=` key. A file from an
 earlier firmware has none either: it was recorded with type K.
+
+Every temperature session, thermocouple or a temperature the meter reports itself, also ends the
+`function` line with the **Temp offset** in °C, for example `,temp_offset_c=1.5`. The values in the rows
+and in the summary include the offset, as the screen does. Subtract `temp_offset_c` from a value to get the
+reading without it: with `temp_offset_c=1.5`, an `avg` of `2.66e+1` was 25.1 °C before the offset. A file
+from a firmware without the offset has no `temp_offset_c` key: its values have no offset. A session under
+the meter's own REL (`dmm_relative=1`) records differences, which the offset does not change, and has no
+`temp_offset_c` key.
 
 | Column | Meaning |
 | --- | --- |
