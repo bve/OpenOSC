@@ -227,15 +227,16 @@ bool DmmCsvLogger::begin(uint64_t maximum, HeldPolicy policy) {
     status_ = DataStatus::Ok;
     return true;
 }
-bool DmmCsvLogger::append(const dmm::Result &result, bool held, const dmm::CurrentLoopSettings *loop) {
+bool DmmCsvLogger::append(const dmm::Result &result, bool held, const dmm::CurrentLoopSettings *loop,
+                          const dmm::TemperatureSettings *temperature) {
     if (!active_ || finishing_)
         return false;
     if (hasSequence_ && sequence_ == result.sequence)
         return true;
     if ((held || result.packetHold) && heldPolicy_ == HeldPolicy::Exclude)
         return true;
-    char line[320]; // Up to the loop_* columns (GitHub #276) at full precision.
-    const size_t bytes = Csv::dmm(result, held, line, sizeof line, loop);
+    char line[360]; // Up to the loop_* (GitHub #276) and temp_* (GitHub #608) columns at full precision.
+    const size_t bytes = Csv::dmm(result, held, line, sizeof line, loop, temperature);
     if (!bytes) {
         status_ = DataStatus::InvalidArgument;
         return false;
