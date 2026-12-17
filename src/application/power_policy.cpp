@@ -34,11 +34,12 @@ bool ApplicationController::measurementActivity() {
     }
     return measurementWake_.poll(pass);
 }
-bool ApplicationController::servicePower(uint32_t keys,uint32_t now,bool measured) {
+bool ApplicationController::servicePower(uint32_t held,bool keyActivity,uint32_t now,bool measured) {
     battery_.poll(now);
     if (uiReady_) { view_.batteryDisplay(prefs_.batteryDisplay); view_.battery(battery_.state()); }
-    // The idle level the key was pressed under, before its activity restores the working brightness.
-    const bool wake=keys && prefs_.idle.wakeTakesKey(dimmed_,prefs_.brightness);
+    // The idle level the keys were pressed under, before their activity restores the working brightness.
+    const bool keys=held || keyActivity;
+    const bool wake=keys && prefs_.idle.wakeTakesKey(dimmed_,prefs_.brightness,held);
     if (keys) idle_.activity(now);
     if (shutdown_!=Shutdown::None) return wake;
     if (measured) idle_.measured(now); // The backlight and the idle power-off restart; no key is taken.
