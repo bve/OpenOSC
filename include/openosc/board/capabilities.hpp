@@ -21,6 +21,10 @@ struct Capabilities {
     bool selectableInterleave;
     // ZT703S: Measurement > Diode tones (GitHub #49) through the buzzer of a connected Wireless Module.
     bool diodeTones;
+    // Scope inputs. A board with one hides what needs a second: the channel choice and switch, MATH, Bode,
+    // the trigger source and the decoders' line rows.
+    uint8_t scopeChannels = 2;
     constexpr bool interleaveControl() const { return adcInterleave || selectableInterleave; }
+    constexpr bool oneChannel() const { return scopeChannels == 1; }
 };
 } // namespace openosc::board

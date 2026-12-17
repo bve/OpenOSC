@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/acquisition/request.hpp"
+#include "openosc/board/current.hpp"
 #include "openosc/ui/editors/mapped_list.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
 #include "openosc/ui/scope/options.hpp"
@@ -81,6 +82,8 @@ class ChannelMenu final : public MappedList {
 public:
     enum class Page : uint8_t { Root, Trace, Digital, Count };
     enum Entry : unsigned { TracePage = ChannelEditor::Rows, DigitalPage }; // The root's page rows.
+    // One input: the root's first two rows, Channel and Enabled, have nothing to choose.
+    static constexpr unsigned Skipped = board::Current::Features.oneChannel() ? 2 : 0;
     ChannelMenu(ChannelEditor &editor, Page page, const PropertyNavigator *navigator = nullptr, bool held = false)
         : MappedList(editor), editor_(editor), navigator_(navigator), page_(unsigned(page) < unsigned(Page::Count) ? page : Page::Root),
           held_(held) {}
@@ -108,7 +111,7 @@ public:
         return page_ == Page::Root ? source().title() : tr(page_ == Page::Trace ? TextId::ControlsTrace : TextId::ScopeDigitalAdjustments);
     }
     unsigned count() const override {
-        return page_ == Page::Root ? 9 : page_ == Page::Digital ? 2 : editor_.plot().channels[editor_.channel()].graded() ? 4 : 3;
+        return page_ == Page::Root ? 9 - Skipped : page_ == Page::Digital ? 2 : editor_.plot().channels[editor_.channel()].graded() ? 4 : 3;
     }
     unsigned map(unsigned row) const override {
         using R = ChannelEditor;
@@ -116,7 +119,7 @@ public:
         static constexpr unsigned trace[] = {R::Visible, R::TraceBrightness, R::Density, R::DensityDetail};
         static constexpr unsigned digital[] = {R::DigitalGain, R::DigitalOffset};
         if (row >= count()) return R::Rows;
-        return page_ == Page::Root ? root[row] : page_ == Page::Trace ? trace[row] : digital[row];
+        return page_ == Page::Root ? root[row + Skipped] : page_ == Page::Trace ? trace[row] : digital[row];
     }
     PropertyKind kind(unsigned row) const override { return isPage(row) ? PropertyKind::Page : MappedList::kind(row); }
     TextId nameId(unsigned row) const override {

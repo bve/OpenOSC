@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/board/current.hpp"
 #include "openosc/ui/editors/mapped_list.hpp"
 #include "openosc/ui/scope/options.hpp"
 #include <cstdio>
@@ -85,7 +86,10 @@ public:
     unsigned count() const override { return size(page_); }
     unsigned map(unsigned row) const override { return at(page_, row); }
 private:
-    static unsigned size(Page page) { return page == Page::Root ? 10 : page == Page::Save ? 3 : page == Page::Position ? 5 : 0; }
+    // Bode, the root's last row, needs two inputs.
+    static unsigned size(Page page) {
+        return page == Page::Root ? 10 - board::Current::Features.oneChannel() : page == Page::Save ? 3 : page == Page::Position ? 5 : 0;
+    }
     static unsigned at(Page page, unsigned row) {
         using A = ScopeActions;
         static constexpr uint8_t root[] = {A::Display, A::Acquisition, A::Measurements, A::Cursors, A::Spectrum, A::ArmSingle,
