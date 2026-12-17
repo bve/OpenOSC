@@ -1,7 +1,10 @@
 // DMM temperature reading offset (GitHub #608): thermocouple and meter-native temperature paths,
 // Fahrenheit display scaling, peer REL exclusion, and reset on offset change.
+#include "openosc/data/session_log.hpp"
 #include "openosc/measurement/dmm/packet.hpp"
 #include "openosc/measurement/dmm/session.hpp"
+#include <cstring>
+#include <string>
 #include <unity.h>
 
 using namespace openosc;
@@ -139,6 +142,59 @@ void test_offset_range_and_validity() {
     TEST_ASSERT_FALSE(settings.valid());
 }
 
+// A temperature session records its offset in the header, and a reading with another offset is another
+// measurement, as with another thermocouple type.
+void test_session_log_records_offset() {
+    const auto mv = zeroMillivoltsDc();
+    Session session;
+    TemperatureSettings settings{250, false, JunctionSource::Manual, ThermocoupleType::J, -15}; // -1.5 degC.
+    session.configureTemperature(settings, 1000);
+    session.thermocouple(true, 1000);
+    TEST_ASSERT_TRUE(session.accept(mv.bytes, Packet::Bytes, 2000));
+    const Result &reading = session.displayed();
+
+    LogContext context;
+    TEST_ASSERT_TRUE(LogContext::of(reading, Function::Temperature, context, ThermocoupleType::J, -15));
+    char header[2 * SessionCsv::LineBytes];
+    TEST_ASSERT_GREATER_THAN_UINT(0, SessionCsv::metadata(LogSettings{}, context, "ZT703S", header, sizeof header));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(header).find(",thermocouple=J,temp_offset_c=-1.5\r\n"), header);
+
+    TEST_ASSERT_EQUAL(LogStatus::Ok, context.classify(reading, Function::Temperature, ThermocoupleType::J, -15));
+    TEST_ASSERT_EQUAL(LogStatus::OtherFunction, context.classify(reading, Function::Temperature, ThermocoupleType::J, 0));
+
+    // The header reads back; a file without the key (an earlier firmware) has no offset.
+    SessionInfo info;
+    LogRecord record;
+    const char *function = std::strstr(header, "# function=");
+    TEST_ASSERT_NOT_NULL(function);
+    const size_t length = size_t(std::strstr(function, "\r\n") - function);
+    TEST_ASSERT_EQUAL(SessionParser::Line::Comment, SessionParser::parse(function, length, info, record));
+    TEST_ASSERT_EQUAL_INT(-15, info.context.temperatureOffsetDeciC);
+    TEST_ASSERT_EQUAL(ThermocoupleType::J, info.context.thermocouple);
+    SessionInfo old;
+    const char legacy[] = "# function=temperature_k,quantity=temperature,unit=degC,dmm_relative=0,board=ZT703S";
+    TEST_ASSERT_EQUAL(SessionParser::Line::Comment, SessionParser::parse(legacy, sizeof legacy - 1, old, record));
+    TEST_ASSERT_EQUAL_INT(0, old.context.temperatureOffsetDeciC);
+
+    // The meter's own REL records differences: no offset key, and another offset is the same measurement.
+    Session meter;
+    meter.configureTemperature(settings, 1000);
+    const auto delta = nativeTemperature25C(true);
+    TEST_ASSERT_TRUE(meter.accept(delta.bytes, Packet::Bytes, 2000));
+    LogContext relative;
+    TEST_ASSERT_TRUE(LogContext::of(meter.displayed(), Function::Temperature, relative, ThermocoupleType::Count, -15));
+    TEST_ASSERT_GREATER_THAN_UINT(0, SessionCsv::metadata(LogSettings{}, relative, "ZT703S", header, sizeof header));
+    TEST_ASSERT_EQUAL(std::string::npos, std::string(header).find("temp_offset_c"));
+    TEST_ASSERT_EQUAL(LogStatus::Ok, relative.classify(meter.displayed(), Function::Temperature, ThermocoupleType::Count, 20));
+
+    // Another function has no offset key.
+    LogContext volts = context;
+    volts.function = Function::VoltageDc;
+    volts.quantity = Quantity::Voltage;
+    TEST_ASSERT_GREATER_THAN_UINT(0, SessionCsv::metadata(LogSettings{}, volts, "ZT703S", header, sizeof header));
+    TEST_ASSERT_EQUAL(std::string::npos, std::string(header).find("temp_offset_c"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_thermocouple_reading_applies_offset);
@@ -146,5 +202,6 @@ int main() {
     RUN_TEST(test_meter_temperature_applies_offset_and_skips_peer_relative);
     RUN_TEST(test_offset_change_resets_temperature_reading);
     RUN_TEST(test_offset_range_and_validity);
+    RUN_TEST(test_session_log_records_offset);
     return UNITY_END();
 }
