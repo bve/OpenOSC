@@ -1,8 +1,10 @@
 // DMM temperature reading offset (GitHub #608): thermocouple and meter-native temperature paths,
 // Fahrenheit display scaling, peer REL exclusion, and reset on offset change.
+#include "openosc/data/csv.hpp"
 #include "openosc/data/session_log.hpp"
 #include "openosc/measurement/dmm/packet.hpp"
 #include "openosc/measurement/dmm/session.hpp"
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <unity.h>
@@ -44,6 +46,14 @@ Synthetic nativeTemperature25C(bool peerRelative) {
     p[14] = 0x10;       // 'x' (degC)
     s.seal();
     return s;
+}
+// The CSV line's column `index` (from 0) as a number.
+double column(const char *line, unsigned index) {
+    for (unsigned i = 0; i < index && line; ++i) {
+        line = std::strchr(line, ',');
+        if (line) ++line;
+    }
+    return line ? std::strtod(line, nullptr) : -1e9;
 }
 } // namespace
 
@@ -142,6 +152,39 @@ void test_offset_range_and_validity() {
     TEST_ASSERT_FALSE(settings.valid());
 }
 
+// The per-packet CSV keeps the reading without the offset and the offset beside value_si (GitHub #608).
+void test_csv_temperature_columns() {
+    const auto mv = zeroMillivoltsDc();
+    Session session;
+    TemperatureSettings settings{250, false, JunctionSource::Manual, ThermocoupleType::K, 20}; // +2.0 degC.
+    session.configureTemperature(settings, 1000);
+    session.thermocouple(true, 1000);
+    TEST_ASSERT_TRUE(session.accept(mv.bytes, Packet::Bytes, 2000));
+    char line[360];
+    TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(session.displayed(), false, line, sizeof line, nullptr, &settings));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",2.0\r\n"), line);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 27.0, column(line, 4));  // value_si: with the offset.
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 25.0, column(line, 14)); // temp_raw_si: without it.
+
+    settings.offsetDeciC = -5; // -0.5 degC.
+    session.configureTemperature(settings, 3000);
+    TEST_ASSERT_TRUE(session.accept(mv.bytes, Packet::Bytes, 4000));
+    TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(session.displayed(), false, line, sizeof line, nullptr, &settings));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",-0.5\r\n"), line);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 24.5, column(line, 4));
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 25.0, column(line, 14));
+
+    // Without the settings, or under the meter's own REL (a difference): the columns stay empty.
+    TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(session.displayed(), false, line, sizeof line));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",,,,,,\r\n"), line);
+    Session meter;
+    meter.configureTemperature(settings, 1000);
+    const auto delta = nativeTemperature25C(true);
+    TEST_ASSERT_TRUE(meter.accept(delta.bytes, Packet::Bytes, 2000));
+    TEST_ASSERT_GREATER_THAN_UINT(0, Csv::dmm(meter.displayed(), false, line, sizeof line, nullptr, &settings));
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(std::string::npos, std::string(line).find(",,,,,,\r\n"), line);
+}
+
 // A temperature session records its offset in the header, and a reading with another offset is another
 // measurement, as with another thermocouple type.
 void test_session_log_records_offset() {
@@ -202,6 +245,7 @@ int main() {
     RUN_TEST(test_meter_temperature_applies_offset_and_skips_peer_relative);
     RUN_TEST(test_offset_change_resets_temperature_reading);
     RUN_TEST(test_offset_range_and_validity);
+    RUN_TEST(test_csv_temperature_columns);
     RUN_TEST(test_session_log_records_offset);
     return UNITY_END();
 }
