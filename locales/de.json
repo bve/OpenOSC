@@ -1464,6 +1464,7 @@
       "short": "Vergleichsstelle"
     },
     "meter_manual_junction": "Manuelle Vergleichsstelle",
+    "meter_temperature_offset": "Temperaturoffset",
     "meter_temperature_units": "Temperatureinheit",
     "meter_serial": "Seriell 115200",
     "meter_diode_tones": "Diodentöne",

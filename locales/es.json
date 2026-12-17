@@ -1429,6 +1429,10 @@
             "full": "Unión manual",
             "short": "Unión man."
         },
+        "meter_temperature_offset": {
+            "full": "Corrección de temperatura",
+            "short": "Corrección temp."
+        },
         "meter_temperature_units": {
             "full": "Unidades de temperatura",
             "short": "Unidades temp."

@@ -996,6 +996,7 @@
         "meter_thermocouple_type": "Type thermocouple",
         "meter_junction_source": "Source jonction",
         "meter_manual_junction": "Jonction manuelle",
+        "meter_temperature_offset": "Décalage temp.",
         "meter_temperature_units": "Unités temp.",
         "meter_serial": "Série 115200",
         "meter_diode_tones": "Bips diode",

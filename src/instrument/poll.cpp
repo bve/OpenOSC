@@ -91,8 +91,9 @@ void DataAccess::poll(uint32_t now) {
                 reportMeterStatus(meter_.latest().primary.status);
                 const auto &reading = meter_.live().primary.quantity == Quantity::Temperature ? meter_.live() : meter_.latest();
                 if (logger_.active())
-                    logger_.append(reading, meter_.userHeld(), meter_.currentLoop() ? &meter_.currentLoopSettings() : nullptr);
-                session_.observe(reading, meterFunction(), thermocoupleType());
+                    logger_.append(reading, meter_.userHeld(), meter_.currentLoop() ? &meter_.currentLoopSettings() : nullptr,
+                                   &meter_.temperatureSettings());
+                session_.observe(reading, meterFunction(), thermocoupleType(), meter_.temperatureSettings().offsetDeciC);
             }
         }
         meter_.service(timeUs_); // The hold mode's countdown and freshness, with or without packets.

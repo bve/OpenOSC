@@ -43,6 +43,8 @@ Result asTemperature(const Result &packet, const TemperatureSettings &settings, 
             return result;
         }
     }
+    // The user's offset corrects an absolute temperature; the meter's own REL gives a difference.
+    if (!result.peerRelative) celsius += settings.offsetCelsius();
     result.decimals = 1;
     result.primary.si = celsius;
     const double shown = TemperatureUnits::display(celsius, unit, result.peerRelative);
@@ -65,7 +67,8 @@ void Session::configureTemperature(TemperatureSettings settings, uint64_t nowUs)
     if (!settings.valid()) return;
     const bool compensationChanged = settings.source != temperatureSettings_.source || settings.type != temperatureSettings_.type ||
         (settings.source == JunctionSource::Manual && settings.junctionDeciC != temperatureSettings_.junctionDeciC);
-    const bool changed = settings.fahrenheit != temperatureSettings_.fahrenheit || (thermocouple_ && compensationChanged);
+    const bool changed = settings.fahrenheit != temperatureSettings_.fahrenheit || settings.offsetDeciC != temperatureSettings_.offsetDeciC ||
+        (thermocouple_ && compensationChanged);
     temperatureSettings_ = settings;
     if (thermocouple_ && !settings.configured()) thermocouple(false, nowUs);
     else if (changed && (thermocouple_ || shown_.primary.quantity == Quantity::Temperature)) resetTemperatureReading(nowUs);

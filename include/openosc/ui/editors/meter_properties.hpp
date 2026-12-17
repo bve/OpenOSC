@@ -20,7 +20,8 @@ public:
     // SerialOutput and DiodeTones (GitHub #49) are the board's own rows, last: shown only where the
     // board has them.
     enum Row { Range, Display, Colors, Digits, Appearance, Layout, Statistics, BarGraph, BarUnit, Relative, Hold, VoltageWarning,
-               CurrentLoop, ResetStatistics, Logging, SessionLog, ThermocoupleType, JunctionSource, ColdJunction, TemperatureUnit,
+               CurrentLoop, ResetStatistics, Logging, SessionLog, ThermocoupleType, JunctionSource, ColdJunction, TemperatureOffset,
+               TemperatureUnit,
                ReadingSize, RememberFunction, F2Priority, SerialOutput, DiodeTones, Count };
     static constexpr auto Features = board::Current::Features;
     static_assert(!Features.diodeTones || Features.dmmSerialOutput, "the shown rows are a prefix of Row");
@@ -60,7 +61,18 @@ public:
     MeterProperties &tonesSilent(bool silent) { tonesSilent_ = silent; return *this; }
     bool serial() const { return serial_; }
     dmm::TemperatureSettings temperature() const { return temperature_; }
-    MeterProperties &temperature(dmm::TemperatureSettings settings) { temperature_ = settings; return *this; }
+    MeterProperties &temperature(dmm::TemperatureSettings settings) {
+        temperature_ = settings;
+        baseOffsetDeciC_ = settings.offsetDeciC;
+        return *this;
+    }
+    // Updates the live DMM reading and the offset already applied to it, keeping any draft edit in temperature_.
+    void reading(const dmm::Result &result, int8_t appliedOffsetDeciC) {
+        result_ = result;
+        baseOffsetDeciC_ = appliedOffsetDeciC;
+    }
+    // Live temperature preview in the active display unit (°C or °F) reflecting the draft offset; false without an absolute temperature.
+    bool temperaturePreview(char *output, size_t capacity) const;
     MeterProperties &mcuJunction(std::optional<int16_t> reading) { mcuJunction_ = reading; return *this; }
     const char *notice() const override { return MeterText::function(result_); }
     const char *title() const override { return tr(TextId::MeasurementTitle); }
@@ -89,6 +101,7 @@ private:
     bool statistics_, relative_, logging_,serial_,jackBusy_, bar_ = true, barUnit_ = true, session_ = false, warning_ = true, diodeTones_ = false;
     bool large_ = true, remember_ = false, tonesSilent_ = false;
     uint8_t f2Priority_ = 0;
+    int8_t baseOffsetDeciC_ = 0;
     uint32_t elapsedS_ = 0;
     const Theme *theme_;
     dmm::HoldMode hold_;

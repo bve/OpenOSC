@@ -969,6 +969,7 @@
         "meter_thermocouple_type": "Typ termopary",
         "meter_junction_source": "Źródło spoiny",
         "meter_manual_junction": "Spoina ręczna",
+        "meter_temperature_offset": "Korekta temp.",
         "meter_temperature_units": "Jednostki temp.",
         "meter_serial": "Szeregowy 115200",
         "meter_diode_tones": "Dźwięki diody",

@@ -918,6 +918,7 @@
         "meter_thermocouple_type": "Tipo termocoppia",
         "meter_junction_source": "Sorgente giunzione",
         "meter_manual_junction": "Giunzione manuale",
+        "meter_temperature_offset": "Offset temp.",
         "meter_temperature_units": "Unità temp.",
         "meter_serial": "Seriale 115200",
         "meter_diode_tones": "Toni diodo",

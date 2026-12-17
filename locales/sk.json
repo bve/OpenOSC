@@ -1024,6 +1024,7 @@
             "short": "Studený koniec"
         },
         "meter_manual_junction": "Manuálny studený koniec",
+        "meter_temperature_offset": "Korekcia teploty",
         "meter_temperature_units": "Jednotka teploty",
         "meter_serial": "Sériový 115200",
         "meter_diode_tones": "Tóny diódy",

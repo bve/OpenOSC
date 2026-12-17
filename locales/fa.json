@@ -2360,6 +2360,9 @@
         "meter_statistics": {
             "full": "آمار"
         },
+        "meter_temperature_offset": {
+            "full": "تصحیح دما"
+        },
         "meter_temperature_units": {
             "full": "واحد دما"
         },

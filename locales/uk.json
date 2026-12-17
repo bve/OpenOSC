@@ -1116,6 +1116,10 @@
             "short": "Холодний спай"
         },
         "meter_manual_junction": "Спай вручну",
+        "meter_temperature_offset": {
+            "full": "Поправка температури",
+            "short": "Поправка темп."
+        },
         "meter_temperature_units": {
             "full": "Одиниці температури",
             "short": "Од. температури"

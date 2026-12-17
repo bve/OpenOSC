@@ -918,6 +918,7 @@
         "meter_thermocouple_type": "热电偶类型",
         "meter_junction_source": "冷端来源",
         "meter_manual_junction": "手动冷端",
+        "meter_temperature_offset": "温度校正",
         "meter_temperature_units": "温度单位",
         "meter_serial": "串口 115200",
         "meter_diode_tones": "二极管蜂鸣",

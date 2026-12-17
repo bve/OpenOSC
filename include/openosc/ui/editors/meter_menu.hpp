@@ -25,6 +25,7 @@ public:
 
     unsigned map(unsigned row) const override; // MeterProperties::Count for a row of this view.
     const char *title() const override;
+    const char *notice() const override;
     unsigned count() const override;
     PropertyKind kind(unsigned row) const override;
     TextId nameId(unsigned row) const override;
@@ -38,5 +39,6 @@ private:
     bool own(unsigned row) const { return entry(row) >= Group; }
     MeterProperties &meter_;
     Page page_ = Page::Root;
+    mutable char notice_[48]{};
 };
 } // namespace openosc::ui

@@ -353,6 +353,12 @@ void ApplicationController::displayData(uint32_t now) {
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
                                           warning, prefs_.meter.voltageWarningColor, &gauge, currentLoop, prefs_.meter.currentLoop};
             view_.multimeter(reading, meter.holding(), status, context);
+            if (panel_ == Panel::Meter && meterMenu_.page() == ui::MeterMenu::Page::Temperature) {
+                dmm::Result live = reading;
+                if (status != DataStatus::Ok) live.primary.status = status;
+                meterEditor_.reading(live, prefs_.meter.temperature.offsetDeciC);
+                view_.properties(meterMenu_, navigator_);
+            }
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;
             lastMeterGaugeSequence_ = gauge.sequence;
