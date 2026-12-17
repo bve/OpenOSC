@@ -50,6 +50,11 @@ It can run alongside a session. Tap **REL/POWER** on the DMM screen during `REC`
 and save both recordings. Use the individual controls under **Logging** to stop just one.
 Outside recording, a tap toggles REL. Holding the button powers off the instrument.
 
+In `DMMnnnnn.CSV`, a temperature reading fills the last two columns. `value_si` is the reading with the
+**Temp offset**, as the screen shows it. `temp_raw_si` is the same reading without the offset, in °C, and
+`temp_offset_c` is the offset in °C. Other functions, and a temperature under the meter's own REL, leave both
+columns empty. The saved-session viewer also reads files from earlier firmware without these columns.
+
 ## Viewing and deleting CSV logs
 
 Open **MENU → Measurement → Logging → DMM CSV logs**. The newest file number comes first.
