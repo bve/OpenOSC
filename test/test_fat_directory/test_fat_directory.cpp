@@ -25,8 +25,7 @@ class Observer final : public openosc::fat::Observer {
     void progress(const char*, uint32_t, uint32_t) override {}
 };
 
-void test_repair_preserves_live_entries_and_zeroes_unused_tail() {
-    Disk disk;
+void formatDisk(Disk& disk) {
     auto* boot = disk.sectors[0];
     boot[12] = 2; // 512-byte sectors, one sector per cluster, one reserved sector.
     boot[13] = boot[14] = boot[16] = 1;
@@ -37,6 +36,11 @@ void test_repair_preserves_live_entries_and_zeroes_unused_tail() {
     boot[510] = 0x55;
     boot[511] = 0xaa;
     std::memcpy(disk.sectors[1], "\xf8\xff\xff", 3);
+}
+
+void test_repair_preserves_live_entries_and_zeroes_unused_tail() {
+    Disk disk;
+    formatDisk(disk);
     std::memset(disk.sectors[2], 0xff, 32); // Erased slot before a live file.
     std::memcpy(disk.sectors[2] + 32, "KEEP    TXT", 11);
     // The third entry is the end marker. The next sector has both forms seen on hardware.
@@ -47,7 +51,10 @@ void test_repair_preserves_live_entries_and_zeroes_unused_tail() {
     openosc::fat::Checker checker(disk, observer);
     TEST_ASSERT_TRUE(checker.check());
     TEST_ASSERT_EQUAL_UINT32(1, checker.report().files);
-    TEST_ASSERT_EQUAL_UINT32(3, checker.report().erasedEntries);
+    TEST_ASSERT_EQUAL_UINT32(2, checker.report().erasedEntries);
+    TEST_ASSERT_EQUAL_UINT32(1, checker.report().trailingEntries);
+    TEST_ASSERT_TRUE(checker.report().erasedRoot);
+    TEST_ASSERT_TRUE(checker.report().needsExplicitRepair());
     TEST_ASSERT_TRUE(checker.repair(checker.report().fingerprint));
     TEST_ASSERT_EQUAL_UINT32(1, checker.report().files);
     TEST_ASSERT_EQUAL_UINT32(0, checker.report().fixes());
@@ -55,6 +62,33 @@ void test_repair_preserves_live_entries_and_zeroes_unused_tail() {
     TEST_ASSERT_EQUAL_MEMORY("KEEP    TXT", disk.sectors[2] + 32, 11);
     const uint8_t zeros[64]{};
     TEST_ASSERT_EQUAL_MEMORY(zeros, disk.sectors[3], sizeof zeros);
+}
+
+void test_old_tail_alone_does_not_trigger_root_recovery_or_write_protection() {
+    Disk disk;
+    formatDisk(disk);
+    disk.sectors[2][0] = 0xe5; // Deleted slot before a live file.
+    std::memcpy(disk.sectors[2] + 32, "KEEP    TXT", 11);
+    disk.sectors[3][0] = 0xe5;
+    disk.sectors[3][32] = 0xe5;
+    disk.sectors[3][33] = 1; // Not the pattern written by older repairs.
+    Observer observer;
+    openosc::fat::Checker checker(disk, observer);
+    TEST_ASSERT_TRUE(checker.check());
+    TEST_ASSERT_FALSE(checker.report().erasedRoot);
+    TEST_ASSERT_FALSE(checker.report().needsExplicitRepair());
+    TEST_ASSERT_EQUAL_UINT32(0, checker.report().erasedEntries);
+    TEST_ASSERT_EQUAL_UINT32(1, checker.report().fixes());
+    disk.sectors[0][37] = 1; // A dirty boot sector permits automatic metadata reconciliation.
+    TEST_ASSERT_TRUE(checker.reconcileMetadata());
+    TEST_ASSERT_EQUAL_HEX8(0, disk.sectors[0][37]);
+    TEST_ASSERT_EQUAL_HEX8(0xe5, disk.sectors[3][0]);
+    TEST_ASSERT_TRUE(checker.repair(checker.report().fingerprint));
+    TEST_ASSERT_EQUAL_UINT32(0, checker.report().fixes());
+    TEST_ASSERT_EQUAL_HEX8(0xe5, disk.sectors[2][0]);
+    TEST_ASSERT_EQUAL_HEX8(0, disk.sectors[3][0]);
+    TEST_ASSERT_EQUAL_HEX8(0xe5, disk.sectors[3][32]);
+    TEST_ASSERT_EQUAL_HEX8(1, disk.sectors[3][33]);
 }
 }
 
@@ -64,5 +98,6 @@ void tearDown() {}
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_repair_preserves_live_entries_and_zeroes_unused_tail);
+    RUN_TEST(test_old_tail_alone_does_not_trigger_root_recovery_or_write_protection);
     return UNITY_END();
 }

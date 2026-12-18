@@ -3,16 +3,20 @@
 
 namespace openosc::fat {
 bool Checker::repair(uint32_t expectedFingerprint) {
+    return repairChecked(expectedFingerprint, false);
+}
+bool Checker::repairChecked(uint32_t expectedFingerprint, bool metadataOnly) {
     if (!check()) return false;
     if (report_.blocked()) return fail("AMBIGUOUS DAMAGE. REPAIR ON PC.");
     if (report_.fingerprint != expectedFingerprint) return fail("DISK CHANGED. CHECK AGAIN.");
     if (!report_.fixes()) return true;
     const auto& g = volume_.geometry();
     observer_.progress("REPAIRING DIRECTORY METADATA", 0, 1);
-    if (!directory(g.rootCluster, true, 0, true) || !repairAllocation()
+    if ((!metadataOnly && !directory(g.rootCluster, true, 0, true)) || !repairAllocation()
         || !repairMetadata() || !volume_.finish()) return false;
     if (!check()) return false;
-    return (!report_.blocked() && !report_.fixes()) || fail("FAT ERRORS REMAIN AFTER REPAIR");
+    const uint32_t remaining = metadataOnly ? report_.trailingEntries : 0;
+    return (!report_.blocked() && report_.fixes() == remaining) || fail("FAT ERRORS REMAIN AFTER REPAIR");
 }
 bool Checker::restoreMirror(uint32_t expectedFingerprint) {
     if (!check()) return false;
@@ -38,7 +42,7 @@ bool Checker::reconcileMetadata() {
     if (!check()) return true;
     const auto& r = report_;
     if (r.needsExplicitRepair()) return true;
-    return !(r.dirty || r.label) || repair(r.fingerprint);
+    return !(r.dirty || r.label) || repairChecked(r.fingerprint, true);
 }
 bool Checker::repairAllocation() {
     const auto& g = volume_.geometry();

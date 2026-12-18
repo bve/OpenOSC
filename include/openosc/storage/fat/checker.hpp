@@ -5,19 +5,21 @@
 namespace openosc::fat {
 struct Report {
     uint32_t files = 0, directories = 0, erasedEntries = 0, directorySizes = 0;
+    // Deleted slots beyond the end marker can be cleaned up without quarantining the volume.
+    uint32_t trailingEntries = 0;
     uint32_t lostClusters = 0, freeClusters = 0, badClusters = 0;
     uint32_t chainErrors = 0, invalidEntries = 0, mirrorErrors = 0;
     // Mismatching FAT sector pairs with an erased tail on exactly one side.
     uint32_t erasedFatSectors = 0;
     uint32_t fingerprint = 0;
     uint8_t bits = 0;
-    bool dirty = false, label = false, info = false;
+    bool dirty = false, label = false, info = false, erasedRoot = false;
     // Checker::restoreMirror may copy the intact side over each erased sector (see there). The mismatch
     // still blocks every other repair until that restore is done.
     bool mirrorRestorable = false;
     bool blocked() const { return chainErrors || invalidEntries || mirrorErrors; }
     bool needsExplicitRepair() const { return blocked() || erasedEntries || directorySizes || lostClusters || info; }
-    uint32_t fixes() const { return erasedEntries + directorySizes + lostClusters + dirty + label + info; }
+    uint32_t fixes() const { return erasedEntries + trailingEntries + directorySizes + lostClusters + dirty + label + info; }
 };
 class Observer {
 public:
@@ -32,6 +34,7 @@ public:
     // FAT sectors a mirror restore can map: a FAT32 table of MaxClusters in 512-byte sectors.
     static constexpr uint32_t MaxFatSectors = ((MaxClusters + 2) * 4 + 511) / 512;
     Checker(SectorDevice& disk, Observer& observer) : volume_(disk), observer_(observer) {}
+    static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool check();
     bool repair(uint32_t expectedFingerprint);
     // Host FAT drivers leave the dirty flag after a session ended without unmount, and the factory boot
@@ -47,11 +50,13 @@ public:
     // checks again, requires the same fingerprint, copies each intact sector over its erased partner with
     // a verified write, and checks the whole volume once more. Other fixes then follow the normal repair.
     bool restoreMirror(uint32_t expectedFingerprint);
+    // Read the checked allocation map while the volume is exclusively owned.
+    const Geometry& geometry() const { return volume_.geometry(); }
+    bool next(uint32_t cluster, uint32_t& next) { return volume_.entry(cluster, next); }
     const Report& report() const { return report_; }
     const char* error() const { return error_ ? error_ : volume_.error(); }
 private:
     bool metadata();
-    static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool reserved();
     bool traverse();
     bool trial(FatSource source, const Report& raw, bool& blocked);
@@ -60,6 +65,7 @@ private:
     bool directory(uint32_t cluster, bool root, unsigned depth, bool repair);
     bool directorySector(uint32_t sector, unsigned entries, bool root, unsigned depth, bool repair, bool& ended);
     bool claim(uint32_t cluster, uint32_t& count);
+    bool repairChecked(uint32_t expectedFingerprint, bool metadataOnly);
     bool repairAllocation();
     bool repairMetadata();
     bool fail(const char* message);
