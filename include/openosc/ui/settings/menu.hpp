@@ -27,6 +27,7 @@ enum class SettingsAction : uint8_t {
     Captures, ClearCaptures, // Settings > Files & USB > Waveforms and Clear waveforms (GitHub #186).
     Companion,
     MeterReadingSize,
+    MeterRememberFunction,
     KeepScopeZoom, InvertScaleKeys,
     AutoOffset, // Settings > Display > Scope shortcuts > AUTO vertical offset (GitHub #348): Auto or Keep 0 V.
     GeneratorReference, // Settings > Device > Power > 1 kHz reference (GitHub #362): the automatic probe-compensation square.
@@ -40,6 +41,7 @@ enum class SettingsAction : uint8_t {
     // Keys & tips > Key guide: each key tapped, then held, in KeyGuide's row order (read only).
     GuideF1, GuideF1Hold, GuideF2, GuideF2Hold, GuideF3, GuideF3Hold, GuideF4, GuideF4Hold, GuideMode, GuideModeHold,
     GuideMenu, GuideMenuHold, GuideHold, GuideHoldHold, GuideRel, GuideRelHold, GuideAuto, GuideAutoHold,
+    MeterContinuityFlash, // Settings > Display > DMM continuity: Beep, or Beep + Flash (Preferences::continuityFlash).
     ClearCsvLogs, ClearSessions
 };
 struct SettingsEntry {

@@ -189,7 +189,7 @@ class Generated(unittest.TestCase):
         source = (ROOT / "src/ui/fonts/cjk_12.c").read_text(encoding="utf-8")
         for broken in (source.replace("glyph_bitmap[] = {", "glyphs[] = {", 1),
                        source.replace(".glyph_bitmap = glyph_bitmap,", ".glyph_bitmap = NULL,", 1),
-                       source.replace(".bitmap_index = 10,", ".bitmap_index = 999999,", 1)):
+                       source.replace(".bitmap_index = 11,", ".bitmap_index = 999999,", 1)):
             with self.assertRaises(font_pack.PackError):
                 font_pack.parse("cjk_12", broken)
 

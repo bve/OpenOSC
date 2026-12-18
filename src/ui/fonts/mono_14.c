@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 14 px
  * Bpp: 4
- * Opts: --size 14 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build/fonts/instances/NotoSansMono-Regular.ttf -r 0x20-0x7e --symbols ª«°±µ»¿ÀÁÄÇÈÉÍÑÓÔÖ×ÚÜÝßàáäçèéêíïñòóôö÷ùúüýĄąĆćČčĎďĘęĺĽľŁłŃńňŚśŠšŤťŹźŻżŽžʼΔΩμЁЄІЇАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщыьэюяёєії<U+200E>–—’“”„…№↓−≥ --lv-font-name openosc_mono_14 --lv-fallback openosc_cjk_14 -o src/ui/fonts/mono_14.c
+ * Opts: --size 14 --bpp 4 --format lvgl --no-compress --no-kerning --lv-include lvgl.h --font build\fonts\instances\NotoSansMono-Regular.ttf -r 0x20-0x7e --symbols ª«°±µ»¿ÀÁÄÇÈÉÍÑÓÔÖ×ÚÜÝßàáäçèéêíïñòóôö÷ùúüýĄąĆćČčĎďĘęĺĽľŁłŃńňŚśŠšŤťŹźŻżŽžʼΔΩμЁЄІЇАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщыьэюяёєії<U+200E>–—’“”„…№↓−≥ --lv-font-name openosc_mono_14 --lv-fallback openosc_cjk_14 -o src\ui\fonts\mono_14.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

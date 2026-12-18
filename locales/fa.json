@@ -1038,6 +1038,18 @@
             "full": "بزرگ‌نمایی",
             "short": "زوم"
         },
+        "continuity_beep": {
+            "full": "بیپ"
+        },
+        "continuity_beep_flash": {
+            "full": "بیپ + چشمک زرد"
+        },
+        "continuity_beep_white_flash": {
+            "full": "بیپ + چشمک سفید"
+        },
+        "continuity_beep_top_flash": {
+            "full": "بیپ + چشمک بالا"
+        },
         "counter_fps": {
             "full": "FPS"
         },
@@ -4008,6 +4020,9 @@
         },
         "settings_display": {
             "full": "نمایشگر"
+        },
+        "settings_dmm_continuity": {
+            "full": "مولتی‌متر: پیوستگی"
         },
         "settings_dmm_remember_function": {
             "full": "مولتی‌متر: یادآوری تابع"

@@ -24,12 +24,24 @@ constexpr SettingsEntry display[] = {
     {TextId::SettingsMenuContrast, Action::MenuContrast}, // Menus black with white text (GitHub #44).
     {TextId::SettingsStatusBar, Action::None, Page::StatusBar},
     {TextId::SettingsAppearance, Action::None, Page::Appearance},
+    {TextId::SettingsDmmRememberFunction, Action::MeterRememberFunction},
+    {TextId::SettingsDmmContinuity, Action::MeterContinuityFlash}, // The body flashes on a closed circuit, beside the beeper.
     {TextId::Back, Action::Back},
 };
 constexpr SettingsEntry statusBar[] = {
     {TextId::SettingsTopBarCounter, Action::ShowFps},
     {TextId::SettingsBattery, Action::BatteryDisplay},
     {TextId::SettingsClockIndicator, Action::ClockIndicator}, // The Scope top bar's L/M/H run profile glyph (GitHub #47).
+    {TextId::SettingsPanDirection, Action::PanDirection},
+    {TextId::SettingsLeftKeyInMenus, Action::MenuLeftKey},
+    {TextId::SettingsSwapCh1Ch2, Action::SwapChannels}, // The Scope view's channel labels, colours and slots (plot::ChannelView).
+    {TextId::SettingsAdjustmentPopups, Action::AdjustmentPopups}, // Scope and DMM pop-ups (GitHub #395, #418).
+    {TextId::SettingsScopeShortcuts, Action::None, Page::ScopeKeys},
+    {TextId::SettingsGeneratorLayout, Action::GeneratorLayout},
+    {TextId::SettingsTooltips, Action::None, Page::Tooltips},
+    {TextId::SettingsMenuContrast, Action::MenuContrast}, // Menus black with white text (GitHub #44), next to the theme.
+    {TextId::SettingsAppearance, Action::None, Page::Appearance},
+    {TextId::SettingsReadingDigitsSize, Action::MeterReadingSize},
     {TextId::Back, Action::Back},
 };
 // The instruments' looks: a second way into each one's own editor, Back returns here.

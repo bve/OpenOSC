@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 24 px
  * Bpp: 4
- * Opts: --size 24 --bpp 4 --format lvgl --no-kerning --lv-include lvgl.h --font build/fonts/instances/Vazirmatn-wght400-wdth100.ttf --symbols ،؛؟<U+200E>ﭖﭗﭘﭙﭺﭻﭼﭽﮊﮎﮏﮐﮑﮒﮓﮔﮕﯼﯽﯾﯿﺁﺄﺋﺍﺎﺏﺐﺑﺒﺕﺖﺗﺘﺙﺚﺛﺜﺝﺞﺟﺠﺡﺢﺣﺤﺥﺦﺧﺨﺩﺪﺫﺬﺭﺮﺯﺰﺱﺲﺳﺴﺵﺶﺷﺸﺺﺻﺼﺽﺿﻀﻁﻂﻃﻄﻆﻇﻈﻉﻊﻋﻌﻏﻐﻑﻒﻓﻔﻕﻖﻗﻘﻝﻞﻟﻠﻡﻢﻣﻤﻥﻦﻧﻨﻩﻪﻫﻬﻭﻮﻻﻼ --lv-font-name openosc_arabic_24 -o src/ui/fonts/arabic_24.c
+ * Opts: --size 24 --bpp 4 --format lvgl --no-kerning --lv-include lvgl.h --font build\fonts\instances\Vazirmatn-wght400-wdth100.ttf --symbols ،؛؟<U+200E>ﭖﭗﭘﭙﭺﭻﭼﭽﮊﮎﮏﮐﮑﮒﮓﮔﮕﯼﯽﯾﯿﺁﺄﺋﺍﺎﺏﺐﺑﺒﺕﺖﺗﺘﺙﺚﺛﺜﺝﺞﺟﺠﺡﺢﺣﺤﺥﺦﺧﺨﺩﺪﺫﺬﺭﺮﺯﺰﺱﺲﺳﺴﺵﺶﺷﺸﺺﺻﺼﺽﺿﻀﻁﻂﻃﻄﻆﻇﻈﻉﻊﻋﻌﻏﻐﻑﻒﻓﻔﻕﻖﻗﻘﻝﻞﻟﻠﻡﻢﻣﻤﻥﻦﻧﻨﻩﻪﻫﻬﻭﻮﻻﻼ --lv-font-name openosc_arabic_24 -o src\ui\fonts\arabic_24.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

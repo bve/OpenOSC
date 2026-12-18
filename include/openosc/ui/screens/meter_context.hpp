@@ -29,6 +29,11 @@ struct MeterContext {
     bool voltageWarning = false;
     uint8_t warningColor = ColorValue::Inherit;
     const dmm::Result *gauge = nullptr; // Bar, dial and range when Auto-Hold keeps older digits.
+    // Settings > Display > DMM continuity, Beep + Flash: the probes read a closed circuit now
+    // (dmm::Continuity::closed on the latest reading, also under HOLD): the body flashes.
+    // The flash mode (0: beep only, 1: yellow flash, 2: white flash, 3: top flash only).
+    bool continuity = false;
+    uint8_t continuityFlashMode = 0;
     // 4-20 mA current-loop mode (GitHub #276): active when Session::currentLoop() is on for mA DC.
     bool currentLoop = false;
     dmm::CurrentLoopSettings loopSettings{};

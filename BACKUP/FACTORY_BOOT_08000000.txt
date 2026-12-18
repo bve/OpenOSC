@@ -1,0 +1,4 @@
+OpenOSC factory block backup
+ADDRESS=0x08000000
+SIZE=131072
+CRC32=DD6E38C4

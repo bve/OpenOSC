@@ -125,6 +125,11 @@
             "full": "DMM: functie onthouden",
             "short": "DMM: functie bewaren"
         },
+        "settings_dmm_continuity": "DMM: doorgang",
+        "continuity_beep": "Piep",
+        "continuity_beep_flash": "Piep + geel knipperen",
+        "continuity_beep_white_flash": "Piep + wit knipperen",
+        "continuity_beep_top_flash": "Piep + boven knipperen",
         "settings_auto_key": "AUTO-toets",
         "settings_auto_offset": "AUTO verticale offset",
         "auto_offset_keep_zero": "0 V behouden",

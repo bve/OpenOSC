@@ -804,7 +804,9 @@ private:
     double lastMeterCharge_ = 0;
     // The high-voltage warning (GitHub #327) on the latest reading, also under HOLD: a change redraws.
     dmm::VoltageWarningState meterWarning_;
-    bool lastMeterWarning_ = false, lastMeterCurrentLoop_ = false;
+    bool lastMeterWarning_ = false;
+    bool lastMeterContinuity_ = false; // The continuity flash shown (Preferences::continuityFlash).
+    bool lastMeterCurrentLoop_ = false;
 #if defined(__arm__) && OPENOSC_BOARD == 703
     dmm::DiodeTones diodeTones_;
     uint32_t diodeHoldAt_ = 0;
