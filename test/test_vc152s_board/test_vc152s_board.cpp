@@ -58,6 +58,16 @@ void test_legacy_generator_settings_preserve_other_preferences() {
     TEST_ASSERT_EQUAL_UINT16(3000, prefs.generatorAmplitudeMillivolts);
 }
 
+void test_settings_keep_language_and_key_guide_without_wireless() {
+    using namespace ui;
+    SettingsMenu menu;
+    menu.open(SettingsPage::Root, SettingsAction::None);
+    TEST_ASSERT_EQUAL_UINT32(6, menu.count());
+    TEST_ASSERT_EQUAL_INT(int(SettingsAction::Language), int(menu.entry(3).action));
+    TEST_ASSERT_EQUAL_INT(int(SettingsPage::KeysAndTips), int(menu.entry(4).child));
+    TEST_ASSERT_EQUAL_INT(int(SettingsAction::Back), int(menu.entry(5).action));
+}
+
 void test_calibration_menu_offers_only_supported_operations() {
     using namespace ui;
     SettingsMenu menu;
@@ -73,6 +83,7 @@ void test_calibration_menu_offers_only_supported_operations() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_settings_keep_language_and_key_guide_without_wireless);
     RUN_TEST(test_calibration_menu_offers_only_supported_operations);
     RUN_TEST(test_generator_finishes_on_transmit_and_sends_queued_off);
     RUN_TEST(test_single_counter_follows_route_without_waiting_for_absent_input);

@@ -36,13 +36,21 @@ public:
     void disable();
     // ZT706S uses the idle module output for its reference (GitHub #230).
     // VC152S drives the separate PA6 contact at 1 kHz and 50 % duty whenever Scope allows it.
+    // After a supply cut, powered() restores the current policy once the module has started.
     void reference(bool allowed);
+    // The DMM word without GeneratorControlBits may cut the module's supply: back in Scope the module
+    // gets the current OFF frame again instead of its power-up square (GitHub #572).
+    static constexpr uint16_t BootMs = 200; // Allow the module to start; an unacknowledged frame is retried.
+    void unpowered() { power_ = Power::Off; }
+    void powered(uint32_t now);
     void service();
     bool clockBusy() const { return !link_.suspendable(); }
     bool suspendForClock();
     bool retime(bool enable);
     bool enabled() const { return requested_; }
-    bool busy() const { return link_.busy(); }
+    bool busy() const {
+        return link_.busy() || (ModuleLink::BoardCompletion == ModuleLink::Completion::Transmitted && power_ == Power::Starting);
+    }
     bool loadsBus() const { return false; }
     Applied applied() const { return applied_; }
     unsigned recoveryRounds() const { return recovery_.rounds(); }
@@ -90,5 +98,8 @@ private:
     uint32_t sentEpoch_ = 0;            // The interrupt's TC count when the frame awaiting its ACK ended.
     bool requested_ = false, running_ = false, portFailed_ = false, onWire_ = false;
     bool reference_ = false;
+    enum class Power : uint8_t { Ready, Off, Starting };
+    Power power_ = Power::Ready;
+    uint16_t poweredAt_ = 0; // Low bits of the tick keep this state in the driver's existing padding.
 };
 } // namespace openosc::generator

@@ -62,6 +62,7 @@ public:
     uint32_t applies() const { return applies_; }
     // When the analog path last changed (Board::milliseconds): settled SettleMs later.
     uint32_t changedAt() const { return changedAt_; }
+    bool scopeActive() const { return scopeActive_; }
     Channel triggerSource() const { return previousSource_; }
     // What is left of the settle time after the last analog change (not a trigger level change).
     uint32_t unsettledMs(uint32_t now) const {

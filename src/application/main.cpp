@@ -6,6 +6,7 @@
 #include "openosc/platform/power.hpp"
 #include "openosc/display/display.hpp"
 #include "openosc/application/controller.hpp"
+#include "openosc/application/storage_check.hpp"
 #include "openosc/application/boot_guard.hpp"
 #include "openosc/application/boot_timing.hpp"
 #include "openosc/update/crc32.hpp"
@@ -48,12 +49,12 @@ int main() {
     BootTiming::mark(BootTiming::Nor);
     const bool diskReady = norReady && disk.initialize();
     BootTiming::mark(BootTiming::Disk);
-    if (diskReady) {
+    const bool fsReady = diskReady && checkApplicationStorage(disk, true) &&
         fs.mountPrepared(storage::DirectorySet::Application, [] { BootTiming::mark(BootTiming::Fat); });
-    }
     boot_diagnostics.flashStatus = fs.result();
     BootTiming::mark(BootTiming::Mounted);
     Watchdog::progress(); // Boot stages are the boot's progress (one pass, WatchdogPolicy::OperationMs).
+    if (fsReady) display.showCustomBootSplash(fs);
     PreferencesFile preferences(fs);
     preferences.load();
     Board::configurePe10(preferences.values().mode == unsigned(MeasurementMode::Generator));

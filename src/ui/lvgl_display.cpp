@@ -44,6 +44,17 @@ public:
     bool restart(const void *frame) override { return Display::restart(frame); }
 };
 PanelPort panelPort;
+
+bool presentBootFrame(const uint16_t *frame) {
+    __DSB();
+    panelPort.show(frame, false);
+    const auto since = Board::milliseconds();
+    while (panelPort.reloading()) {
+        if (Board::milliseconds() - since >= FrameFlip::TimeoutMs) return panelPort.restart(frame);
+        Board::service();
+    }
+    return true;
+}
 } // namespace
 // A transfer that ABORT did not stop (LVGL's DMA2D unit, LV_DRAW_DMA2D_RESET_HOOK): the reset
 // stops the writer before its buffer and task are released; the bus sharing comes back.
@@ -57,19 +68,19 @@ bool LvglDisplay::showBootSplash(bool inherited) {
     } else {
         // The second stage still owns buffer 0. Draw the complete screen in buffer 1 first.
         boot_splash::draw(framebuffers[1]);
-        panelPort.show(framebuffers[1], false);
-        const auto since = Board::milliseconds();
-        while (panelPort.reloading()) {
-            if (Board::milliseconds() - since >= FrameFlip::TimeoutMs) {
-                if (!panelPort.restart(framebuffers[1])) return false;
-                break;
-            }
-            Board::service();
-        }
+        if (!presentBootFrame(framebuffers[1])) return false;
     }
     bootShownAt_ = Board::milliseconds();
     bootShowing_ = true;
     return true;
+}
+void LvglDisplay::showCustomBootSplash(Filesystem &filesystem) {
+    if (!bootShowing_) return;
+    const bool secondIsFront = Display::scanningBootBuffer(uint32_t(reinterpret_cast<uintptr_t>(framebuffers[1])));
+    if (!secondIsFront && !Display::scanningBootBuffer()) return;
+    auto *back = framebuffers[secondIsFront ? 0 : 1];
+    // Only a complete, verified image reaches the panel. Keep the original display deadline.
+    if (boot_splash::loadCustom(filesystem, back)) presentBootFrame(back);
 }
 bool LvglDisplay::initialize() {
     resetRenderer();
@@ -112,7 +123,7 @@ void LvglDisplay::adopt(const void *shown) {
     lv_display_flush_ready(display_);
 }
 void LvglDisplay::render() {
-    // Keep the credits visible while the application starts its normal services.
+    // Keep the startup image visible while the application starts its normal services.
     if (bootShowing_) {
         if (Board::milliseconds() - bootShownAt_ < 950) return;
         bootShowing_ = false;

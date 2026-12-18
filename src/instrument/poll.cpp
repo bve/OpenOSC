@@ -1,6 +1,7 @@
 #include "openosc/instrument/data_access.hpp"
 #include "openosc/generator/control_bits.hpp"
 #include "openosc/platform/board.hpp"
+#include "openosc/platform/control_latch.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -11,6 +12,7 @@ void DataAccess::followMeterGenerator() {
     if (bits == meterGeneratorBits_) return;
     meterGeneratorBits_ = bits;
     frontend_.multimeter(bits);
+    if (!bits) generator_.unpowered();
 }
 // The UART stopped and started again in the foreground (dmm::LinkWatchdog's bounded retries).
 void DataAccess::restartDmmUart() {
@@ -52,6 +54,15 @@ void DataAccess::serviceStreams(uint32_t now) {
     previousTick_ = now;
     StorageAdmission::service(now); // A NOR SPI stop that failed is tried again: the barrier goes once it holds.
     generator_.reference(referenceAllowed()); // Let the Scope reference replace a queued boot OFF before transmission.
+    if (active_ && !stopping_ && scopeEnabled()) {
+        // VC152S has no separate generator bit. Wait for the front end to apply the Scope word,
+        // including when the first capture has been deferred by a USB or storage transfer.
+        if constexpr (board::Current::Module == board::ModuleProfile::Vc152s) {
+            if (frontend_.scopeActive()) generator_.powered(now);
+        } else if (ControlLatch::applied() & board::Current::GeneratorControlBits) {
+            generator_.powered(now);
+        }
+    }
     followMeterGenerator(); // Before the frame starts: an ON asked under the DMM has its bits first.
     generator_.service();
     followBusLoad(); // After a generator fault too: the plans follow the bus load it leaves.
@@ -93,7 +104,8 @@ void DataAccess::poll(uint32_t now) {
             if (meter_.accept(packet, sizeof packet, timeUs_, dmm_.functionPending(meter_.latest()))) {
                 reportMeterStatus(meter_.latest().primary.status);
                 const auto &reading = meter_.live().primary.quantity == Quantity::Temperature ? meter_.live() : meter_.latest();
-                if (logger_.active()) logger_.append(reading, meter_.userHeld());
+                if (logger_.active())
+                    logger_.append(reading, meter_.userHeld(), meter_.currentLoop() ? &meter_.currentLoopSettings() : nullptr);
                 session_.observe(reading, meterFunction(), thermocoupleType());
             }
         }
