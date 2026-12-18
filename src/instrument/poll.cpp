@@ -1,5 +1,6 @@
 #include "openosc/instrument/data_access.hpp"
 #include "openosc/generator/control_bits.hpp"
+#include "openosc/platform/board.hpp"
 #include "openosc/platform/control_latch.hpp"
 #include <algorithm>
 #include <utility>
@@ -53,12 +54,25 @@ void DataAccess::serviceStreams(uint32_t now) {
     previousTick_ = now;
     StorageAdmission::service(now); // A NOR SPI stop that failed is tried again: the barrier goes once it holds.
     generator_.reference(referenceAllowed()); // Let the Scope reference replace a queued boot OFF before transmission.
-    if (active_ && !stopping_ && scopeEnabled() && (ControlLatch::applied() & board::Current::GeneratorControlBits))
-        generator_.powered(now); // The Scope word is latched (a DMM chip power-off word has the bits too).
+    if (active_ && !stopping_ && scopeEnabled()) {
+        // VC152S has no separate generator bit. Wait for the front end to apply the Scope word,
+        // including when the first capture has been deferred by a USB or storage transfer.
+        if constexpr (board::Current::Module == board::ModuleProfile::Vc152s) {
+            if (frontend_.scopeActive()) generator_.powered(now);
+        } else if (ControlLatch::applied() & board::Current::GeneratorControlBits) {
+            generator_.powered(now);
+        }
+    }
     followMeterGenerator(); // Before the frame starts: an ON asked under the DMM has its bits first.
     generator_.service();
     followBusLoad(); // After a generator fault too: the plans follow the bus load it leaves.
-    if (active_ && !stopping_ && scopeEnabled()) counters_.service(now);
+    if (active_ && !stopping_ && scopeEnabled()) {
+        if constexpr (!board::Current::DualPulseCounters) {
+            const auto counterNow = Board::milliseconds();
+            counters_.route(frontend_.triggerSource(), frontend_.unsettledMs(counterNow) != 0, counterNow);
+            counters_.service(counterNow);
+        } else counters_.service(now);
+    }
     uart_.service(now);
     capture_.service(now);
     store_.service(now);

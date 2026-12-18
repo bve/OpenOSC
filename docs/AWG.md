@@ -5,7 +5,7 @@ The ZT703S and the ZT706S can play a repeating waveform loaded from a CSV file o
 > [!WARNING]
 > OpenOSC is in active development. The ZT706S arbitrary waveform output has not been run on hardware yet. Its frames follow the stock firmware's protocol, and its sample rates and levels are nominal.
 
-| | ZT703S | ZT706S |
+| | ZT703S | ZT706S and VC152S |
 | --- | --- | --- |
 | Output | DAC, one code per update | External generator module, one byte per sample |
 | Points | 2 to 1024 | 20 to 255 |
@@ -90,6 +90,11 @@ The ZT706S sends the waveform to its generator module as the 512-byte frame the 
 | Sample rate | Whole S/s from 1 S/s. ZT703S: up to 6.25 MS/s at 200 MHz and 10 MS/s at 280 or 360 MHz. ZT706S: up to 200 MS/s, nominal. |
 | Frequency | Applied sample rate ÷ points. For example, 1024 points at 1.024 MS/s repeat at 1 kHz on the ZT703S, and 20 points at 200 MS/s repeat at 10 MHz on the ZT706S. |
 | CSV file | `/openosc/AWG/*.csv`, up to 64 KiB, lines up to 64 characters. |
+
+The VC152S uses the serial module table limits (20–255 points, up to 200 MS/s nominal).
+It completes a frame when transmission finishes. Its standard sine waveform reaches 5 MHz,
+with nominal amplitude settings up to 3 Vpp and a 2.8 Vpp ceiling at 5 MHz. The AWG uses the
+uploaded sample codes. GEN OUT and the 1 kHz compensation contact are independent.
 
 The instrument checks the whole file or block before it replaces the loaded table. If that check fails, the previous table and output stay unchanged. The generator screen shows the line number for errors in individual CSV rows.
 

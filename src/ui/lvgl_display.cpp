@@ -22,25 +22,35 @@ void resetRenderer() {
 // redraws take the 3.3 V rail below USB33RDY and drop the USB bus (6 per 100 open/close cycles
 // with 8 clocks, 0 per 340 with 200). LVGL zeroes AMTCR at its start, a reset as well.
 void shareBus() { DMA2D->AMTCR = (200U << DMA2D_AMTCR_DT_Pos) | DMA2D_AMTCR_EN; }
-// FrameFlip's view of the LTDC.
-class Ltdc final : public FrameFlip::Port {
+class PanelPort final : public FrameFlip::Port {
 public:
     void show(const void *frame, bool immediate) override {
+#if OPENOSC_BOARD == 152
+        Display::writeFrame(frame);
+#else
         LTDC_Layer1->CFBAR = uint32_t(reinterpret_cast<uintptr_t>(frame));
         LTDC->SRCR = immediate ? LTDC_SRCR_IMR : LTDC_SRCR_VBR;
+#endif
     }
+#if OPENOSC_BOARD == 152
+    bool reloading() const override { return false; }
+    bool scanning() const override { return Display::panelActive(); }
+    void stop() { Display::stopPanel(); }
+#else
     bool reloading() const override { return LTDC->SRCR & (LTDC_SRCR_VBR | LTDC_SRCR_IMR); }
     bool scanning() const override { return LTDC->GCR & LTDC_GCR_LTDCEN; }
+    void stop() { LTDC->GCR &= ~LTDC_GCR_LTDCEN; }
+#endif
     bool restart(const void *frame) override { return Display::restart(frame); }
 };
-Ltdc ltdc;
+PanelPort panelPort;
 
 bool presentBootFrame(const uint16_t *frame) {
     __DSB();
-    ltdc.show(frame, false);
+    panelPort.show(frame, false);
     const auto since = Board::milliseconds();
-    while (ltdc.reloading()) {
-        if (Board::milliseconds() - since >= FrameFlip::TimeoutMs) return ltdc.restart(frame);
+    while (panelPort.reloading()) {
+        if (Board::milliseconds() - since >= FrameFlip::TimeoutMs) return panelPort.restart(frame);
         Board::service();
     }
     return true;
@@ -80,7 +90,7 @@ bool LvglDisplay::initialize() {
     auto *front = framebuffers[secondIsFront ? 1 : 0];
     auto *back = framebuffers[secondIsFront ? 0 : 1];
     std::memset(back, 0, sizeof framebuffers[0]);
-    flip_.attach(ltdc, front);
+    flip_.attach(panelPort, front);
     lv_init();
     // Completion is the START bit, read in the main context; the IRQ clears flags, notes errors
     // and requests a dispatch. Below acquisition (5) and USB (4).
@@ -126,7 +136,7 @@ void LvglDisplay::render() {
 void LvglDisplay::resume() {
     const void *shown = nullptr;
     waking_ = !flip_.started(shown);
-    if (waking_) { LTDC->GCR &= ~LTDC_GCR_LTDCEN; flip_.stopped(Board::milliseconds()); return; }
+    if (waking_) { panelPort.stop(); flip_.stopped(Board::milliseconds()); return; }
     if (shown) adopt(shown);
     PowerControl::backlight(true);
 }
@@ -143,7 +153,7 @@ void LvglDisplay::enabled(bool enabled) {
         else PowerControl::backlight(true);
     } else {
         waking_ = false;
-        PowerControl::backlight(false); LTDC->GCR &= ~LTDC_GCR_LTDCEN; flip_.stopped(Board::milliseconds());
+        PowerControl::backlight(false); panelPort.stop(); flip_.stopped(Board::milliseconds());
     }
 }
 

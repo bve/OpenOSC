@@ -7,6 +7,14 @@ namespace openosc::board {
 // Not yet run on hardware. See docs/BOARDS.md.
 struct Zt706s : Zt706sIdentity {
     // Active high on both boards.
+    static constexpr ModuleProfile Module = ModuleProfile::Zt706s;
+    static constexpr uint16_t ModuleMaxMillivolts = 5000;
+    static constexpr uint32_t FrontendSettleMs = 50;
+    static constexpr bool WirelessCompanion = true;
+    static constexpr bool DualPulseCounters = true;
+    static constexpr bool SeparateProbeOutput = false;
+    static constexpr bool FmcDisplay = false;
+    static constexpr unsigned KeyCount = 13;
     static constexpr InputPin PowerKey{{Port::A, 6}, Pull::None};
     static constexpr Pin ChargeStatus{Port::C, 6};
     static constexpr bool Pe10LowInGenerator = true;

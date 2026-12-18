@@ -38,6 +38,7 @@ jobs:
               {
                 "openosc-firmware-zt703s.osc": "ZT703S",
                 "openosc-firmware-zt706s.osc": "ZT706S",
+                "openosc-firmware-vc152s.osc": "VC152S",
                 "openosc-localized-firmware.zip": "localized",
                 "openosc-esp32-c3.zip": "ESP32C3",
                 "esp32c3-addon.bin": "ESP32C3",
@@ -48,7 +49,7 @@ jobs:
 
             reduce (.[][] | select(.draft == false) | .assets[]) as $asset (
               # Historical downloads include 17 from the replaced v0.23.3 ESP32-C3 ZIP.
-              {total: 46, ZT703S: 9, ZT706S: 4, localized: 0, ESP32C3: 17, ESP32S3: 0};
+              {total: 46, ZT703S: 9, ZT706S: 4, VC152S: 0, localized: 0, ESP32C3: 17, ESP32S3: 0};
               .total += $asset.download_count |
               ($asset.name | download_bucket) as $bucket |
               if $bucket then .[$bucket] += $asset.download_count else . end

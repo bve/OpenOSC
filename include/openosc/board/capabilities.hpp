@@ -2,7 +2,7 @@
 #include <cstdint>
 
 namespace openosc::board {
-// The generator each board has: ZT703S DAC2/TIM13 on PA6, ZT706S an external module on USART3.
+enum class ModuleProfile : uint8_t { None, Zt706s, Vc152s };
 enum class GeneratorDriver : uint8_t { Dac, SerialModule };
 // The display class of the board's DMM controller (DTM0660): its manual's count figure, which sets the
 // range full scales (measurement/dmm/ranges.cpp) and the bar/dial scale (measurement/dmm/scale.hpp).

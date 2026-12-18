@@ -10,9 +10,10 @@ If there is no matching issue, please open one first. -->
 
 ## Testing
 
-- [ ] `pio run` builds all four environments without new warnings
+- [ ] `pio run` builds Recovery and firmware for all three instruments without new warnings
 - [ ] Tested on ZT703S
 - [ ] Tested on ZT706S
+- [ ] Tested on VC152S
 - [ ] Not tested on hardware (explain why)
 
 <!-- Describe what you checked on the device. -->

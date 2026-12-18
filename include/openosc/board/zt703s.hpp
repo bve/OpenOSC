@@ -5,6 +5,14 @@
 
 namespace openosc::board {
 struct Zt703s : Zt703sIdentity {
+    static constexpr ModuleProfile Module = ModuleProfile::None;
+    static constexpr uint16_t ModuleMaxMillivolts = 0;
+    static constexpr uint32_t FrontendSettleMs = 50;
+    static constexpr bool WirelessCompanion = true;
+    static constexpr bool DualPulseCounters = true;
+    static constexpr bool SeparateProbeOutput = false;
+    static constexpr bool FmcDisplay = false;
+    static constexpr unsigned KeyCount = 13;
     // Active high on both boards; no internal pull, as the factory's key init (703S 080466A4, KEY4):
     // the power circuit drives the line. The pull-down used before differed from it on the REL path.
     static constexpr InputPin PowerKey{{Port::C, 10}, Pull::None};

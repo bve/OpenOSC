@@ -1,24 +1,29 @@
 #include "openosc/ui/settings/menu.hpp"
 #include "openosc/board/current.hpp"
 #include "openosc/ui/settings/key_guide.hpp"
+#include <array>
 
 namespace openosc::ui {
 namespace {
 using Page = SettingsPage;
 using Action = SettingsAction;
-// GitHub #201 menu map: the first four rows keep their places, Language opens the second page.
-constexpr SettingsEntry root[] = {
-    {TextId::SettingsDisplay, Action::None, Page::Display},
-    {TextId::SettingsFilesAndUsb, Action::None, Page::Files},
-    {TextId::SettingsDevice, Action::None, Page::Device},
 #if defined(__arm__)
-    {TextId::SettingsWirelessModule, Action::Companion},
+constexpr bool WirelessRow = board::Current::WirelessCompanion;
+#else
+constexpr bool WirelessRow = false;
 #endif
-    // Each language names this row in itself and in English ("Язык / Language"): found whatever is in force.
-    {TextId::SettingsLanguage, Action::Language},
-    {TextId::SettingsKeysAndTips, Action::None, Page::KeysAndTips},
-    {TextId::Back, Action::Back},
-};
+constexpr auto root = [] {
+    std::array<SettingsEntry, WirelessRow ? 7 : 6> rows{};
+    unsigned i = 0;
+    rows[i++] = {TextId::SettingsDisplay, Action::None, Page::Display};
+    rows[i++] = {TextId::SettingsFilesAndUsb, Action::None, Page::Files};
+    rows[i++] = {TextId::SettingsDevice, Action::None, Page::Device};
+    if constexpr (WirelessRow) rows[i++] = {TextId::SettingsWirelessModule, Action::Companion};
+    rows[i++] = {TextId::SettingsLanguage, Action::Language};
+    rows[i++] = {TextId::SettingsKeysAndTips, Action::None, Page::KeysAndTips};
+    rows[i] = {TextId::Back, Action::Back};
+    return rows;
+}();
 constexpr SettingsEntry display[] = {
     {TextId::SettingsBrightness, Action::Brightness},
     {TextId::SettingsMenuContrast, Action::MenuContrast}, // Menus black with white text (GitHub #44).
@@ -168,6 +173,14 @@ constexpr SettingsEntry calibration[] = {
     {TextId::SettingsUseFactoryZero, Action::FactoryZero},
     {TextId::Back, Action::Back},
 };
+constexpr SettingsEntry plainCalibration[] = {
+    {TextId::SettingsHardwareZeroPwm, Action::CalibrateHardwareZero},
+    {TextId::SettingsSoftwareZero, Action::CalibrateZero},
+    {TextId::SettingsGain, Action::None,Page::Gain},
+    {TextId::SettingsReloadCalibrationJson, Action::ReloadZero},
+    {TextId::SettingsUseFactoryZero, Action::FactoryZero},
+    {TextId::Back, Action::Back},
+};
 // The ZT706S's (interleaved CH1): the same page with its service offset, set by hand or measured.
 constexpr SettingsEntry interleaveCalibration[] = {
     {TextId::SettingsHardwareZeroPwm, Action::CalibrateHardwareZero},
@@ -209,7 +222,7 @@ constexpr SettingsPageDefinition page(TextId title, Page parent, const SettingsE
     return {title, parent, entries, N};
 }
 constexpr SettingsPageDefinition pages[] = {
-    page(TextId::PageSettings, Page::Root, root),
+    {TextId::PageSettings, Page::Root, root.data(), root.size()},
     page(TextId::PageDisplay, Page::Root, display),
     page(TextId::PageStatusBar, Page::Display, statusBar),
     page(TextId::PageAppearance, Page::Display, appearance),
@@ -233,7 +246,9 @@ constexpr SettingsPageDefinition pages[] = {
     page(TextId::PageBatteryCorrection, Page::Power, batteryCorrection),
     board::Current::Features.adcInterleave
         ? page(TextId::PageScopeCalibration, Page::Device, interleaveCalibration)
-        : page(TextId::PageScopeCalibration, Page::Device, calibration),
+        : board::Current::Features.selectableInterleave
+            ? page(TextId::PageScopeCalibration, Page::Device, calibration)
+            : page(TextId::PageScopeCalibration, Page::Device, plainCalibration),
     page(TextId::PageGain, Page::Calibration, gain),
     page(TextId::PageInterleaveOffset, Page::Calibration, interleave),
 };
