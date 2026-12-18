@@ -8,6 +8,7 @@
 //   emulator [--theme FILE] --script KEYS --shot OUT.png
 //                                     headless: apply comma-separated keys, write the screen, no window
 #include "openosc/i18n/text.hpp"
+#include "openosc/measurement/dmm/ranges.hpp"
 #include "openosc/settings/theme_json.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/screens/meter_context.hpp"
@@ -140,20 +141,21 @@ bool writePng(FILE *file) {
 struct Mode {
     const char *name;
     dmm::Kind kind;
+    dmm::Function function; // Its range table (dmm::Ranges) gives the reading's unit and decimals.
     Quantity quantity;
     const char *baseUnit; // Without prefix.
     double initial;       // SI.
     bool ranged, current;
 };
 constexpr Mode Modes[] = {
-    {"V DC", dmm::Kind::Dc, Quantity::Voltage, "V", 12.345, true, false},
-    {"V AC", dmm::Kind::Ac, Quantity::Voltage, "V", 230.1, true, false},
-    {"Ohm", dmm::Kind::Resistance, Quantity::Resistance, "Ohm", 10600, true, false},
-    {"Continuity", dmm::Kind::Continuity, Quantity::Resistance, "Ohm", 12.3, false, false},
-    {"Diode", dmm::Kind::Diode, Quantity::Voltage, "V", 0.612, false, false},
-    {"Capacitance", dmm::Kind::Capacitance, Quantity::Capacitance, "F", 10e-9, true, false},
-    {"A DC", dmm::Kind::Dc, Quantity::Current, "A", 1.234, true, true},
-    {"mV DC", dmm::Kind::Dc, Quantity::Voltage, "V", 0.1234, true, false},
+    {"V DC", dmm::Kind::Dc, dmm::Function::VoltageDc, Quantity::Voltage, "V", 12.345, true, false},
+    {"V AC", dmm::Kind::Ac, dmm::Function::VoltageAc, Quantity::Voltage, "V", 230.1, true, false},
+    {"Ohm", dmm::Kind::Resistance, dmm::Function::Resistance, Quantity::Resistance, "Ohm", 10600, true, false},
+    {"Continuity", dmm::Kind::Continuity, dmm::Function::Continuity, Quantity::Resistance, "Ohm", 12.3, false, false},
+    {"Diode", dmm::Kind::Diode, dmm::Function::Diode, Quantity::Voltage, "V", 0.612, false, false},
+    {"Capacitance", dmm::Kind::Capacitance, dmm::Function::Capacitance, Quantity::Capacitance, "F", 10e-9, true, false},
+    {"A DC", dmm::Kind::Dc, dmm::Function::CurrentDc, Quantity::Current, "A", 1.234, true, true},
+    {"mV DC", dmm::Kind::Dc, dmm::Function::MillivoltsDc, Quantity::Voltage, "V", 0.1234, true, false},
 };
 constexpr unsigned ModeCount = sizeof Modes / sizeof *Modes;
 enum ModeIndex { VDc, VAc, Ohm, Continuity, Diode, Capacitance, ADc, MvDc };
@@ -253,7 +255,9 @@ struct Emulator {
         loadTheme(true);
     }
 
-    // The reading as text with an SI prefix and the digit layout of the meter's range.
+    // The reading as the board's meter reports it: the unit and the decimals of the range the value
+    // falls in, from the firmware's own tables (dmm::Ranges), so the digits, the range readout and the
+    // bar graph agree on both boards. Continuity and diode have no ranges: plain ohms and volts.
     dmm::Result reading(double si) const {
         const Mode &m = Modes[mode];
         dmm::Result r;
@@ -261,21 +265,27 @@ struct Emulator {
         r.kind = m.kind;
         r.range = m.ranged ? dmm::RangeMode::Auto : dmm::RangeMode::Unknown;
         r.currentInput = m.current;
-        struct Prefix { double factor; const char *text; };
-        static constexpr Prefix prefixes[] = {{1e6, "M"}, {1e3, "k"}, {1, ""}, {1e-3, "m"}, {1e-6, "u"}, {1e-9, "n"}};
-        Prefix chosen = {1, ""};
-        if (mode == MvDc) chosen = {1e-3, "m"};
-        else if (m.quantity == Quantity::Resistance) chosen = std::fabs(si) >= 1e6 ? prefixes[0] : std::fabs(si) >= 1e3 ? prefixes[1] : prefixes[2];
-        else if (m.quantity == Quantity::Capacitance)
-            for (const auto &p : prefixes) { chosen = p; if (std::fabs(si) >= p.factor) break; }
-        const double shown = si / chosen.factor;
+        unsigned count = 0, index = 0;
+        const dmm::RangeInfo *ranges = dmm::Ranges::list(m.function, count);
+        const bool beyond = count && si != 0 && !dmm::Ranges::choose(m.function, std::fabs(si), index);
+        const char *unit = count ? ranges[index].unit : m.baseUnit;
+        // The prefix is what stands before the base unit: "kOhm" is 1e3 of "Ohm", "mV" 1e-3 of "V".
+        double factor = 1;
+        if (std::strlen(unit) > std::strlen(m.baseUnit))
+            switch (unit[0]) {
+            case 'M': factor = 1e6; break;
+            case 'k': factor = 1e3; break;
+            case 'm': factor = 1e-3; break;
+            case 'u': factor = 1e-6; break;
+            case 'n': factor = 1e-9; break;
+            }
+        const double shown = si / factor;
         const double magnitude = std::fabs(shown);
-        // The ZT703S ranges end at 2.5, 25, 250 and 2500 counts of the unit: the digit layout follows them.
-        const int decimals = magnitude >= 250 ? 1 : magnitude >= 25 ? 2 : magnitude >= 2.5 ? 3 : 4;
+        const int decimals = count ? int(ranges[index].decimals) : magnitude >= 250 ? 1 : magnitude >= 25 ? 2 : magnitude >= 2.5 ? 3 : 4;
         const double counts = std::round(magnitude * std::pow(10, decimals));
-        std::snprintf(r.unit, sizeof r.unit, "%s%s", chosen.text, m.baseUnit);
+        std::snprintf(r.unit, sizeof r.unit, "%s", unit);
         std::strcpy(r.rawUnit, r.unit);
-        if (overload || !std::isfinite(counts) || counts > 99999) {
+        if (overload || beyond || !std::isfinite(counts) || counts > 99999) {
             std::strcpy(r.mainText, "OL");
             r.primary = {0, m.quantity, DataStatus::Overload};
             return r;
