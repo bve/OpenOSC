@@ -2164,8 +2164,8 @@
         "clear_screenshots_notice": {"full": "{count} PNG/BMP screenshots in {directory}", "args": ["count", "directory"], "note": "{directory} is a path such as /openosc/SCREENSHOTS and stays untranslated"},
         "clear_waveforms_notice": {"full": "{count} CSV/RAW waveforms in {directory}; other files are kept", "args": ["count", "directory"], "note": "{directory} is a path such as /openosc/SCREENSHOTS and stays untranslated"},
         "scope_card_next_line": "Next line",
-        "scope_analog_zero_hint": "Hardware input zero. Shifts the ADC range for new captures.",
-        "scope_analog_zero_hint_held": "Hardware input zero. Applies after RUN.",
+        "scope_analog_zero_hint": "Hardware zero, also moved by Up/Down on Position. Home view (F2 hold) centers it.",
+        "scope_analog_zero_hint_held": "Hardware zero, also moved by Up/Down on Position. Applies after RUN.",
         "scope_digital_offset_hint": "Moves only the drawn trace. Record and trigger stay unchanged.",
         "msg_check_fat_recovery": "Disk read-only. Run Check FAT in Recovery"
     }

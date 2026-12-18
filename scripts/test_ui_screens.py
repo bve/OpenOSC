@@ -5,7 +5,7 @@ AddressSanitizer and UndefinedBehaviorSanitizer:
   python3 scripts/test_ui_screens.py                 # build and run; exit code 1 on a failed gate
   python3 scripts/test_ui_screens.py --screenshots   # also write build/tests/ui_screens/<code>-<screen>.bmp
 
-The Scope (time, FFT and waterfall), its Trigger and Analyze panels, the DMM (digital, analog, live trend
+The Scope (time, FFT and waterfall), its Trigger, Analyze and Channel panels, the DMM (digital, analog, live trend
 and menus), the generator and its panels, the Bode plot, results and table, the decoder's panels,
 table and strip, and a notice, drawn in
 each language of locales/languages.json at 320x240 with the firmware's fonts (test/support/lv_conf.h).

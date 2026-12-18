@@ -1960,8 +1960,8 @@
         "clear_screenshots_notice": "Знімки PNG/BMP у {directory}: {count}",
         "clear_waveforms_notice": "Осцилограми CSV/RAW у {directory}: {count}; інші файли залишаться",
         "scope_card_next_line": {"full": "Наступна лінія", "short": "Наст. лінія"},
-        "scope_analog_zero_hint": "Апаратний нуль входу. Зсуває діапазон АЦП для нових записів.",
-        "scope_analog_zero_hint_held": "Апаратний нуль входу. Застосується після RUN.",
+        "scope_analog_zero_hint": "Апаратний нуль; Up/Down у Положення теж його зсувають. Початковий вигляд (утримання F2) центрує його.",
+        "scope_analog_zero_hint_held": "Апаратний нуль; Up/Down у Положення теж його зсувають. Застосується після RUN.",
         "scope_digital_offset_hint": "Зсуває лише зображення променя. Запис і тригер не змінюються.",
         "msg_check_fat_recovery": "Лише читання. Check FAT у Recovery"
     }
