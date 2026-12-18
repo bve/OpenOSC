@@ -1,4 +1,5 @@
 #include "openosc/storage/fat/checker.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace openosc::fat {
@@ -13,9 +14,21 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
         std::memcpy(entry, buffer_ + i * 32, sizeof entry);
         bool erased = true;
         for (uint8_t value : entry) if (value != 0xff) erased = false;
-        if (erased) {
-            if (!repair) { ++report_.erasedEntries; report_.erasedRoot |= root; }
-            else { std::memset(buffer_ + i * 32, 0, 32); buffer_[i * 32] = 0xe5; changed = true; }
+        // Older repairs wrote E5 followed by zeros even after the end marker.
+        // Windows reports these unused slots as trailing directory entries.
+        const bool oldTail = ended && entry[0] == 0xe5 &&
+            std::all_of(entry + 1, entry + sizeof entry, [](uint8_t b) { return b == 0; });
+        if (erased || oldTail) {
+            if (repair) {
+                std::memset(buffer_ + i * 32, 0, 32);
+                if (!ended) buffer_[i * 32] = 0xe5;
+                changed = true;
+            } else if (erased) {
+                ++report_.erasedEntries;
+                report_.erasedRoot |= root;
+            } else {
+                ++report_.trailingEntries;
+            }
             continue;
         }
         if (!entry[0]) ended = true;
