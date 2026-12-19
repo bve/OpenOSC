@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/ui/components/generator_preview.hpp"
+#include "openosc/ui/components/generator_chips.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/parameter_bar.hpp"
 #include "openosc/ui/components/meter_summary.hpp"
@@ -68,6 +69,7 @@ public:
     WaveformWidget &waveform() { return waveform_; }
     const WaveformWidget &waveform() const { return waveform_; }
     GeneratorPreview &preview() { return preview_; }
+    GeneratorChips &chips() { return chips_; }
     MeterSummary &meterSummary() { return meterSummary_; }
     ScopeFooter &scopeFooter() { return scopeFooter_; }
     const ScopeFooter &scopeFooter() const { return scopeFooter_; }
@@ -117,6 +119,7 @@ private:
     ParameterBar parameters_;
     WaveformWidget waveform_;
     GeneratorPreview preview_;
+    GeneratorChips chips_;
     MeterSummary meterSummary_;
     ScopeFooter scopeFooter_;
     MeterTrend meterTrend_;

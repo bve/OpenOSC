@@ -90,6 +90,14 @@ struct Preferences {
     // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.
     uint8_t swapChannels = 0;
     uint32_t generatorAmplitudeMillivolts = 3000; // ZT706S module; ZT703S keeps level/codes.
+    // ZT703S generator extras (generator::Settings): the sweep and burst, and the output's full scale (the
+    // volts the DAC's code 4095 stands for, 2540 until set from a measurement: the volts shown are
+    // codes x full scale / 4095).
+    uint32_t generatorSweepStartHz = 100, generatorSweepStopHz = 10000;
+    uint16_t generatorSweepTenths = 50, generatorFullScaleMillivolts = 2540;
+    uint8_t generatorSweep = 0, generatorSweepDirection = 0, generatorBurstCycles = 0, generatorBurstIdle = 4;
+    // The Arbitrary waveform file loaded last, its path inside /openosc/AWG ("" none): read again at power-on.
+    char generatorAwgFile[72] = "";
     ScopePreferences scope;
     MeterPreferences meter;
     IdleSettings idle;
@@ -106,6 +114,11 @@ struct Preferences {
                generatorDutyPermille <= generator::Capabilities::MaximumDutyPermille &&
                generatorAmplitudeMillivolts <= generator::Capabilities::amplitudeLimitMillivolts(generator::Shape(generatorShape), generatorMillihertz) &&
                (!generator::Capabilities::AmplitudeStepMillivolts || !(generatorAmplitudeMillivolts % (generator::Capabilities::AmplitudeStepMillivolts ? generator::Capabilities::AmplitudeStepMillivolts : 1))) &&
+               generatorSweep<3 && generatorSweepDirection<3 && generatorSweepStartHz>=1 && generatorSweepStartHz<=10000000 &&
+               generatorSweepStopHz>=1 && generatorSweepStopHz<=10000000 && generatorSweepTenths>=1 && generatorSweepTenths<=6000 &&
+               generatorBurstIdle<=generator::MaximumBurstCycles && generatorBurstCycles<=generator::MaximumBurstCycles &&
+               (!generatorBurstCycles || generatorBurstCycles+generatorBurstIdle<=generator::MaximumBurstCycles) &&
+               generatorFullScaleMillivolts>=1000 && generatorFullScaleMillivolts<=2600 &&
                generatorLevel<4 && generatorSquareDrive<2 && generatorStartup<2 && generatorLastOutput<2 && companionWifiMode()<3 && generatorArrangement.valid() && generatorMinimumCode<=generatorMaximumCode &&
                generatorMaximumCode<=4095 && scope.valid() && meter.valid() && idle.valid() &&
                scope::SamplePlan::calculate(timebaseNs,
@@ -115,6 +128,6 @@ struct Preferences {
 };
 #if defined(__arm__)
 // Several stacks hold a Preferences (the load's candidate and its parse's, the defaults): it must not grow.
-static_assert(sizeof(Preferences) <= 632, "Preferences grew: it sits on the stack");
+static_assert(sizeof(Preferences) <= 728, "Preferences grew: it sits on the stack");
 #endif
 } // namespace openosc

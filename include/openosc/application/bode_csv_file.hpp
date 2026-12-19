@@ -11,10 +11,20 @@ namespace openosc {
 // they ran, the generator's settings that played (its level and DAC codes; the frequency is each point's),
 // the measured points (count of them, the first count of the grid) and whether the sweep reached the end.
 // The points are the caller's and must stay unchanged until the file is no longer busy().
+// The part of the generator's settings the file records (SRAM4 holds two copies of a run: a whole
+// generator::Settings, with its sweep and burst fields, would not fit beside them).
+struct BodeCsvExcitation {
+    generator::Shape shape = generator::Shape::Sine;
+    generator::Level level = generator::Level::Dedicated;
+    uint16_t minimumCode = 0, maximumCode = 0, amplitudeMillivolts = 0;
+    static BodeCsvExcitation of(const generator::Settings &s) {
+        return {s.shape, s.level, s.minimumCode, s.maximumCode, s.amplitudeMillivolts};
+    }
+};
 struct BodeCsvRun {
     scope::BodeSettings settings;
     scope::BodeGrid grid;
-    generator::Settings excitation;
+    BodeCsvExcitation excitation;
     const scope::BodePoint *points = nullptr;
     unsigned count = 0;
     bool complete = false;

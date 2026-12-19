@@ -23,8 +23,42 @@ void ImageBrowserView::list(lv_obj_t *parent,const MenuPalette &palette,const Im
         text(parent,images.location ? images.location : storage::Layout::Screenshots,12,92,280);
         return;
     }
+    if (!images.thumbnail.shown) {
+        for (unsigned i=0;i<images.visible && i<ImageList::Rows;++i)
+            MenuRow(parent,32+i*26,24,images.names[i],images.values[i] ? images.values[i] : "",images.first+i==images.selected,palette); // Five within the menu (ScreenLayout::MenuHeight).
+        return;
+    }
+    // With a thumbnail: the rows on the left, the selected file's waveform in a frame on the right.
+    MenuRow rows[ImageList::Rows];
     for (unsigned i=0;i<images.visible && i<ImageList::Rows;++i)
-        MenuRow(parent,32+i*26,24,images.names[i],images.values[i] ? images.values[i] : "",images.first+i==images.selected,palette); // Five within the menu (ScreenLayout::MenuHeight).
+        rows[i].update(parent,32+i*26,24,images.names[i],images.values[i] ? images.values[i] : "",images.first+i==images.selected,palette,MenuRow::X,162);
+    constexpr int frameX=178,frameY=32,frameW=ImageList::Thumbnail::Columns+4,frameH=96;
+    auto *frame=lv_obj_create(parent);
+    lv_obj_remove_style_all(frame);
+    lv_obj_set_pos(frame,frameX,frameY);
+    lv_obj_set_size(frame,frameW,frameH);
+    lv_obj_set_style_border_width(frame,1,0);
+    lv_obj_set_style_border_color(frame,lv_color_hex(palette.secondary),0);
+    lv_obj_set_style_border_opa(frame,LV_OPA_COVER,0);
+    const auto &thumb=images.thumbnail;
+    if (thumb.low && thumb.high && thumb.columns) {
+        const int top=frameY+6,height=frameH-12;
+        unsigned n=0;
+        const unsigned columns=thumb.columns<ImageList::Thumbnail::Columns ? thumb.columns : ImageList::Thumbnail::Columns;
+        for (unsigned c=0;c<columns;++c) {
+            const lv_value_precise_t x=frameX+2+int(c),high=top+height-int(thumb.high[c])*height/255,low=top+height-int(thumb.low[c])*height/255;
+            if (c&1) { curve_[n++]={x,low}; curve_[n++]={x,high}; }
+            else { curve_[n++]={x,high}; curve_[n++]={x,low}; }
+        }
+        auto *line=lv_line_create(parent);
+        lv_line_set_points(line,curve_,n);
+        lv_obj_set_style_line_color(line,lv_color_hex(palette.accent),0);
+        lv_obj_set_style_line_width(line,1,0);
+    }
+    if (thumb.note) {
+        const bool inside=!(thumb.low && thumb.high);
+        text(parent,thumb.note,frameX+(inside ? 6 : 2),inside ? frameY+38 : frameY+frameH+4,frameW-4);
+    }
 }
 void ImageBrowserView::preview(lv_obj_t *parent,const MenuPalette &palette,const char *name,const uint16_t *pixels, bool fullSize, const char *keys) {
     lv_obj_clean(parent);

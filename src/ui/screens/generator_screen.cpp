@@ -53,8 +53,12 @@ void GeneratorScreen::update(const generator::Snapshot &snapshot) {
     // Arbitrary: the frequency its rate repeats the loaded points at (none loaded: "--").
     const auto &requested = snapshot.requested;
     const bool arbitrary = requested.arbitrary();
-    elements.text(ElementId::Details, tr(arbitrary ? TextId::GeneratorRepetitionRate : TextId::GeneratorSetFrequency));
-    const Rational hertz = !arbitrary ? requested.frequencyHz
+    const bool sweeping = !arbitrary && requested.sweeping();
+    elements.text(ElementId::Details, tr(arbitrary ? TextId::GeneratorRepetitionRate : sweeping ? TextId::GeneratorSweep : TextId::GeneratorSetFrequency));
+    // A sweep shows the frequency it plays now (while it runs), else where it starts.
+    const Rational hertz = sweeping ? (snapshot.enabled && snapshot.applied.actualHz.valid() ? Rational{uint32_t(snapshot.applied.actualHz.value() * 1000 + .5), 1000}
+                                                                                           : Rational{requested.sweepDirection == generator::SweepDirection::Down ? requested.sweepHighHz() : requested.sweepLowHz(), 1})
+                         : !arbitrary ? requested.frequencyHz
                          : snapshot.arbitraryPoints ? Rational{requested.arbitrarySamplesPerSecond, snapshot.arbitraryPoints} : Rational{0, 0};
     const double set = hertz.value();
     const unsigned divisor = set >= 1000000 ? 1000000 : set >= 1000 ? 1000 : 1;
@@ -97,8 +101,31 @@ void GeneratorScreen::values() {
     else if (duty % 10) std::snprintf(params_, sizeof params_, "%u.%u%%", duty / 10, duty % 10);
     else std::snprintf(params_, sizeof params_, "%u%%", duty / 10);
 }
+// The chips: the wave, the level (the duty of a square, the points of an Arbitrary one) and the output
+// as volts, 4095 codes being the full scale set in the output settings (not a measured value).
+void GeneratorScreen::chips() {
+    const auto &s = snapshot_.requested;
+    auto &chip = host_.chips();
+    char amplitude[24] = "--", offset[24] = "--";
+    if (shown_ && !s.arbitrary()) {
+        if (generator::Capabilities::Levels) {
+            if (!generator::Levels::pwm(s)) {
+                const auto codes = generator::Levels::codes(s);
+                const unsigned span = (unsigned(codes.maximum - codes.minimum) * s.fullScaleMillivolts + 2047) / 4095;
+                const unsigned centre = ((unsigned(codes.maximum) + codes.minimum) * s.fullScaleMillivolts + 4095) / 8190;
+                std::snprintf(amplitude, sizeof amplitude, "%u.%02u V", span / 1000, span % 1000 / 10);
+                std::snprintf(offset, sizeof offset, "%u.%02u V", centre / 1000, centre % 1000 / 10);
+            } else std::snprintf(amplitude, sizeof amplitude, "%s", tr(TextId::GeneratorLogic));
+        } else std::snprintf(amplitude, sizeof amplitude, "%u.%u V", s.amplitudeMillivolts / 1000, s.amplitudeMillivolts % 1000 / 100);
+    }
+    chip.set(0, tr(TextId::Wave), shown_ ? tr(shape_) : "--");
+    chip.set(1, tr(s.shape == generator::Shape::Square && !s.arbitrary() ? TextId::Duty : TextId::Level), params_);
+    chip.set(2, tr(TextId::Amplitude), amplitude);
+    chip.set(3, tr(TextId::SettingsOffset), offset);
+}
 void GeneratorScreen::cards() {
     values();
+    chips();
     auto &bar = host_.parameters();
     bar.item(0, TextId::Wave, shape());
     bar.item(1, snapshot_.requested.arbitrary() ? TextId::CounterSampleRate : TextId::Frequency, frequency_);

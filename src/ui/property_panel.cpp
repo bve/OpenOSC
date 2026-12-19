@@ -15,7 +15,51 @@ void ApplicationView::properties(const ui::PropertyList &properties, unsigned se
     browse.reset(selected);
     this->properties(properties, browse);
 }
+// A list in groups (the generator's output settings): the groups down the left, as tiles, the rows
+// of the current group in a panel on the right. The keys are the plain list's: Up and Down walk every
+// row, and the group follows the row.
+void ApplicationView::groupedProperties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator) {
+    menuFrame(properties.title(), true, false);
+    const int key = properties.softKey();
+    if (mode_ == MeasurementMode::Generator) host_.parameters().select(key >= 0 ? unsigned(key) : 2);
+    const unsigned groups = properties.groups(), group = properties.groupOf(navigator.row());
+    char page[24];
+    std::snprintf(page, sizeof page, "%u/%u", group + 1, groups);
+    auto *counter = label(menu_, page, 252, 7);
+    lv_obj_set_size(counter, 40, 16);
+    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
+    constexpr int TileX = 6, TileWidth = 74, TileTop = 30, TilePitch = 34, TileHeight = 30, PanelX = 86;
+    for (unsigned g = 0; g < groups && g < 4; ++g) {
+        const bool current = g == group;
+        auto *tile = lv_obj_create(menu_);
+        lv_obj_remove_style_all(tile);
+        lv_obj_set_pos(tile, TileX, TileTop + int(g) * TilePitch);
+        lv_obj_set_size(tile, TileWidth, TileHeight);
+        lv_obj_set_style_radius(tile, 5, 0);
+        lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(tile, lv_color_hex(current ? menuPalette_.selection : menuPalette_.track), 0);
+        lv_obj_set_style_border_width(tile, current ? 1 : 0, 0);
+        lv_obj_set_style_border_color(tile, lv_color_hex(menuPalette_.accent), 0);
+        auto *name = label(tile, tr(properties.groupName(g)), 0, 0);
+        lv_obj_set_size(name, TileWidth - 8, 18);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(name, lv_color_hex(current ? menuPalette_.text : menuPalette_.secondary), 0);
+        lv_obj_align(name, LV_ALIGN_CENTER, 0, 0);
+    }
+    auto *divider = lv_obj_create(menu_); // A hairline between the groups and their rows.
+    lv_obj_remove_style_all(divider);
+    lv_obj_set_pos(divider, PanelX - 6, TileTop);
+    lv_obj_set_size(divider, 1, 5 * 28 + 4);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(divider, lv_color_hex(menuPalette_.frame), 0);
+    const ui::PropertyRows rows{TileTop + 2, 28, 25, 5};
+    rows.drawGroup(menuContent_, menu_, properties, navigator, menuPalette_, group, PanelX, 304 - PanelX - 8);
+    choice(properties, navigator, 24);
+}
 void ApplicationView::properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator) {
+    if (properties.groups()) { groupedProperties(properties, navigator); return; }
     menuFrame(properties.title(), true, true);
     // The panel's own card (its role, whatever its title says in the language in force), else F4
     // (Analyze) on the Scope and F3 (Params) on the generator.
@@ -58,9 +102,20 @@ void ApplicationView::properties(const ui::PropertyList &properties, const ui::P
     choice(properties, navigator, 24);
 }
 void ApplicationView::choice(const ui::PropertyList &list, const ui::PropertyNavigator &navigator, int top) {
+    generator::Settings option;
+    const bool picture = navigator.mode() == ui::PropertyNavigator::Mode::Choice && list.optionPreview(navigator.row(), navigator.draft(), option);
     if (navigator.mode() == ui::PropertyNavigator::Mode::Choice)
-        choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_);
+        choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_, picture ? 120 : 0);
     else choicePopup_.hide();
+    if (picture) { // The highlighted waveform beside the list.
+        if (!draftPreviewObject_) draftPreviewObject_ = draftPreview_.create(menu_);
+        draftPreview_.panel(menuPalette_.track, menuPalette_.frame);
+        lv_obj_set_pos(draftPreviewObject_, lv_obj_get_width(menu_) - 4 - 114, top + 2);
+        lv_obj_set_size(draftPreviewObject_, 114, 96);
+        lv_obj_set_hidden(draftPreviewObject_, false);
+        draftPreview_.update(option, shown().generator);
+        lv_obj_move_foreground(draftPreviewObject_);
+    }
 }
 void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keys) {
     using K = ui::TextKeyboard;
@@ -143,6 +198,10 @@ void ApplicationView::frequencyEditor(const ui::FrequencyEditor &editor) {
     lv_obj_set_style_text_font(unit, font(24), 0);
     lv_obj_set_size(unit, 60, 32);
     lv_obj_set_style_text_align(unit, LV_TEXT_ALIGN_RIGHT, 0);
+    { // The unit on the digits' baseline.
+        const lv_font_t *big = font(32), *small = font(24);
+        lv_obj_set_y(unit, lv_obj_get_y(value) + (big->line_height - big->base_line) - (small->line_height - small->base_line));
+    }
     plot::Format::quantity(editor.step() / 1000.0, editor.baseUnit(), step, sizeof step);
     ui::MenuRow(menu_, 87, 25, TextId::MsgUnit, editor.unit(), false, menuPalette_);
     ui::MenuRow(menu_, 113, 25, TextId::GainStep, step, true, menuPalette_);

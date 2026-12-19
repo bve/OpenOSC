@@ -58,13 +58,24 @@ bool Settings::valid() const {
     return static_cast<unsigned>(shape) < ShapeCount && frequencyHz.valid() &&
            ArbitraryLimits::rate(arbitrarySamplesPerSecond) &&
            unsigned(level) <= unsigned(Level::Custom) && unsigned(squareDrive) <= unsigned(SquareDrive::Pwm) &&
-           minimumCode <= maximumCode && maximumCode <= 4095 && dutyPermille <= 1000 && amplitudeMillivolts <= 5000;
+           minimumCode <= maximumCode && maximumCode <= 4095 && dutyPermille <= 1000 && amplitudeMillivolts <= 5000 &&
+           unsigned(sweep) <= unsigned(SweepMode::Log) && unsigned(sweepDirection) <= unsigned(SweepDirection::UpDown) &&
+           sweepStartHz >= 1 && sweepStopHz >= 1 && sweepStartHz <= 10000000 && sweepStopHz <= 10000000 &&
+           sweepTenths >= 1 && sweepTenths <= 6000 && fullScaleMillivolts >= 1000 && fullScaleMillivolts <= 2600 &&
+           burstIdle <= MaximumBurstCycles && (!burstCycles || burstCycles + burstIdle <= MaximumBurstCycles) &&
+           // Only the ZT703S DAC sweeps and bursts; not together, not the Arbitrary waveform.
+           ((!sweeping() && !bursting()) || (board::Current::Features.generator != board::GeneratorDriver::SerialModule && !(sweeping() && bursting()) && !arbitrary()));
 }
 bool DacCapabilities::accepts(const Settings &s, uint32_t timerHz) {
     if (!s.valid()) return false;
     if (s.arbitrary()) return DacArbitraryLimits::rate(s.arbitrarySamplesPerSecond, timerHz); // The codes are the waveform's.
+    const Level level = limitLevel(s);
+    if (s.sweeping()) { // The ends: the highest sets the points a cycle (at least MinimumPoints at the fastest update).
+        const double top = double(maximumMillihertz(s.shape, level, timerHz)) / 1000;
+        return s.sweepHighHz() <= top && s.sweepLowHz() >= MinimumMillihertz / 1000.0;
+    }
     const double millihertz = s.frequencyHz.value() * 1000;
-    return millihertz >= MinimumMillihertz && millihertz <= double(maximumMillihertz(s.shape, s.level, timerHz));
+    return millihertz >= MinimumMillihertz && millihertz <= double(maximumMillihertz(s.shape, level, timerHz));
 }
 CodeRange Levels::codes(const Settings &s) {
     if (s.level == Level::Custom) return {s.minimumCode,s.maximumCode};
@@ -82,15 +93,22 @@ bool WaveTable::build(const Settings &settings, uint16_t *samples, size_t count)
     const auto codes=Levels::codes(settings);
     const double span = codes.maximum - codes.minimum;
     constexpr double pi = 3.1415926535897932384626433832795;
+    // A burst table is `burstCycles` cycles then `burstIdle` idle ones of `cycle` samples each (count is
+    // their exact multiple); every other table is one cycle.
+    const size_t cycles = settings.bursting() ? size_t(settings.burstCycles) + settings.burstIdle : 1;
+    if (count % cycles) return false;
+    const size_t cycle = count / cycles;
+    const size_t active = settings.bursting() ? size_t(settings.burstCycles) * cycle : count;
     for (size_t i = 0; i < count; ++i) {
-        const double phase = double(i) / count;
+        const size_t k = i % cycle;
+        const double phase = double(k) / cycle;
         double normalized = 0;
         switch (settings.shape) {
         case Shape::Sine:
             normalized = .5 + .5 * std::sin(2 * pi * phase);
             break;
         case Shape::Square:
-            normalized = i < (uint64_t(count)*settings.dutyPermille+500)/1000 ? 1 : 0;
+            normalized = k < (uint64_t(cycle)*settings.dutyPermille+500)/1000 ? 1 : 0;
             break;
         case Shape::Triangle:
             normalized = phase < .5 ? 2 * phase : 2 - 2 * phase;
@@ -106,11 +124,58 @@ bool WaveTable::build(const Settings &settings, uint16_t *samples, size_t count)
             break;
         case Shape::Arbitrary: break; // Refused above.
         }
+        if (i >= active) normalized = settings.shape == Shape::Sine ? .5 : 0; // Idle: the sine's middle, the others' low level.
         const long value = std::lround(codes.minimum + span * normalized);
         samples[i] = value < codes.minimum   ? codes.minimum
                      : value > codes.maximum ? codes.maximum
                                                     : value;
     }
+    return true;
+}
+// The sweep and the burst, both DAC samples at a chosen number of points a cycle.
+// Sweep: one table for the whole sweep, its points a cycle those the highest frequency allows at the fastest
+// update (the rate then follows the frequency, down to 1 S/s). The plan is the start's.
+// Burst: `burstCycles` + `burstIdle` cycles of `points` samples in the 1024-sample table; `actualHz` is the
+// cycle's frequency, `count` the whole table.
+bool OutputPlan::calculateStreamed(const Settings &settings, uint32_t clock, OutputPlan &output) {
+    const uint32_t minimum = Dac::minimumDivider(clock);
+    const double fastest = double(clock) / minimum; // The fastest update, S/s.
+    const bool sweep = settings.sweeping();
+    const unsigned cycles = sweep ? 1 : unsigned(settings.burstCycles) + settings.burstIdle;
+    const double frequency = sweep ? double(settings.sweepHighHz()) : settings.frequencyHz.value();
+    if (!cycles || !(frequency > 0)) return false;
+    unsigned points = Dac::MaximumPoints / cycles; // Table room.
+    const double reach = fastest / frequency;      // What the update rate allows.
+    if (double(points) > reach) points = unsigned(reach);
+    if (settings.shape == Shape::Triangle) points &= ~1U;
+    if (points < Dac::MinimumPoints) return false;
+    if (!sweep) { // A burst: of the counts that fit, the one whose update period is nearest a whole number of ticks.
+        double best = std::numeric_limits<double>::infinity();
+        unsigned chosen = points;
+        for (unsigned count = points, tried = 0; count >= Dac::MinimumPoints && tried < 200; --count) {
+            if (settings.shape == Shape::Triangle && (count & 1)) continue;
+            ++tried;
+            const double divider = std::round(double(clock) / (frequency * count));
+            if (divider < minimum) continue;
+            const double error = std::fabs(double(clock) / (divider * count) - frequency);
+            if (error >= best) continue;
+            best = error; chosen = count;
+            if (!error) break;
+        }
+        points = chosen;
+    }
+    OutputPlan candidate;
+    candidate.count = uint16_t(points * cycles);
+    const unsigned high = (points * settings.dutyPermille + 500) / 1000;
+    if (settings.shape == Shape::Square && settings.dutyPermille && settings.dutyPermille < 1000 && (!high || high == points)) return false;
+    Rational start = sweep ? Rational{settings.sweepDirection == SweepDirection::Down ? settings.sweepHighHz() : settings.sweepLowHz(), 1} : settings.frequencyHz;
+    Rational rate;
+    if (!updateRate(start, points, rate) || !TimerPlan::calculate(clock, rate, candidate.timer, minimum)) return false;
+    uint64_t numerator = candidate.timer.actualHz.numerator, denominator = uint64_t(candidate.timer.actualHz.denominator) * points;
+    const uint64_t reduced = std::gcd(numerator, denominator);
+    candidate.actualHz = {numerator / reduced, denominator / reduced};
+    candidate.points = uint16_t(points);
+    output = candidate;
     return true;
 }
 bool OutputPlan::calculate(const Settings &settings, uint32_t clock, OutputPlan &output, unsigned points) {
@@ -127,8 +192,10 @@ bool OutputPlan::calculate(const Settings &settings, uint32_t clock, OutputPlan 
         output = candidate;
         return true;
     }
-    if (settings.frequencyHz.value()*1000>DacCapabilities::maximumMillihertz(settings.shape,settings.level,clock))
+    const Level limitLevel = Dac::limitLevel(settings);
+    if (!settings.sweeping() && settings.frequencyHz.value()*1000>DacCapabilities::maximumMillihertz(settings.shape,limitLevel,clock))
         return false;
+    if (settings.sweeping() || settings.bursting()) return calculateStreamed(settings, clock, output);
     candidate.pwm = Levels::pwm(settings);
     if (candidate.pwm) {
         if (!TimerPlan::calculate(clock, settings.frequencyHz, candidate.timer, 2))

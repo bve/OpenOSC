@@ -61,6 +61,11 @@ void InstrumentState::capture(const generator::Settings &actual, Preferences &pr
     prefs_.generatorDutyPermille = actual.dutyPermille;
     prefs_.generatorAmplitudeMillivolts = actual.amplitudeMillivolts;
     prefs_.generatorArbitraryRate = actual.arbitrarySamplesPerSecond;
+    prefs_.generatorSweep = uint8_t(actual.sweep); prefs_.generatorSweepDirection = uint8_t(actual.sweepDirection);
+    prefs_.generatorSweepStartHz = actual.sweepStartHz; prefs_.generatorSweepStopHz = actual.sweepStopHz;
+    prefs_.generatorSweepTenths = actual.sweepTenths;
+    prefs_.generatorBurstCycles = actual.burstCycles; prefs_.generatorBurstIdle = actual.burstIdle;
+    prefs_.generatorFullScaleMillivolts = actual.fullScaleMillivolts;
 }
 generator::Settings InstrumentState::generator(const Preferences &p) {
     generator::Settings result;
@@ -73,6 +78,11 @@ generator::Settings InstrumentState::generator(const Preferences &p) {
     result.dutyPermille = p.generatorDutyPermille;
     result.amplitudeMillivolts = uint16_t(p.generatorAmplitudeMillivolts);
     result.arbitrarySamplesPerSecond = p.generatorArbitraryRate;
+    result.sweep = generator::SweepMode(p.generatorSweep); result.sweepDirection = generator::SweepDirection(p.generatorSweepDirection);
+    result.sweepStartHz = p.generatorSweepStartHz; result.sweepStopHz = p.generatorSweepStopHz;
+    result.sweepTenths = p.generatorSweepTenths;
+    result.burstCycles = p.generatorBurstCycles; result.burstIdle = p.generatorBurstIdle;
+    result.fullScaleMillivolts = p.generatorFullScaleMillivolts;
     return result;
 }
 } // namespace openosc

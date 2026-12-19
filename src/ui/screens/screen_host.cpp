@@ -116,6 +116,7 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
     // The DMM's jacks line over the dial too (analog: at its top right, the frequency drawn under it).
     lv_obj_move_to_index(elements_.get(ElementId::Details), int32_t(lv_obj_get_index(dial)));
     meterCards_.create(parameters_);
+    chips_.create(root_);
     decodeTable_.create(root_); // Two objects for the decoder, hidden until it shows.
     decodeStrip_.create(root_);
     waveform_.inlineScales(theme.layout == LayoutPreset::Legacy);
@@ -137,6 +138,7 @@ void ScreenHost::activate(MeasurementMode mode) {
     functionIcon_.visible(false);
     dial_.visible(false);
     meterCards_.visible(false);
+    chips_.visible(false); // placeGenerator() shows them on the generator screen.
     decodeTable_.hide(); decodeStrip_.hide(); // The Scope places them again (placeScope).
     if (mode != MeasurementMode::Oscilloscope) parameters_.untinted(); // Channel colours are the Scope's cards' alone.
     const auto &theme = this->theme();
@@ -287,11 +289,21 @@ void ScreenHost::placeGenerator() {
         const int y = frequency.y + offset;
         place(id, y, std::min<int>(t[unsigned(id)].height, frequency.bottom() + 1 - y));
     };
+    chips_.colors(theme());
+    preview_.panel(theme().panel, theme().grid);
+    chips_.place(12, frequency.y + ScreenLayout::GeneratorChips, 296, ScreenLayout::GeneratorChipHeight);
     in(ElementId::Details, ScreenLayout::GeneratorTitle);
     in(ElementId::Reading, ScreenLayout::GeneratorDigits);
     in(ElementId::Unit, ScreenLayout::GeneratorUnit);
+    { // The unit on the digits' baseline, whatever the fonts of the theme.
+        auto *digits = elements_.get(ElementId::Reading), *unit = elements_.get(ElementId::Unit);
+        const auto *digitFont = lv_obj_get_style_text_font(digits, LV_PART_MAIN), *unitFont = lv_obj_get_style_text_font(unit, LV_PART_MAIN);
+        const int baseline = frequency.y + ScreenLayout::GeneratorDigits + digitFont->line_height - digitFont->base_line;
+        lv_obj_set_y(unit, baseline - (unitFont->line_height - unitFont->base_line));
+        lv_obj_set_height(unit, unitFont->line_height);
+    }
     in(ElementId::Measurements, ScreenLayout::GeneratorApplied);
-    place(ElementId::Preview, preview.y, preview.height);
+    place(ElementId::Preview, preview.y + 2, preview.height - 4);
     buttons(generatorSpans_[unsigned(GeneratorBlock::Buttons)].y);
     lv_obj_set_hidden(elements_.get(ElementId::Parameters), false);
 }
@@ -301,6 +313,7 @@ void ScreenHost::overlay(bool parameters) {
     meterSummary_.visible(false); // Its frequency is not on the panel (MeterScreen shows it again).
     functionIcon_.visible(false);
     dial_.visible(false);
+    chips_.visible(false);
     for (unsigned i = 0; i < ElementCount; ++i) {
         const auto id = ElementId(i);
         lv_obj_set_hidden(elements_.get(id), id != ElementId::Status && !(parameters && id == ElementId::Parameters));

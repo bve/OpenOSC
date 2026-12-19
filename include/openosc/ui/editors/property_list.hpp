@@ -20,6 +20,11 @@ public:
     virtual const generator::Settings *preview() const { return nullptr; }
     // With an Arbitrary preview: the loaded waveform's codes (null: none), their count and revision.
     virtual const uint16_t *previewSamples(unsigned &points, uint32_t &revision) const { points = 0; revision = 0; return nullptr; }
+    // Groups (a side list of categories and the rows of the current one): 0, the default, is the plain
+    // list. A group's rows follow one another; groupName() is its text.
+    virtual unsigned groups() const { return 0; }
+    virtual TextId groupName(unsigned) const { return TextId::Count; }
+    virtual unsigned groupOf(unsigned) const { return 0; }
     virtual unsigned count() const = 0;
     virtual PropertyKind kind(unsigned row) const = 0;
     // The row's name: a localized text (whose shorter versions MenuRow may take), or Count when the
@@ -31,6 +36,9 @@ public:
     // Choice: how many options, which one is current, their names. Toggle: two, Off and On.
     virtual unsigned options(unsigned row) const { return kind(row) == PropertyKind::Toggle ? 2 : 0; }
     virtual unsigned option(unsigned) const { return 0; }
+    // A Choice whose options are waveforms: the output as option `index` would make it, for a picture
+    // beside the open list. False, the default: no picture.
+    virtual bool optionPreview(unsigned, unsigned, generator::Settings &) const { return false; }
     virtual void optionName(unsigned row, unsigned index, char *output, size_t capacity) const;
     // Makes option `index` current; false when the list refuses it (notice() says why). By
     // default by stepping adjust() towards it.

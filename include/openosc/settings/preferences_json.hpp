@@ -17,7 +17,7 @@ public:
     // Scope's and the DMM's Adjustment pop-ups (GitHub #395, #418): their slots take 48 string bytes.
     // The optional companion object uses part of the shared reserve. The layout tests check
     // combined slot and string headroom without enlarging the SRAM4 workspace.
-    static constexpr size_t DocumentSlots = 343, StringBytes = 3360, StringReserve = 136;
+    static constexpr size_t DocumentSlots = 345, StringBytes = 3320, StringReserve = 40;
     static bool parse(const char* input, size_t bytes, Preferences& output);
     // Pretty when it fits `capacity`, else compact; 0 when neither fits (no field is dropped).
     static size_t encode(const Preferences& values, char* output, size_t capacity,bool pretty=true);

@@ -23,6 +23,34 @@
             "note": "Battery text while charging (status bar, about 30 px)"
         },
         "generator_preview": "PREVIEW",
+        "generator_periods": "Periods x{count}",
+        "generator_sweep": "Sweep",
+        "generator_sweep_start": "Sweep start",
+        "generator_sweep_stop": "Sweep stop",
+        "generator_sweep_time": "Sweep time",
+        "generator_sweep_direction": "Direction",
+        "generator_sweep_up": "Up",
+        "generator_sweep_down": "Down",
+        "generator_sweep_updown": "Up-down",
+        "generator_sweep_log": "Log",
+        "generator_burst_cycles": "Burst cycles",
+        "generator_burst_idle": "Burst idle",
+        "awg_select_title": "Arbitrary waveform",
+        "awg_select_action": "Switch output to it",
+        "awg_select_notice": "The output plays another waveform now. Switch it to the loaded file?",
+        "awg_rate_title": "Sample rate",
+        "awg_rate_action": "Use {rate}",
+        "awg_rate_notice": {
+            "full": "The file name suggests {rate}; now {current}. Use the suggested rate?",
+            "args": [
+                "rate",
+                "current"
+            ]
+        },
+        "generator_logic": "Logic",
+        "generator_group_burst": "Burst",
+        "generator_group_calibrate": "Calibrate",
+        "generator_full_scale": "Full scale",
         "decode_detail_hint": {
             "full": "DETAIL  Up/Down scroll  MENU/F4 back",
             "note": "Up/Down, MENU and F4 are key names"

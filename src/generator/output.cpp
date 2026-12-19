@@ -1,6 +1,8 @@
 #include "openosc/generator/output.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/interrupts.hpp"
+#include <cmath>
+#include <numeric>
 
 namespace openosc::generator {
 namespace {
@@ -159,6 +161,7 @@ bool Output::apply() {
         BDMA2_Channel0->CCR |= BDMA_CCR_EN;
         Board::delay(1);
         TIM6->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+        sweepBegin_ = sweepLast_ = sweepShown_ = Board::milliseconds();
     }
     enabled_ = true;
     status_ = DataStatus::Ok;
@@ -264,7 +267,57 @@ void Output::reference(bool allowed) {
 // error stops the channel: the output is halted, OFF, HardwareError, and the stop counted once
 // (faults(): the UI's toast, SCPI's -240). Never restarted here: the same rate would underrun again,
 // and the reference neither (referenceHeld_) until the user's explicit OFF.
+// The sweep: every 10 ms TIM6's prescaler and reload follow the sweep's position (the table stays; its
+// samples a cycle, plan_.points, are fixed for the whole sweep), so the frequency is the update rate over
+// those samples. The registers are preloaded: a change takes hold at the next update, never inside one.
+// plan_.actualHz follows about every 100 ms, for the screen.
+void Output::stepSweep() {
+    const uint32_t now = Board::milliseconds();
+    if (now - sweepLast_ < 10) return;
+    sweepLast_ = now;
+    const auto &s = settings_;
+    const double pass = double(s.sweepTenths) * 100.0; // Milliseconds a pass.
+    const double elapsed = double(now - sweepBegin_);
+    double position = std::fmod(elapsed, s.sweepDirection == SweepDirection::UpDown ? 2 * pass : pass) / pass; // 0..1 (0..2 up and down).
+    if (s.sweepDirection == SweepDirection::Down) position = 1 - position;
+    else if (s.sweepDirection == SweepDirection::UpDown && position > 1) position = 2 - position;
+    const double low = s.sweepLowHz(), high = s.sweepHighHz();
+    const double frequency = s.sweep == SweepMode::Log ? low * std::pow(high / low, position) : low + (high - low) * position;
+    const double rate = std::round(frequency * plan_.points);
+    if (!(rate >= 1) || rate > 4294967295.0) return;
+    TimerPlan timer;
+    if (!TimerPlan::calculate(timerHz_, {uint32_t(rate), 1}, timer, DacCapabilities::minimumDivider(timerHz_))) return;
+    TIM6->PSC = timer.prescaler;
+    TIM6->ARR = timer.reload;
+    plan_.timer = timer;
+    if (now - sweepShown_ >= 100) {
+        sweepShown_ = now;
+        uint64_t numerator = timer.actualHz.numerator, denominator = uint64_t(timer.actualHz.denominator) * plan_.points;
+        const uint64_t reduced = std::gcd(numerator, denominator);
+        plan_.actualHz = {numerator / reduced, denominator / reduced};
+    }
+}
+// The jack nobody drives (the generator off, no reference, no serial output): PA6 is held low, not left
+// floating. A floating jack picks up the scope's 20 kHz offset PWM (TIM8) and shows it on the terminal.
+// The probe lease tells that no other user holds the jack; it is let go at once. A user that takes the
+// jack (the output, the reference) sets its own mode; if the lease is taken without it, the pin is let go.
+void Output::parkJack() {
+    PeripheralLease probe;
+    const bool free = resources_.acquire(PeripheralResources::OutputJack, probe);
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    const bool parked = ((GPIOA->MODER >> 12) & 3U) == 1U;
+    if (free && !parked) {
+        GPIOA->BSRR = GPIO_PIN_6 << 16;
+        GPIO_InitTypeDef pin{};
+        pin.Pin = GPIO_PIN_6;
+        pin.Mode = GPIO_MODE_OUTPUT_PP;
+        pin.Pull = GPIO_NOPULL;
+        pin.Speed = GPIO_SPEED_FREQ_LOW;
+        HAL_GPIO_Init(GPIOA, &pin);
+    } else if (!free && parked) floatJack();
+}
 void Output::service() {
+    if (enabled_ && !plan_.pwm && settings_.sweeping() && plan_.points) stepSweep();
     if (enabled_ && !plan_.pwm && ((BDMA2->ISR & BDMA_FLAG_TE0) || (DAC2->SR & DAC_SR_DMAUDR1))) {
         const auto fault = (BDMA2->ISR & BDMA_FLAG_TE0) ? OutputFault::Transfer : OutputFault::Underrun;
         if (!halt())
@@ -274,5 +327,6 @@ void Output::service() {
         referenceHeld_ = true;
         stopped(fault);
     }
+    if (!enabled_ && !referenceOn_) parkJack();
 }
 } // namespace openosc::generator
