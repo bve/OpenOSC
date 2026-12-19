@@ -12,5 +12,8 @@ struct PropertyRows {
     void draw(MenuContent &content, lv_obj_t *parent, const PropertyList &list, const PropertyNavigator &navigator,
               const MenuPalette &palette) const;
     unsigned first(unsigned row) const { return row / visible * visible; }
+    // The rows of one group (PropertyList::groups()) in a column at x of `width`: all of them, `pitch` apart.
+    void drawGroup(MenuContent &content, lv_obj_t *parent, const PropertyList &list, const PropertyNavigator &navigator,
+                   const MenuPalette &palette, unsigned group, int x, int width) const;
 };
 } // namespace openosc::ui

@@ -3,6 +3,23 @@
 #include <cstdio>
 
 namespace openosc::ui {
+void PropertyRows::drawGroup(MenuContent &content, lv_obj_t *parent, const PropertyList &list, const PropertyNavigator &navigator,
+                             const MenuPalette &palette, unsigned group, int x, int width) const {
+    unsigned shown = 0;
+    for (unsigned i = 0; i < list.count() && shown < visible; ++i) {
+        if (list.groupOf(i) != group) continue;
+        char name[96], current[96], value[104];
+        list.name(i, name, sizeof name);
+        list.value(i, current, sizeof current);
+        const auto kind = list.kind(i);
+        const bool editing = i == navigator.row() && navigator.mode() == PropertyNavigator::Mode::Number;
+        std::snprintf(value, sizeof value, editing ? "< %s >" : "%s", kind == PropertyKind::Page && !current[0] ? ">" : current);
+        const TextId id = list.nameId(i);
+        auto &row = content.nextRow();
+        row.update(parent, top + int(shown++) * pitch, height, id != TextId::Count ? TextCandidates::of(id) : TextCandidates::of(name),
+                   value, i == navigator.row(), palette, x, width, MenuRow::Trail{});
+    }
+}
 void PropertyRows::draw(MenuContent &content, lv_obj_t *parent, const PropertyList &list, const PropertyNavigator &navigator,
                         const MenuPalette &palette) const {
     const unsigned start = first(navigator.row());

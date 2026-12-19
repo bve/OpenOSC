@@ -243,6 +243,30 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!generator["last_output"].is<bool>()) return false;
         candidate.generatorLastOutput=generator["last_output"].as<bool>();
     }
+    if (generator.containsKey("awg_file")) { // The waveform loaded last (a path in /openosc/AWG).
+        if (!generator["awg_file"].is<const char *>()) return false;
+        const char *file = generator["awg_file"];
+        if (std::strlen(file) >= sizeof candidate.generatorAwgFile) return false;
+        std::strcpy(candidate.generatorAwgFile, file);
+    }
+    if (generator.containsKey("stream")) { // ZT703S: sweep mode and direction, start, stop, tenths of a second, burst cycles and idle, full scale mV.
+        if (!generator["stream"].is<const char *>()) return false;
+        uint32_t field[8] = {};
+        unsigned count = 0;
+        const char *text = generator["stream"];
+        while (*text && count < 8) { // Eight decimal numbers separated by commas.
+            if (*text < '0' || *text > '9') return false;
+            uint32_t value = 0;
+            while (*text >= '0' && *text <= '9') { value = value * 10 + uint32_t(*text - '0'); if (value > 100000000U) return false; ++text; }
+            field[count++] = value;
+            if (*text == ',') ++text;
+            else if (*text) return false;
+        }
+        if (count != 8 || *text) return false;
+        candidate.generatorSweep = field[0]; candidate.generatorSweepDirection = field[1];
+        candidate.generatorSweepStartHz = field[2]; candidate.generatorSweepStopHz = field[3]; candidate.generatorSweepTenths = field[4];
+        candidate.generatorBurstCycles = field[5]; candidate.generatorBurstIdle = field[6]; candidate.generatorFullScaleMillivolts = field[7] > 2600 ? 2540 : field[7]; // Above what the output reaches (3300 was an unmeasured default).
+    }
     if (generator.containsKey("reference_output")) {
         if (!generator["reference_output"].is<bool>()) return false;
         candidate.generatorReference = generator["reference_output"].as<bool>();
@@ -324,6 +348,15 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["generator"]["startup_output"] = generatorStartups[values.generatorStartup];
     document["generator"]["last_output"] = bool(values.generatorLastOutput);
     if (!values.generatorReference) document["generator"]["reference_output"] = false;
+    if (values.generatorSweep || values.generatorBurstCycles || values.generatorFullScaleMillivolts != 2540 || values.generatorSweepStartHz != 100 ||
+        values.generatorSweepStopHz != 10000 || values.generatorSweepTenths != 50 || values.generatorBurstIdle != 4 || values.generatorSweepDirection) {
+        char stream[64]; // One text value: a single slot of the document.
+        std::snprintf(stream, sizeof stream, "%u,%u,%lu,%lu,%u,%u,%u,%u", unsigned(values.generatorSweep), unsigned(values.generatorSweepDirection),
+                      (unsigned long)(values.generatorSweepStartHz), (unsigned long)(values.generatorSweepStopHz), unsigned(values.generatorSweepTenths),
+                      unsigned(values.generatorBurstCycles), unsigned(values.generatorBurstIdle), unsigned(values.generatorFullScaleMillivolts));
+        document["generator"]["stream"] = stream; // Copied into the document. Written only when set: default files stay as they were.
+    }
+    if (values.generatorAwgFile[0]) document["generator"]["awg_file"] = values.generatorAwgFile; // Copied into the document.
     arrangement(document["generator"].as<JsonObject>(), "arrangement", values.generatorArrangement);
     document["generator"]["minimum_code"] = values.generatorMinimumCode;
     document["generator"]["maximum_code"] = values.generatorMaximumCode;

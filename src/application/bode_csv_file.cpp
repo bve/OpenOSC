@@ -67,8 +67,9 @@ public:
     void millihertz(uint64_t value) { char t[32]; if (Decimal::fraction(value, 1000, t, sizeof t, 3)) put(t); }
     void fixed(double value, unsigned decimals) { char t[48]; if (Decimal::fixed(value, decimals, t, sizeof t)) put(t); }
     void key(const char *name) { put("# "); put(name); put('='); }
-    void codes(const generator::Settings &settings, uint64_t millihertz) {
-        generator::Settings at = settings;
+    void codes(const BodeCsvExcitation &settings, uint64_t millihertz) {
+        generator::Settings at;
+        at.shape = settings.shape; at.level = settings.level; at.minimumCode = settings.minimumCode; at.maximumCode = settings.maximumCode;
         at.frequencyHz = {uint32_t(millihertz), 1000}; // The Dedicated sine's codes change at 1 kHz.
         const auto range = generator::Levels::codes(at);
         integer(range.minimum); put('-'); integer(range.maximum);

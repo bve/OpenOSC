@@ -82,6 +82,8 @@ private:
     void releaseStopped();
     bool startReference();
     void stopReference();
+    void stepSweep();
+    void parkJack(); // The idle jack held low (the offset PWM would show on it floating).
     void stopped(OutputFault fault); // A stop the output made by itself: counted, for one report each.
     PeripheralResources &resources_;
     BusClient *client_ = nullptr;
@@ -94,6 +96,7 @@ private:
     PeripheralLease referenceLease_; // The jack alone, while the reference drives it.
     bool referenceOn_ = false;
     bool referenceHeld_ = false; // A fault or refusal since the last explicit OFF: no reference.
+    uint32_t sweepBegin_ = 0, sweepLast_ = 0, sweepShown_ = 0; // Milliseconds: the sweep's start, its last step, its last report.
     uint32_t timerHz_ = 0; // The clock last read at a boundary (readClock).
     DataStatus status_ = DataStatus::NoData;
     uint32_t faults_ = 0;

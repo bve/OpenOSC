@@ -25,6 +25,7 @@ public:
 private:
     void values(); // The cards' values from the last output: shape, frequency, duty or level.
     void cards();  // The screen's own four cards (Main).
+    void chips();  // The four chips under the frequency: wave, level or duty, amplitude, offset.
     generator::Snapshot snapshot_;
     SoftKeys keys_;
     TextRef shape() const { return shown_ ? TextRef(shape_) : TextRef("--"); } // The card's shape: its short name.

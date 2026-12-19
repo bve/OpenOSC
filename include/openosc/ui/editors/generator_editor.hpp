@@ -11,7 +11,8 @@ namespace openosc::ui {
 class GeneratorEditor final : public PropertyList {
 public:
     // File: the AWG file list, Layout: GENERATOR LAYOUT, OutputSettings: its page (each opened by MENU or Right).
-    enum class Row : uint8_t { Shape, Duty, Level, Amplitude, MinimumCode, MaximumCode, Preset, Frequency, Drive, Layout, File, OutputSettings };
+    enum class Row : uint8_t { Shape, Duty, Level, Amplitude, MinimumCode, MaximumCode, Preset, Frequency, Drive, Layout, File, OutputSettings,
+                           Span, Centre, SweepMode, SweepStart, SweepStop, SweepTime, SweepDirection, BurstCycles, BurstIdle, FullScale };
     enum class Page : uint8_t { Wave, Parameters, Output };
     // The loaded Arbitrary waveform as the panel shows it (generator::Snapshot) and the file it came
     // from (empty: none, or not a file).
@@ -60,11 +61,18 @@ public:
     void beginEdit(unsigned) override { checkpoint_ = draft_; }
     bool edited(unsigned, int32_t) const override { return !draft_.settings.same(checkpoint_.settings); }
     void cancelEdit(unsigned, int32_t) override { draft_ = checkpoint_; }
+    bool optionPreview(unsigned row, unsigned option, generator::Settings &output) const override;
+    unsigned groups() const override { return page_ == Page::Output && generator::Capabilities::Levels ? 4 : 0; }
+    TextId groupName(unsigned group) const override;
+    unsigned groupOf(unsigned row) const override;
     unsigned count() const override;
     PropertyKind kind(unsigned row) const override;
     TextId nameId(unsigned row) const override;
 private:
     void limit(); // Frequency and amplitude within what the shape allows.
+    unsigned millivolts(unsigned codes) const; // DAC codes at the output, from the full scale.
+    int voltStep() const;                      // 0.05 V as DAC codes.
+    void shiftCodes(int span, int centre); // Amplitude and offset as DAC codes: the span and the centre move by these.
     void driveText(char *output, size_t capacity) const; // Square out's value: the choice and the path it gives.
     struct Draft {
         generator::Settings settings;

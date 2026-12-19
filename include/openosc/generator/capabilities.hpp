@@ -23,6 +23,7 @@ struct ModuleCapabilities {
     static uint64_t maximumMillihertz(Shape shape, Level = Level::Dedicated, uint32_t = 0) {
         return shape == Shape::Sine || shape == Shape::Arbitrary ? 10000000000ULL : shape == Shape::Sawtooth ? 200000000ULL : 2000000000ULL;
     }
+    static Level limitLevel(const Settings &s) { return s.level; }
     static bool duty(Shape shape) { return shape == Shape::Square; }
     static uint16_t amplitudeLimitMillivolts(Shape shape, uint64_t millihertz) { return ModuleWave::limitMillivolts(shape, millihertz); }
     // An Arbitrary waveform's level: its codes, each sent as the module's nearest byte (nominal volts).
@@ -95,7 +96,11 @@ struct LevelText {
         }
         const char *caption = Levels::label(s.level);
         const auto range = Levels::codes(s);
-        const i18n::Integer low{long(range.minimum)}, high{long(range.maximum)};
+        // Volts at the output: 4095 codes are the full scale set in the output settings.
+        char low[16], high[16];
+        const unsigned lowMv = (unsigned(range.minimum) * s.fullScaleMillivolts + 2047) / 4095, highMv = (unsigned(range.maximum) * s.fullScaleMillivolts + 2047) / 4095;
+        std::snprintf(low, sizeof low, "%u.%02u", lowMv / 1000, lowMv % 1000 / 10);
+        std::snprintf(high, sizeof high, "%u.%02u V", highMv / 1000, highMv % 1000 / 10);
         if (!caption) i18n::format<i18n::TextId::LevelCustomRange>(output, capacity, low, high);
         else if (Levels::pwm(s)) i18n::format<i18n::TextId::LevelPwmLabel>(output, capacity, caption);
         else i18n::format<i18n::TextId::LevelDacLabel>(output, capacity, low, high, caption);

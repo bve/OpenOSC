@@ -169,6 +169,7 @@ struct Drives {
     static generator::Settings excitation(const generator::Settings &gen, Drive drive, uint16_t low, uint16_t high) {
         auto s = gen;
         s.shape = generator::Shape::Sine;
+        s.sweep = generator::SweepMode::Off; s.burstCycles = 0; // The Bode sweep is its own: never the generator's sweep or burst.
         if (!Levels) return s;
         if (drive == Drive::Dedicated) s.level = generator::Level::Dedicated;
         else if (drive == Drive::Low) s.level = generator::Level::Low;
@@ -593,7 +594,7 @@ void ApplicationController::saveBodeCsv(uint32_t now) {
     if (csv.busy()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgBodeACsvIsBeingSaved), now); return; }
     if (s.sweep.running() || !s.measured) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgBodeNothingFinishedToSave), now); return; }
     BodeCsvRun run;
-    run.settings = s.run; run.grid = s.sweep.grid(); run.excitation = s.excitation;
+    run.settings = s.run; run.grid = s.sweep.grid(); run.excitation = BodeCsvExcitation::of(s.excitation);
     run.points = s.points; run.count = s.measured; run.complete = s.sweep.state() == Sweep::State::Done && s.measured == s.sweep.count();
     if (!csv.start(fs_, run)) {
         char text[128]; i18n::format<TextId::BodeCsvNotSaved>(text, sizeof text, csv.errorText() ? csv.errorText() : tr(TextId::Refused));

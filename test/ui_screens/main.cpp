@@ -1194,6 +1194,20 @@ int main(int argc, char **argv) {
         output.status = DataStatus::Ok; output.applied.actualHz = {1000, 1};
         view.generator(output);
         shot(display);
+        // The main screen with a sweep and a burst set (the preview shows them).
+        {
+            generator::Snapshot swept = output;
+            swept.requested.sweep = generator::SweepMode::Log; swept.requested.sweepStartHz = 20; swept.requested.sweepStopHz = 20000;
+            begin("generator-sweep-main");
+            view.generator(swept);
+            shot(display);
+            generator::Snapshot burst = output;
+            burst.requested.burstCycles = 4; burst.requested.burstIdle = 4;
+            begin("generator-burst-main");
+            view.generator(burst);
+            shot(display);
+            view.generator(output);
+        }
         begin("generator-wave");
         ui::GeneratorEditor wave;
         wave.begin(output.requested, ui::GeneratorEditor::Page::Wave);
@@ -1207,6 +1221,42 @@ int main(int argc, char **argv) {
         wave.begin(output.requested, ui::GeneratorEditor::Page::Output);
         view.properties(wave, 0);
         shot(display);
+        // The ZT703S sweep and burst rows of OUTPUT SETTINGS (pages 3 and 4), with a sweep and a burst set.
+        {
+            auto swept = output.requested;
+            swept.sweep = generator::SweepMode::Log; swept.sweepStartHz = 20; swept.sweepStopHz = 20000; swept.sweepTenths = 100;
+            begin("generator-sweep");
+            wave.begin(swept, ui::GeneratorEditor::Page::Output);
+            view.properties(wave, 6);
+            shot(display);
+            auto burst = output.requested;
+            burst.burstCycles = 5; burst.burstIdle = 5;
+            begin("generator-burst");
+            wave.begin(burst, ui::GeneratorEditor::Page::Output);
+            view.properties(wave, 10);
+            shot(display);
+        }
+        // The AWG list with the selected file's thumbnail, and its Full scale row (page 5).
+        {
+            begin("generator-fullscale");
+            wave.begin(output.requested, ui::GeneratorEditor::Page::Output);
+            view.properties(wave, 12);
+            shot(display);
+            static uint8_t low[ui::ImageList::Thumbnail::Columns], high[ui::ImageList::Thumbnail::Columns];
+            for (unsigned i = 0; i < ui::ImageList::Thumbnail::Columns; ++i) {
+                const double phase = double(i) / ui::ImageList::Thumbnail::Columns * 6.2831853 * 2;
+                low[i] = uint8_t(127 + 120 * std::sin(phase)) - 2; high[i] = uint8_t(low[i] + 4);
+            }
+            ui::ImageList awg;
+            static const char *names[] = {"../", "SINE_SWEEP.CSV", "TRIANGLE.CSV", "ECG_LONG_NAME_EXAMPLE.CSV", "PULSE.CSV"};
+            static const char *values[] = {"", "2 KiB", "1 KiB", "9 KiB", "512 B"};
+            for (unsigned i = 0; i < 5; ++i) { awg.names[i] = names[i]; awg.values[i] = values[i]; }
+            awg.visible = 5; awg.total = 5; awg.selected = 1;
+            awg.thumbnail = {true, low, high, ui::ImageList::Thumbnail::Columns, "480 total points"};
+            begin("awg-list");
+            view.awgFiles(awg);
+            shot(display);
+        }
         // Bode: the plot, its results, its table.
         fresh();
         state.mode = MeasurementMode::Oscilloscope;

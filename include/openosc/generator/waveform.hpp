@@ -15,6 +15,12 @@ enum class Level : uint8_t { Dedicated, Low, High, Custom };
 // How a Dedicated square leaves the ZT703S: Factory as GEN 703S apply 2406E65C (DAC samples 0/4000
 // below 1 kHz, TIM13 PWM from 1 kHz), or Pwm at every frequency (no DAC stream, exact duty).
 enum class SquareDrive : uint8_t { Factory, Pwm };
+// ZT703S frequency sweep and burst (kept for the session, not in the settings file). A sweep plays one
+// table at a changing update rate; a burst is a table holding `burstCycles` cycles and `burstIdle`
+// idle cycles. Both play from the DAC (a Dedicated square too, never the PWM).
+enum class SweepMode : uint8_t { Off, Linear, Log };
+enum class SweepDirection : uint8_t { Up, Down, UpDown };
+inline constexpr unsigned MaximumBurstCycles = 36; // Cycles and idle together: 28 points a cycle in the 1024-point table.
 struct Settings {
     Shape shape = Shape::Sine;
     Level level = Level::Dedicated;
@@ -25,11 +31,25 @@ struct Settings {
     // The Arbitrary waveform's sample rate (S/s): its own setting, so the other shapes keep their
     // frequency. The waveform repeats at arbitrarySamplesPerSecond / points (ArbitraryLimits).
     uint32_t arbitrarySamplesPerSecond = 1024000;
+    SweepMode sweep = SweepMode::Off;
+    SweepDirection sweepDirection = SweepDirection::Up;
+    uint32_t sweepStartHz = 100, sweepStopHz = 10000;
+    uint16_t sweepTenths = 50; // One pass, in tenths of a second.
+    uint8_t burstCycles = 0, burstIdle = 4; // 0 cycles: no burst.
+    // What code 4095 stands for, in millivolts (the volts the screens show: codes x this / 4095). Not measured
+    // by the firmware: 2540, measured on one unit with a scope, until the user sets it from a measurement.
+    uint16_t fullScaleMillivolts = 2540;
+    bool sweeping() const { return sweep != SweepMode::Off; }
+    bool bursting() const { return burstCycles != 0; }
+    uint32_t sweepLowHz() const { return sweepStartHz < sweepStopHz ? sweepStartHz : sweepStopHz; }
+    uint32_t sweepHighHz() const { return sweepStartHz < sweepStopHz ? sweepStopHz : sweepStartHz; }
     bool valid() const;
     bool arbitrary() const { return shape == Shape::Arbitrary; }
     bool same(const Settings &other) const {
         return shape == other.shape && level == other.level && squareDrive == other.squareDrive && minimumCode == other.minimumCode && maximumCode == other.maximumCode &&
             dutyPermille == other.dutyPermille && amplitudeMillivolts == other.amplitudeMillivolts && arbitrarySamplesPerSecond == other.arbitrarySamplesPerSecond &&
+            sweep == other.sweep && sweepDirection == other.sweepDirection && sweepStartHz == other.sweepStartHz && sweepStopHz == other.sweepStopHz &&
+            sweepTenths == other.sweepTenths && burstCycles == other.burstCycles && burstIdle == other.burstIdle && fullScaleMillivolts == other.fullScaleMillivolts &&
             uint64_t(frequencyHz.numerator) * other.frequencyHz.denominator == uint64_t(other.frequencyHz.numerator) * frequencyHz.denominator;
     }
 };
@@ -73,7 +93,7 @@ public:
     // every frequency (Pwm). Every other output is DAC samples. OutputPlan, the driver and the UI
     // text all follow this one decision.
     static bool pwm(const Settings &settings) {
-        return settings.shape == Shape::Square && settings.level == Level::Dedicated &&
+        return settings.shape == Shape::Square && settings.level == Level::Dedicated && !settings.sweeping() && !settings.bursting() &&
                (settings.squareDrive == SquareDrive::Pwm || kilohertz(settings));
     }
     // The factory's fixed caption of a profile, volts as text ("2.5": GEN 703S "VPP : 2.5V" and
@@ -148,6 +168,8 @@ struct DacCapabilities {
         const uint64_t own = shape == Shape::Square ? 100000000 : maxima[unsigned(shape)];
         return own < stream ? own : stream;
     }
+    // A swept or bursting square is DAC samples, so the level that limits it is the DAC's (not the PWM's).
+    static Level limitLevel(const Settings &s) { return s.sweeping() || s.bursting() ? Level::Custom : s.level; }
     static bool duty(Shape shape) { return shape == Shape::Square; }
     static uint16_t amplitudeLimitMillivolts(Shape, uint64_t) { return 5000; } // Not used: the module's field is kept as stored.
     // What sets an Arbitrary waveform's level (LevelText, the editor): its codes, unscaled on the DAC.
@@ -216,11 +238,13 @@ public:
 struct OutputPlan {
     bool pwm = false;
     uint16_t count = 0;
+    uint16_t points = 0; // Sweep and burst: the samples of one cycle (count: the whole table).
     uint32_t compare = 0;
     TimerPlan timer;
     WideRational actualHz;
     // `points`: the loaded Arbitrary waveform's (ArbitraryLimits), only for that shape.
     static bool calculate(const Settings &settings, uint32_t timerClockHz, OutputPlan &output, unsigned points = 0);
+    static bool calculateStreamed(const Settings &settings, uint32_t timerClockHz, OutputPlan &output);
 };
 // Why the output stopped by itself (Output::service, a start after a clock change): Underrun DAC2
 // DMAUDR1, Transfer a BDMA2 transfer error, Limit the setting has no plan at the clock that runs.

@@ -512,6 +512,18 @@ private:
     [[gnu::noinline]] void serviceAwgFiles(uint32_t now);
     ui::SoftKeys awgSoftKeys() const;
     AwgFiles *awgFiles_ = nullptr;
+    // The waveform loaded last is read again at power-on (its path in the settings file): 0 waiting for the
+    // storage, 1 reading it, 2 done.
+    uint8_t awgRestore_ = 0;
+    void restoreAwg(uint32_t now);
+    // After a manual load: Arbitrary is selected (at once while the output is off, else asked), then the
+    // sample rate the file name suggests is offered. Each answer continues with the next.
+    void awgFollowUp(uint32_t now);
+    void awgSelectArbitrary(uint32_t now);
+    void awgUseRate(uint32_t now);
+    uint32_t awgSuggestedRate_ = 0;
+    char awgAskTitle_[40]{}, awgAskAction_[48]{}, awgAskNotice_[144]{};
+    void rememberAwg(const char *path, uint32_t now);
     char awgFile_[AwgFiles::NameBytes]{}; // The file loaded last, while awgRevision_ is the loaded waveform's.
     uint32_t awgRevision_ = 0;
     uint32_t logShownAt_ = 0;
