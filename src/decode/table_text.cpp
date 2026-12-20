@@ -14,6 +14,7 @@
 #include "openosc/decode/protocols/ir.hpp"
 #include "openosc/decode/protocols/mdio.hpp"
 #include "openosc/decode/protocols/swd.hpp"
+#include "openosc/decode/protocols/cjtag.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -181,6 +182,95 @@ void swdData(const ResultSet &set, const DecodeEvent &e, Writer &w) {
     else if (e.flags & DecodeEvent::Cut)
         w.add(" %ub", SwdDecoder::bits(e));
 }
+bool cjtag(uint8_t kind) { return kind == CjtagScan || kind == CjtagLink; }
+// A cJTAG scan's TDI (the low byte of each element) or TDO (the high byte) as one hex number, the last
+// shifted bit first (JTAG shifts LSB first); '~' when the line is too short. "..." first when the row
+// holds only part of the scan: a segment of a long one, or one the pool cut short.
+void cjtagValue(const ResultSet &set, const DecodeEvent &e, bool tdo, Writer &w) {
+    if (!payload(e)) { w.add("-"); return; }
+    const unsigned stored = 8u * e.count;
+    const bool part = (e.flags & DecodeEvent::Continued) || CjtagDecoder::bits(e) > stored;
+    const unsigned n = (e.flags & DecodeEvent::Continued) ? stored : std::min(CjtagDecoder::bits(e), stored);
+    if (part) w.add("...");
+    for (unsigned d = (n + 3) / 4; d-- > 0;) {
+        const unsigned p = 4 * d;
+        unsigned nibble = ((element(set, e, p / 8) >> (tdo ? 8 : 0)) >> (p % 8)) & 15u;
+        if (p + 4 > n) nibble &= (1u << (n - p)) - 1u;
+        if (w.used + 1 + (d ? 1 : 0) > w.width) { w.add("~"); return; }
+        w.add("%X", nibble);
+    }
+}
+const char *cjtagType(const DecodeEvent &e) {
+    static constexpr const char *types[] = {"TAP", "IR", "DR", "ZBS", "LOCK", "CMD"};
+    const unsigned t = CjtagDecoder::type(e);
+    return t < sizeof types / sizeof *types ? types[t] : "?";
+}
+// A TAP.7 command part: "op 3 STFMT", "STFMT 9 OScan1", "op 7 arg 0".
+void cjtagCommand(const DecodeEvent &e, Writer &w) {
+    const unsigned value = CjtagDecoder::bits(e);
+    if (CjtagDecoder::part(e) == 1) { w.add(value == CjtagDecoder::StoreFormat ? "op %u STFMT" : "op %u", value); return; }
+    if (CjtagDecoder::opcode(e) != CjtagDecoder::StoreFormat) { w.add("op %u arg %u", CjtagDecoder::opcode(e), value); return; }
+    const char *name = CjtagDecoder::formatName(value);
+    if (name) w.add("STFMT %u %s", value, name); else w.add("STFMT %u", value);
+}
+void cjtagRegion(const DecodeEvent &e, Writer &w) {
+    const unsigned long clocks = CjtagDecoder::clocks(e);
+    switch (CjtagDecoder::reason(e)) {
+    case CjtagDecoder::BeforeEscape: w.add("no escape %luclk", clocks); return;
+    case CjtagDecoder::Offline: w.add("offline %luclk", clocks); return;
+    case CjtagDecoder::UnknownActivation: w.add("not decoded %luclk", clocks); return;
+    case CjtagDecoder::Unsynced: w.add("TAP sync %luclk", clocks); return;
+    default:
+        if (const char *name = CjtagDecoder::formatName(CjtagDecoder::format(e))) w.add("%s not decoded", name);
+        else w.add("format %u not dec.", CjtagDecoder::format(e));
+        return;
+    }
+}
+void cjtagDescribe(const ResultSet &set, const DecodeEvent &e, char *id, unsigned idSize, Writer &w) {
+    if (e.kind == CjtagScan) {
+        std::snprintf(id, idSize, "%s", cjtagType(e));
+        switch (CjtagDecoder::type(e)) {
+        case CjtagDecoder::Ir: case CjtagDecoder::Dr:
+            w.add("%ub ", CjtagDecoder::bits(e));
+            if (!CjtagDecoder::values(e)) {
+                w.add("%s>%s", CjtagDecoder::stateName(CjtagDecoder::startState(e)), CjtagDecoder::stateName(CjtagDecoder::endState(e)));
+                return;
+            }
+            cjtagValue(set, e, false, w);
+            if (w.add("/")) cjtagValue(set, e, true, w);
+            return;
+        case CjtagDecoder::Zbs: w.add("level %u", CjtagDecoder::level(e)); return;
+        case CjtagDecoder::Lock: w.add("level %u %ub", CjtagDecoder::level(e), CjtagDecoder::bits(e)); return;
+        case CjtagDecoder::Command: cjtagCommand(e, w); return;
+        default:
+            w.add("%s>%s", CjtagDecoder::stateName(CjtagDecoder::startState(e)), CjtagDecoder::stateName(CjtagDecoder::endState(e)));
+            return;
+        }
+    }
+    switch (CjtagDecoder::link(e)) {
+    case CjtagDecoder::Escape:
+        std::snprintf(id, idSize, "ESC");
+        w.add("%s %u", CjtagDecoder::escapeName(CjtagDecoder::escapeClass(e)), CjtagDecoder::edges(e));
+        return;
+    case CjtagDecoder::Activation: {
+        std::snprintf(id, idSize, "OAC");
+        const unsigned bits = CjtagDecoder::activationBits(e);
+        if (bits < 8) { w.add("%u bits", bits); return; }
+        w.add("%X EC %X", CjtagDecoder::oac(e), CjtagDecoder::ec(e));
+        const unsigned whole = CjtagDecoder::longForm(e) ? CjtagDecoder::LongActivationBits : CjtagDecoder::ShortActivationBits;
+        if (bits == whole) w.add(" CP %X", CjtagDecoder::cp(e));
+        else w.add(" %u/%ub", bits, whole);
+        return;
+    }
+    case CjtagDecoder::Format: {
+        std::snprintf(id, idSize, "FMT");
+        const char *name = CjtagDecoder::formatName(CjtagDecoder::format(e));
+        if (name) w.add("%s", name); else w.add("format %u", CjtagDecoder::format(e));
+        return;
+    }
+    default: cjtagRegion(e, w); return;
+    }
+}
 // ID and DATA of event `index`, by its protocol and kind. CAN frames are read through CanFdView (the one
 // reader of Classical and FD frames the table, Detail and the CSV share); one it refuses shows "bad".
 void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, char *data, unsigned dataWidth, bool ascii = false) {
@@ -188,6 +278,7 @@ void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, c
     std::snprintf(id, idSize, "--");
     Writer w(data, dataWidth);
     if (e.flags & DecodeEvent::Continued) w.add("+");
+    if (cjtag(e.kind)) { cjtagDescribe(set, e, id, idSize, w); return; }
     switch (e.kind) {
     case UartBreak: case DmxBreak: case Sdi12Break: w.add("BREAK"); return;
     case UartFragment: case I2cFragment: case LinFragment: case CanFragment: case DmxFragment: case OneWireFragment: case ModbusFragment: case Ws2812Fragment: case IrFragment: case MdioFragment: case MavlinkFragment: case SbusFragment: case CrsfFragment: case DshotFragment: case Sdi12Fragment:
@@ -355,6 +446,8 @@ const char *kindName(uint8_t kind) {
     case Sdi12Break: return "SDI-12 break";
     case Sdi12Fragment: return "SDI-12 fragment";
     case SwdFrame: return "SWD frame";
+    case CjtagScan: return "cJTAG scan";
+    case CjtagLink: return "cJTAG link";
     case SwdFragment: return "SWD fragment";
     default: return "event";
     }
@@ -441,7 +534,7 @@ void smbusLine(const ResultSet &set, unsigned index, const DetailSpan &span, Wri
 // then its thresholds.
 unsigned protocolLines(const ResultSet &set, unsigned index) {
     const auto &e = set.event(index);
-    if (smbus(set, e)) return 3;
+    if (smbus(set, e) || cjtag(e.kind)) return 3;
     if (e.kind != CanFrame) return 2;
     return (e.field & canfd::Fdf) ? 6 : 3;
 }
@@ -572,8 +665,71 @@ void sdi12Line(const ResultSet &set, unsigned index, const Settings &s, unsigned
     } else if (e.flags & NotChecked) w.add("CRC n/c  ");
     w.add("1200 7E1%s DATA CH%u", s.sdi12Normal ? "" : " inv", set.channel + 1u);
 }
+// Detail of a cJTAG event: what it is, then the scan's TDI and TDO (or what the link did), then the lines.
+void cjtagLine(const ResultSet &set, const DecodeEvent &e, unsigned n, Writer &w) {
+    const unsigned clock = set.channel + 1u, data = (set.channel ^ 1u) + 1u;
+    if (n == 2) {
+        if (e.kind == CjtagScan && CjtagDecoder::values(e) && payload(e)) { w.add("TDO "); cjtagValue(set, e, true, w); }
+        else w.add("TCKC CH%u TMSC CH%u", clock, data);
+        return;
+    }
+    if (e.kind == CjtagScan) {
+        if (n == 0) {
+            w.add("%s %s>%s", cjtagType(e), CjtagDecoder::stateName(CjtagDecoder::startState(e)),
+                  CjtagDecoder::stateName(CjtagDecoder::endState(e)));
+            switch (CjtagDecoder::type(e)) {
+            case CjtagDecoder::Ir: case CjtagDecoder::Dr: w.add("  %u bits", CjtagDecoder::bits(e)); break;
+            case CjtagDecoder::Zbs: w.add("  control level %u", CjtagDecoder::level(e)); break;
+            case CjtagDecoder::Lock: w.add("  locks level %u", CjtagDecoder::level(e)); break;
+            case CjtagDecoder::Command:
+                w.add("  part %u  ", CjtagDecoder::part(e));
+                cjtagCommand(e, w);
+                break;
+            default: break;
+            }
+            return;
+        }
+        if (!CjtagDecoder::values(e)) { w.add("JScan0: TDI and TDO not on TMSC"); return; }
+        if (!payload(e)) { w.add("OScan1: no bits shifted"); return; }
+        w.add("TDI ");
+        cjtagValue(set, e, false, w);
+        return;
+    }
+    switch (CjtagDecoder::link(e)) {
+    case CjtagDecoder::Escape:
+        if (n == 0) w.add("escape: %s", CjtagDecoder::escapeName(CjtagDecoder::escapeClass(e)));
+        else w.add("%u TMSC edges while TCKC high", CjtagDecoder::edges(e));
+        return;
+    case CjtagDecoder::Activation: {
+        const unsigned bits = CjtagDecoder::activationBits(e);
+        if (n == 0) {
+            w.add("OAC %X EC %X CP %X  %u bits", CjtagDecoder::oac(e), CjtagDecoder::ec(e), CjtagDecoder::cp(e), bits);
+            return;
+        }
+        if (e.flags & DecodeEvent::Cut) w.add("activation packet cut short");
+        else if (CjtagDecoder::longForm(e)) w.add("long form, registers %06lX", static_cast<unsigned long>(CjtagDecoder::registers(e)));
+        else if (CjtagDecoder::oac(e) == CjtagDecoder::OacOscan1 && CjtagDecoder::ec(e) == CjtagDecoder::EcOscan1) w.add("OScan1 from here");
+        else w.add("code not decoded");
+        return;
+    }
+    case CjtagDecoder::Format:
+        if (n == 0) w.add("STFMT check packet");
+        else w.add("scan format %u from here", CjtagDecoder::format(e));
+        return;
+    default:
+        if (n == 1) { w.add("%lu TCKC clocks", static_cast<unsigned long>(CjtagDecoder::clocks(e))); return; }
+        switch (CjtagDecoder::reason(e)) {
+        case CjtagDecoder::BeforeEscape: w.add("before a reset or selection escape"); return;
+        case CjtagDecoder::Offline: w.add("offline after a deselection escape"); return;
+        case CjtagDecoder::UnknownActivation: w.add("after an activation not decoded"); return;
+        case CjtagDecoder::Unsynced: w.add("TAP state unknown: until 5 TMS 1"); return;
+        default: w.add("scan format %u not decoded", CjtagDecoder::format(e)); return;
+        }
+    }
+}
 void protocolLine(const ResultSet &set, unsigned index, const DetailSpan &span, const Settings &s, unsigned n, Writer &w) {
     const auto &e = set.event(index);
+    if (cjtag(e.kind)) { cjtagLine(set, e, n, w); return; }
     if (e.kind == SwdFrame || e.kind == SwdFragment) {
         if (!n) {
             if (e.kind == SwdFragment) w.add("Request cut after %u/8 bits", SwdDecoder::bits(e));
@@ -996,6 +1152,17 @@ void TableText::label(const ResultSet &set, unsigned index, char *out, unsigned 
     else if (e.kind == IrNecRepeat) std::snprintf(out, capacity, "RPT");
     else if (e.kind == SwdFrame) std::snprintf(out, capacity, "%s%c", id, SwdDecoder::read(e) ? 'R' : 'W');
     else if (e.kind == SwdFragment) std::snprintf(out, capacity, "..");
+    else if (e.kind == CjtagScan) {
+        const unsigned t = CjtagDecoder::type(e);
+        if (t == CjtagDecoder::Ir || t == CjtagDecoder::Dr) std::snprintf(out, capacity, "%s%u", id, CjtagDecoder::bits(e));
+        else if (t == CjtagDecoder::Move) std::snprintf(out, capacity, "%s", CjtagDecoder::stateName(CjtagDecoder::endState(e)));
+        else if (t == CjtagDecoder::Command) std::snprintf(out, capacity, "C%u", CjtagDecoder::bits(e));
+        else std::snprintf(out, capacity, "%s", id);
+    } else if (e.kind == CjtagLink) {
+        static constexpr const char *escapes[] = {"ESC", "CUS", "DES", "SEL", "RST"};
+        const unsigned l = CjtagDecoder::link(e), c = CjtagDecoder::escapeClass(e);
+        std::snprintf(out, capacity, "%s", l == CjtagDecoder::Escape ? escapes[c <= 4 ? c : 0] : l == CjtagDecoder::Region ? ".." : id);
+    }
     else if (e.kind == MdioFrame && MdioDecoder::bits(e) == MdioDecoder::FrameBits)
         std::snprintf(out, capacity, "%s:%c%02X", id, MdioDecoder::direction(e) ? MdioDecoder::direction(e) : '?', MdioDecoder::reg(e));
     else if (e.kind == Dcf77Frame && Dcf77Decoder::hasHour(e) && Dcf77Decoder::hasMinute(e))

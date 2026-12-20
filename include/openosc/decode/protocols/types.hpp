@@ -55,10 +55,13 @@ enum Kind : uint8_t {
     Dcf77Fragment = 0xF9, // Pulses before the first 2 s minute-sync gap (Cut) or invalid runs.
     SwdFrame = 0xFA,     // SWD request (field), ACK and bit count (aux), two 16-bit words for data.
     SwdFragment = 0xFB,  // SWD request cut by the end of the capture.
+    CjtagScan = 0xFC,    // cJTAG (IEEE 1149.7): one TAP pass, IR or DR scan, ZBS or command part (field); TDI/TDO.
+    CjtagLink = 0xFD,    // cJTAG escape, activation packet, scan format change or a region not decoded (field).
 };
 constexpr unsigned protocolOf(uint8_t kind) {
     if (kind == Dcf77Frame || kind == Dcf77Fragment) return 16u;
     if (kind == SwdFrame || kind == SwdFragment) return 17u;
+    if (kind == CjtagScan || kind == CjtagLink) return 18u;
     return unsigned(kind >> 4);
 }
 // DecodeEvent::flags above the base ones (Open 0, Cut 1, Continued 2, Glitch 3). One bit may name a

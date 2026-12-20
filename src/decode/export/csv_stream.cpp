@@ -14,6 +14,7 @@
 #include "openosc/decode/protocols/ir.hpp"
 #include "openosc/decode/protocols/mdio.hpp"
 #include "openosc/decode/protocols/swd.hpp"
+#include "openosc/decode/protocols/cjtag.hpp"
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/table_text.hpp"
 #include <cstring>
@@ -101,6 +102,8 @@ const char *kindName(uint8_t kind) {
     case Sdi12Fragment: return "sdi12_fragment";
     case SwdFrame: return "swd_frame";
     case SwdFragment: return "swd_fragment";
+    case CjtagScan: return "cjtag_scan";
+    case CjtagLink: return "cjtag_link";
     default: return nullptr;
     }
 }
@@ -454,6 +457,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == IrRc5Frame || (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e))) hex(IrDecoder::address(e), 2);
         else if (mdioWhole(e)) hex(MdioDecoder::phy(e), 2); // The PHY address.
         else if (e.kind == SwdFrame) hex((SwdDecoder::apnDP(e) ? 0x10u : 0u) | SwdDecoder::address(e), 2);
+        else if (e.kind == CjtagScan || e.kind == CjtagLink) hex(e.field, 8); // The fields of cjtag.hpp.
         else if (e.kind == Dcf77Frame && Dcf77Decoder::hasHour(e) && Dcf77Decoder::hasMinute(e)) {
             const unsigned h = Dcf77Decoder::hour(e), m = Dcf77Decoder::minute(e);
             hex(((h / 10u) << 12) | ((h % 10u) << 8) | ((m / 10u) << 4) | (m % 10u), 4); // BCD HHMM.
@@ -475,6 +479,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e)) integer(8);
         else if (mdioWhole(e)) integer(5);
         else if (e.kind == SwdFrame) integer(5);
+        else if (e.kind == CjtagScan || e.kind == CjtagLink) integer(32);
         else if (e.kind == Dcf77Frame && Dcf77Decoder::hasHour(e) && Dcf77Decoder::hasMinute(e)) integer(16);
         break;
     case LinPid: if (linPid(e)) hex(e.field & 0xFFu, 2); break;

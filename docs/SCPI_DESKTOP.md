@@ -688,6 +688,30 @@ or `invalid`. A partial ACK leaves the field empty. `data_hex` lists the low
 captured bits excluding turnaround, 4–3 encode turnaround cycles minus one,
 and 2–0 hold the raw ACK bits.
 
+Select `DEC:PROT CJTAG` for passive Compact JTAG (IEEE 1149.7) decoding. Select
+TCKC with `DEC:UART:SOUR CHAN1` or `CHAN2` and connect TMSC to the other
+channel. The decoder reads TMSC at each rising edge of TCKC and counts TMSC edges
+while TCKC is high as an escape: 2 or 3 edges are custom, 4 or 5 deselection,
+6 or 7 selection and 8 or more reset. A reset escape starts JScan0, where TCKC
+and TMSC are TCK and TMS: the table follows the TAP states, and TDI and TDO are
+not on the wire. After a selection escape the activation packet (OAC, EC, CP) is
+shown; OAC 1100 with EC 1000 starts OScan1, three clocks per TCK (nTDI, TMS,
+TDO), and every IR and DR scan then shows its bit count, TDI and TDO. OScan1
+starts in Test-Logic-Reset when a reset escape and only TMS 0 clocks came
+before the selection; otherwise the TAP state is known after five TMS 1. Zero-bit DR
+scans raise the TAP.7 control level; at level 2 each DR scan is a command part,
+STFMT 9 switches JScan0 to OScan1 after its check packet, and STFMT 0 switches
+OScan1 back to JScan0. Other scan formats
+are reported as not decoded until the next escape. Capture the probe's connect
+sequence: without an escape in the record the decoder does not know the format.
+
+CSV uses `cjtag_scan` for a TAP pass and `cjtag_link` for an escape, an
+activation packet, a format change or a region that is not decoded. `id_hex`
+holds the event's 32-bit field as `include/openosc/decode/protocols/cjtag.hpp`
+describes it. For a scan in OScan1, `data_hex` lists one 16-bit word for each
+8 shifted bits: TDO in the high byte, TDI in the low byte, the first shifted bit
+in bit 0.
+
 The single-ended serial and motor-signal decoders report these CSV events.
 
 | Protocol | Event kinds | Frame fields |
@@ -756,7 +780,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`, `SWD`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`, `SWD`, `CJTAG`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -784,7 +808,7 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
 | `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART, MAVLink, CRSF |
 | `DEC:UART:FORM HEX\|ASC` | on-screen byte display format | `HEX` | UART, RS-232, RS-485 |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel), SWD (SWCLK channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel), SWD (SWCLK channel), cJTAG (TCKC channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
 | `DEC:SWD:TURN 1..4` | SWCLK cycles per turnaround | `1` | SWD |
 | `DEC:SWD:DATA OFF\|ON` | Extra data phase on WAIT or FAULT | `OFF` | SWD |
 | `DEC:SBUS:POL NORM\|INV` | idle high, idle low | `INV` | SBUS |

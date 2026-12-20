@@ -36,6 +36,10 @@ exporting::CsvContext CsvExport::context(const ResultSet &set, const Settings &s
         line("SWCLK", set.channel, set.channel);
         line("SWDIO", set.channel ^ 1u, set.channel ^ 1u);
         break;
+    case Protocol::Cjtag:
+        line("TCKC", set.channel, set.channel);
+        line("TMSC", set.channel ^ 1u, set.channel ^ 1u);
+        break;
     case Protocol::Spi:
         line("SCLK", s.spi.clockChannel, s.spi.clockChannel);
         line("DATA", s.spi.clockChannel ^ 1u, s.spi.clockChannel ^ 1u);

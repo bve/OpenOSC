@@ -76,6 +76,7 @@ const char *lineRole(Protocol p, bool first, const decoding::Settings &s) { // T
     case Protocol::Dcf77: return "DCF";
     case Protocol::Sdi12: return "DATA";
     case Protocol::Swd: return (s.channel == 0) == first ? "SWCLK" : "SWDIO";
+    case Protocol::Cjtag: return (s.channel == 0) == first ? "TCKC" : "TMSC";
     case Protocol::Mdio: return (s.channel == 0) == first ? "MDC" : "MDIO";
     case Protocol::I2c: case Protocol::Smbus: return (s.i2c.sdaChannel == 0) == first ? "SDA" : "SCL";
     case Protocol::Spi: return (s.spi.clockChannel == 0) == first ? "SCLK" : tr(TextId::DecoderDataLine);
@@ -125,6 +126,7 @@ void DecoderProperties::protocolRows() {
     case Protocol::Ir: add(R::Line); break;
     case Protocol::Swd: add(R::Line); add(R::SwdTurnaround); add(R::SwdDataPhase); break;
     case Protocol::Mdio: add(R::Line); break; // MDC's channel; MDIO on the other.
+    case Protocol::Cjtag: add(R::Line); break; // TCKC's channel; TMSC on the other.
     case Protocol::Mavlink: for (R r : {R::Line, R::UartBaud, R::IdleLevel}) add(r); break; // 8N1, LSB first.
     case Protocol::Sbus: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 100 kBd 8E2; the toggle picks the polarity.
     case Protocol::Crsf: for (R r : {R::Line, R::IdleLevel}) add(r); break; // 420 kBd 8N1; idle high by default.
