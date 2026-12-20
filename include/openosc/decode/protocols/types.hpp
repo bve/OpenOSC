@@ -18,6 +18,10 @@ enum Kind : uint8_t {
     Sdi12Fragment = 0x16, // Characters before the line was idle a whole character (Cut).
     I2cTransaction = 0x20, // START/Sr .. Sr/STOP: address (field), data bytes, ACK summary (aux).
     I2cFragment = 0x21,  // Clocked bits before the record's first START (Cut).
+    // MIPI I3C (I3cDecoder) shares family 2 with I2C, with kinds of its own:
+    I3cMessage = 0x22,   // START/Sr .. Sr/STOP/HDR entry: address (field), type, CCC, T-bit summary (aux), bytes.
+    I3cHdr = 0x23,       // ENTHDRx .. the HDR exit pattern: the HDR mode (field); not decoded (NotChecked).
+    I3cFragment = 0x24,  // Clocked bits before the record's first START (Cut).
     SpiFrame = 0x30,     // Words between two SCLK pauses (or from the manual start).
     LinFrame = 0x40,     // Break .. checksum: PID (field), data, checksum (aux).
     LinFragment = 0x41,  // Activity before the record's first break (Cut).

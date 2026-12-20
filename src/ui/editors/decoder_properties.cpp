@@ -77,7 +77,7 @@ const char *lineRole(Protocol p, bool first, const decoding::Settings &s) { // T
     case Protocol::Sdi12: return "DATA";
     case Protocol::Swd: return (s.channel == 0) == first ? "SWCLK" : "SWDIO";
     case Protocol::Mdio: return (s.channel == 0) == first ? "MDC" : "MDIO";
-    case Protocol::I2c: case Protocol::Smbus: return (s.i2c.sdaChannel == 0) == first ? "SDA" : "SCL";
+    case Protocol::I2c: case Protocol::Smbus: case Protocol::I3c: return (s.i2c.sdaChannel == 0) == first ? "SDA" : "SCL";
     case Protocol::Spi: return (s.spi.clockChannel == 0) == first ? "SCLK" : tr(TextId::DecoderDataLine);
     case Protocol::Can: return "RXD";
     case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus: return "RO";
@@ -113,7 +113,7 @@ void DecoderProperties::protocolRows() {
         if (s.protocol == Protocol::Uart) add(R::IdleLevel);
         add(R::UartFormat);
         break;
-    case Protocol::I2c: add(R::Sda); break;
+    case Protocol::I2c: case Protocol::I3c: add(R::Sda); break; // I3C: SDR; HDR is shown, not decoded.
     case Protocol::Smbus: add(R::Sda); add(R::SmbusPec); break; // The PEC row: Off, On, Auto.
     case Protocol::Spi:
         for (R r : {R::Sclk, R::SpiMode, R::WordBits, R::SpiOrder, R::WordStart}) add(r);
@@ -163,7 +163,7 @@ void DecoderProperties::summary(char *output, size_t capacity) const {
     char source[24], rate[24] = "";
     if (s.difference()) std::snprintf(source, sizeof source, "%s", s.protocol == Protocol::Can ? "CANH-CANL" : "CH1-CH2");
     else {
-        const unsigned channel = s.protocol == Protocol::I2c || s.protocol == Protocol::Smbus ? s.i2c.sdaChannel : s.protocol == Protocol::Spi ? s.spi.clockChannel
+        const unsigned channel = s.protocol == Protocol::I2c || s.protocol == Protocol::Smbus || s.protocol == Protocol::I3c ? s.i2c.sdaChannel : s.protocol == Protocol::Spi ? s.spi.clockChannel
                                : s.protocol == Protocol::Can ? unsigned(s.can.source) : s.channel;
         std::snprintf(source, sizeof source, "%s CH%u", lineRole(s.protocol, channel == 0, s), (channel & 1) + 1);
     }

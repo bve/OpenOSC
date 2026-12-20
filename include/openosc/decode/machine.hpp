@@ -2,6 +2,7 @@
 #include "openosc/decode/protocols/can_fd.hpp"
 #include "openosc/decode/protocols/dmx.hpp"
 #include "openosc/decode/protocols/i2c.hpp"
+#include "openosc/decode/protocols/i3c.hpp"
 #include "openosc/decode/protocols/ir.hpp"
 #include "openosc/decode/protocols/lin.hpp"
 #include "openosc/decode/protocols/mavlink.hpp"
@@ -33,7 +34,7 @@ public:
     bool configure(const Settings &settings, const scope::FrameMetadata &metadata);
     ProtocolDecoder &decoder() { return *decoder_; }
     protocols::Dcf77Decoder *dcf77() { return protocol_ == Protocol::Dcf77 ? &as<protocols::Dcf77Decoder>() : nullptr; }
-    // The first clear level of a line of a two-line protocol (I2C, SPI, MDIO), before its transitions.
+    // The first clear level of a line of a two-line protocol (I2C, I3C, SPI, MDIO), before its transitions.
     void initialLevel(uint8_t channel, int level);
     uint32_t dropped() const;   // Units lost for the pool.
     uint32_t overflows() const; // Bursts past the window of two lines (OVR).
@@ -73,6 +74,7 @@ private:
         protocols::Dcf77Decoder dcf77;
         protocols::Sdi12Decoder sdi12;
         protocols::SwdDecoder swd;
+        protocols::I3cDecoder i3c;
         Storage() {}
     };
     alignas(Storage) unsigned char storage_[sizeof(Storage)];

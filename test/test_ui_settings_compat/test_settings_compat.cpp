@@ -162,6 +162,21 @@ void test_wrong_type_still_refuses_the_file() {
     TEST_ASSERT_FALSE(PreferencesJson::parse(json.data(), json.size(), prefs));
 }
 
+// The I3C decoder (protocol key "i3c") through a file, with the SDA channel it shares with I2C.
+void test_i3c_decoder_round_trip() {
+    Preferences prefs = changed();
+    prefs.scope.decoder.protocol = decoding::Protocol::I3c;
+    prefs.scope.decoder.enabled = 1;
+    prefs.scope.decoder.i2c.sdaChannel = 1;
+    const std::string json = encode(prefs);
+    TEST_ASSERT_TRUE_MESSAGE(json.find("\"i3c\"") != std::string::npos, json.c_str());
+    const Preferences read = parse(json);
+    TEST_ASSERT_EQUAL_UINT(unsigned(decoding::Protocol::I3c), unsigned(read.scope.decoder.protocol));
+    TEST_ASSERT_EQUAL_UINT(1, read.scope.decoder.enabled);
+    TEST_ASSERT_EQUAL_UINT(1, read.scope.decoder.i2c.sdaChannel);
+    assertKept(read);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_base_function_is_rejected);
@@ -170,5 +185,6 @@ int main() {
     RUN_TEST(test_long_backlight_timeout_is_written_for_older_builds);
     RUN_TEST(test_long_backlight_timeout_through_setting_paths);
     RUN_TEST(test_wrong_type_still_refuses_the_file);
+    RUN_TEST(test_i3c_decoder_round_trip);
     return UNITY_END();
 }
