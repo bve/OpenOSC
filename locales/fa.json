@@ -6,6 +6,11 @@
         "english": "Persian"
     },
     "strings": {
+        "recorder_release_hold": "F4 و سپس لغو HOLD",
+        "recorder_memory": "حافظه برای ثبت داده کافی نیست",
+        "recorder": "ثبت داده",
+        "controls_delay_label": "تأخیر (D)",
+        "controls_generator_details": "جزئیات مولد",
         "acquisition_title": {
             "full": "نمونه‌برداری"
         },
@@ -109,7 +114,7 @@
             "full": "کدهای 8 بیتی"
         },
         "arbitrary_module_codes_detail": {
-            "full": "AWG: کدهای 0-4095 به‌صورت بایت ماژول 0-255 ارسال می‌شوند"
+            "full": "AWG 0-4095 به بایت 0-255"
         },
         "archived_gain": {
             "full": "بهره"
@@ -165,6 +170,18 @@
         "awg_loaded": {
             "full": "{file} بارگذاری شد: {points} نقطه"
         },
+        "generator_sweep": "سویپ",
+        "generator_sweep_start": "شروع سویپ",
+        "generator_sweep_stop": "پایان سویپ",
+        "generator_sweep_time": "زمان سویپ",
+        "generator_sweep_direction": "جهت",
+        "generator_sweep_up": "بالا",
+        "generator_sweep_down": "پایین",
+        "generator_sweep_updown": "بالا-پایین",
+        "generator_sweep_log": "لگاریتمی",
+        "generator_burst_cycles": "سیکل‌های برست",
+        "generator_burst_idle": "مکث برست",
+        "generator_group_burst": "بورست",
         "awg_loading": {
             "full": "در حال بارگذاری {file}..."
         },
@@ -191,6 +208,18 @@
         },
         "awg_usb_points": {
             "full": "داده USB، {points} نقطه"
+        },
+        "awg_switch_live": {
+            "full": "خروجی فعال تغییر کند؟"
+        },
+        "awg_keep_rate": {
+            "full": "حفظ نرخ فعلی"
+        },
+        "awg_use_rate": {
+            "full": "استفاده از {rate} S/s"
+        },
+        "awg_restore_failed": {
+            "full": "فایل AWG بارگذاری نشد: {file}"
         },
         "back": {
             "full": "بازگشت"
@@ -1004,9 +1033,12 @@
         "controls_spline": {
             "full": "Spline"
         },
+        "controls_trigger_lines": "خطوط تریگر",
+        "controls_only_f3": "فقط F3",
         "controls_square_grid": {
             "full": "شبکه مربعی"
         },
+        "controls_paired_cursors": "F4 جفت‌های A/B",
         "controls_time_cursors": {
             "full": "نشانگرهای زمان"
         },
@@ -1838,7 +1870,7 @@
             "full": "USB / خروجی فعال: مانع خاموشی خودکار"
         },
         "header_scope_keys": {
-            "full": "AUTO و نگه‌داشتن با F2/F4 در صفحه اسکوپ"
+            "full": "AUTO و نگه‌داشتن با F1-F4 در صفحه اسکوپ"
         },
         "hold_delay": {
             "full": "تأخیر"
@@ -2001,7 +2033,7 @@
             "full": "پایین"
         },
         "level_module_nominal": {
-            "full": "دامنه {volts} V، مطابق اسمی ماژول"
+            "full": "دامنه اسمی {volts} V"
         },
         "level_pwm_label": {
             "full": "سطح منطقی PWM، برچسب {label}V"
@@ -3976,6 +4008,9 @@
         "settings_battery": {
             "full": "باتری"
         },
+        "settings_battery_color": {
+            "full": "رنگ باتری"
+        },
         "settings_battery_gain": {
             "full": "گین باتری"
         },
@@ -4060,8 +4095,15 @@
         "settings_interleave_offset": {
             "full": "آفست اینترلیو"
         },
+        "settings_channel_menu_cycle": "تغییر تنظیمات کانال با MENU",
         "settings_invert_scale_keys": {
             "full": "معکوس کردن کلیدهای مقیاس"
+        },
+        "settings_scale_steps": {
+            "full": "گام‌های ولت بر خانه"
+        },
+        "scale_steps_all": {
+            "full": "همه"
         },
         "settings_keep_scope_zoom": {
             "full": "حفظ بزرگ‌نمایی"
@@ -4699,6 +4741,8 @@
         "meter_remember_function": {
             "full": "یادآوری تابع"
         },
+        "meter_f4_temperature": "F4 دما",
+        "meter_f4_loop": "F4 4-20 mA",
         "meter_f2_priority": {
             "full": "اولویت F2"
         },
@@ -4929,6 +4973,7 @@
         "clear_waveforms_notice": {
             "full": "{count} شکل موج CSV/RAW در {directory}؛ سایر فایل‌ها نگه داشته می‌شوند"
         },
+        "scope_card_next_pair": "جفت بعدی",
         "scope_card_next_line": {
             "full": "خط بعدی"
         },
@@ -4943,6 +4988,7 @@
         },
         "language_english_name": {
             "full": "Persian"
-        }
+        },
+        "msg_check_fat_recovery": "فقط خواندنی. Check FAT را در Recovery اجرا کنید"
     }
 }

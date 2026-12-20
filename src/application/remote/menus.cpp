@@ -17,10 +17,13 @@ using Outcome = MenuRows::Outcome;
 using Controls = plot::Controls;
 constexpr Token DisplayTokens[] = {
     {"VIEW", Controls::View}, {"TRACESTYLE", Controls::TraceStyle}, {"GRID", Controls::GridStyle},
-    {"GRIDBRIGHTNESS", Controls::GridBrightness}, {"SQUAREGRID", Controls::SquareGrid}, {"PERSISTENCE", Controls::Persistence},
+    {"GRIDBRIGHTNESS", Controls::GridBrightness}, {"SQUAREGRID", Controls::SquareGrid},
+    {"TRIGGERLINES", Controls::TriggerLines}, {"PERSISTENCE", Controls::Persistence},
     {"AVERAGE", Controls::Average}, {"PEAKHOLD", Controls::PeakHold}, {"GLOW", Controls::Glow}, {"ZOOM", Controls::Zoom},
-    {"PAN", Controls::Pan}, {"CENTERTRIGGER", Controls::CenterTrigger}, {"CLEAR", Controls::Clear},
+    {"PAN", Controls::Pan}, {"DELAYLABEL", Controls::DelayReadout},
+    {"CENTERTRIGGER", Controls::CenterTrigger}, {"CLEAR", Controls::Clear},
     {"CURSORCHANNEL", Controls::Channel}, {"TIMECURSORS", Controls::TimeCursors}, {"VOLTAGECURSORS", Controls::VoltageCursors},
+    {"PAIREDCURSORS", Controls::PairedCursors},
     {"CURSORAX", Controls::CursorAX}, {"CURSORBX", Controls::CursorBX}, {"CURSORAY", Controls::CursorAY}, {"CURSORBY", Controls::CursorBY},
     {"MATH", Controls::MathTrace}, {"MATHCOUPLING", Controls::MathCoupling}, {"REDUCTION", Controls::SampleReduction},
     {"INTERPOLATION", Controls::TraceInterpolation}, {"FFTSOURCE", Controls::FftSource}, {"FFTWINDOW", Controls::FftWindow},
@@ -89,7 +92,7 @@ bool write(const MenuRequest &request) { return request.op == MenuRequest::Op::W
 } // namespace
 
 bool ApplicationController::remoteBusy() const {
-    return shutdown_ != Shutdown::None || bodeOwns() || data_.zeroBusy() || data_.interleaveMeasurement().active() || autoBusy() ||
+    return recorder_ || shutdown_ != Shutdown::None || bodeOwns() || data_.zeroBusy() || data_.interleaveMeasurement().active() || autoBusy() ||
            panel_ == Panel::GainMatch || panel_ == Panel::InterleaveMatch;
 }
 void ApplicationController::cancelPanelEdit(Panel panel, ui::PropertyList &list) {

@@ -35,6 +35,9 @@ Viewport window(const scope::FrameMetadata &m, const Options &o, uint32_t phase 
     TEST_ASSERT_TRUE(v.calculate(m, o, Width, 200, phase));
     return v;
 }
+bool pending(const scope::FrameMetadata &m, const Options &o, const scope::FrameMetadata &next) {
+    return DisplayScale::timePending(m, o, next, window(m, o));
+}
 double shownPs(const scope::FrameMetadata &m, const Options &o) { // The time/div on the Scale card.
     return DisplayScale::secondsPerDivision(window(m, o), m, o) * 1e12;
 }
@@ -80,24 +83,34 @@ void test_slow_record_stops_at_the_minimum() {
     next.timebaseNs = 10;
     TEST_ASSERT_EQUAL_UINT64(Viewport::MinimumHeldSpanQ16, window(m, held(10)).spanQ16);
     TEST_ASSERT_EQUAL_INT64(std::llround(1e11 / 64 / 6536), std::llround(shownPs(m, held(10))));
-    TEST_ASSERT_TRUE(DisplayScale::timePending(m, held(10), next));
+    TEST_ASSERT_TRUE(pending(m, held(10), next));
     next.timebaseNs = 1000;
-    TEST_ASSERT_FALSE(DisplayScale::timePending(m, held(1000), next));
+    TEST_ASSERT_FALSE(pending(m, held(1000), next));
 }
 
-// X-Y draws a line between two points: one interval, its real time/div, the next one pending.
-void test_xy_keeps_one_interval() {
+// X-Y draws a line between two points, and Points only samples: one interval, its real time/div, the
+// next one pending.
+void keepsOneInterval(Options o) {
     const auto m = record(1000000, 3225806);
-    auto o = held(10);
-    o.mode = Mode::XY;
     scope::FrameMetadata next = m;
     next.timebaseNs = 10;
     TEST_ASSERT_EQUAL_UINT64(65536, window(m, o).spanQ16);
     TEST_ASSERT_EQUAL_INT64(31000, std::llround(shownPs(m, o)));
-    TEST_ASSERT_TRUE(DisplayScale::timePending(m, o, next));
+    TEST_ASSERT_TRUE(pending(m, o, next));
     next.timebaseNs = o.heldTimebaseNs = 100; // 100 ns/div asks for more than one interval.
     TEST_ASSERT_EQUAL_INT64(100000, std::llround(shownPs(m, o)));
-    TEST_ASSERT_FALSE(DisplayScale::timePending(m, o, next));
+    TEST_ASSERT_FALSE(pending(m, o, next));
+}
+
+void test_xy_keeps_one_interval() {
+    auto o = held(10);
+    o.mode = Mode::XY;
+    keepsOneInterval(o);
+}
+void test_points_keep_one_interval() {
+    auto o = held(10);
+    o.style = Style::Points;
+    keepsOneInterval(o);
 }
 
 // A zoomed-out window cut short by the record shows its real time/div.
@@ -115,6 +128,7 @@ int main(int, char **) {
     RUN_TEST(test_crossing_stays_at_the_trigger_place);
     RUN_TEST(test_slow_record_stops_at_the_minimum);
     RUN_TEST(test_xy_keeps_one_interval);
+    RUN_TEST(test_points_keep_one_interval);
     RUN_TEST(test_bounded_window_shows_its_own_span);
     return UNITY_END();
 }

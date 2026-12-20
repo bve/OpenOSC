@@ -45,9 +45,12 @@ The file is written as `SESnnnnn.TMP`, synced to the storage once a minute, and 
 power is lost, or the shutdown runs out of time before the verification ends, the `.TMP` file stays with
 everything synced so far. The session list shows it as unfinished and opens it like any other.
 
-The per-packet **CSV logging** under **Measurement → Logging** writes `DMMnnnnn.CSV`.
-It can run alongside a session. Tap **REL/POWER** on the DMM screen during `REC` to stop
-and save both recordings. Use the individual controls under **Logging** to stop just one.
+For a live step plot with file-backed history, press **HOLD + MODE** together
+on the DMM screen to open [Recorder](RECORDER.md).
+The per-packet logger remains available over SCPI
+with `SYST:DMM:CONT LOGGING,1` to start and `SYST:DMM:CONT LOGGING,0` to stop.
+It writes `DMMnnnnn.CSV` and can run alongside a session. Tap **REL/POWER** on
+the DMM screen during `REC` to stop and save both background recordings.
 Outside recording, a tap toggles REL. Holding the button powers off the instrument.
 
 ## Viewing and deleting CSV logs
@@ -219,7 +222,23 @@ The file is read in bounded slices between screen updates, first to index it and
 of it. A line that does not parse is skipped and
 counted. A file that is not a session, or is empty, says so and can still be deleted.
 
-The live trend of the DMM screen (**Display → Trend**) is unchanged.
+## Reviewing the live trend
+
+On the DMM screen, choose **Display → Trend**. Press **Down** to shorten the
+time window, then **Left** to look back through the retained history. The plot
+grows taller and both ends show the time before the current reading. The large
+digits still show the current reading.
+
+- Press **Left** or **Right** to scroll. Hold an arrow to repeat.
+- Press **Down** to zoom in or **Up** to zoom out around the middle of the view.
+- Scroll right to **Now** or restore the original window to follow new readings.
+  Press **Right** again to change the meter display.
+
+The wider window continues recording, so the oldest data eventually expires.
+Manual HOLD pauses the trend clock. The history stores minimum and maximum
+readings in 240 time intervals. At 12 hours each interval covers three minutes.
+Zooming shows the range within that interval but cannot recover the exact time
+or shape of a spike. For individual readings, use session logging.
 
 ## Settings file
 

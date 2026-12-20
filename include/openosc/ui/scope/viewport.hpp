@@ -29,10 +29,10 @@ struct Viewport {
     // by the record): ten divisions at the shown time/div and the record's actual sample rate, times
     // zoomOut / zoom; at least minimumSpanQ16. 0 for a frame calculate refuses.
     static uint64_t requestedSpanQ16(const scope::FrameMetadata &frame, const Options &options);
-    // One sample interval, or MinimumHeldSpanQ16 (X-Y needs two points to draw a line between).
+    // One sample interval, or MinimumHeldSpanQ16 (X-Y draws a line between two points, Points only samples).
     static uint64_t minimumSpanQ16(const scope::FrameMetadata &frame, const Options &options);
-    // A held record is asked for a shorter window than its minimum: it cannot show the next time/div.
-    static bool heldTooShort(const scope::FrameMetadata &frame, const Options &options);
+    // True only if the minimum widened the requested window (#628).
+    bool sampleLimited(const scope::FrameMetadata &frame, const Options &options) const;
     // A trigger-locked Time or Y-T+FFT window that draws the curve between its points (fewer points
     // than columns): the only one a crossing between points places (an aggregating window keeps the
     // index: a fraction of a point moves its columns by less than one). After calculate().
@@ -60,7 +60,6 @@ struct Viewport {
                gridRemainder == o.gridRemainder;
     }
 private:
-    static uint64_t askedSpanQ16(const scope::FrameMetadata &frame, const Options &options); // Without the minimum.
     // An aggregating Roll window on the grid of its continuous history (FrameMetadata::rollPhase).
     void rollGrid(const scope::FrameMetadata &m);
     // The window's Q16 length before the trigger: spanQ16 * point / (samples - 1), exact (floor)

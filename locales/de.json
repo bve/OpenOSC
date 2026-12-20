@@ -6,6 +6,11 @@
     "english": "German"
   },
   "strings": {
+        "recorder_release_hold": "F4, dann HOLD aufheben",
+        "recorder_memory": "Zu wenig Speicher für den Rekorder",
+        "recorder": "Rekorder",
+        "controls_delay_label": "Zeitversatz (D)",
+        "controls_generator_details": "Generatordetails",
     "back": "Zurück",
     "on": "Ein",
     "off": "Aus",
@@ -108,6 +113,7 @@
     "settings_brightness": "Helligkeit",
     "settings_top_bar_counter": "Zähler in Kopfzeile",
     "settings_battery": "Akku",
+    "settings_battery_color": "Akkufarbe",
     "settings_clock_indicator": "Uhranzeige",
     "settings_pan_direction": "Verschieberichtung",
     "settings_left_key_in_menus": "Linke Taste in Menüs",
@@ -126,7 +132,10 @@
     "settings_f2_hold": "F2 halten",
     "settings_f4_hold": "F4 halten",
     "settings_keep_scope_zoom": "Zoom beibehalten",
+    "settings_channel_menu_cycle": "MENU schaltet Kanalwerte um",
     "settings_invert_scale_keys": "Skalentasten umkehren",
+    "settings_scale_steps": "V/Div-Schritte",
+    "scale_steps_all": "Alle",
     "settings_usage_tips": "Bedienhinweise",
     "settings_action_unavailable": "Aktion nicht verfügbar",
     "settings_progress": "Fortschritt",
@@ -526,6 +535,8 @@
     "controls_trace": "Kurve",
     "controls_grid": "Raster",
     "controls_grid_brightness": "Rasterhelligkeit",
+    "controls_trigger_lines": "Triggerlinien",
+    "controls_only_f3": "Nur F3",
     "controls_square_grid": "Quadratisches Raster",
     "controls_persistence": "Nachleuchten",
     "controls_average": "Mittelung",
@@ -537,6 +548,7 @@
     "controls_invert": "CH{channel} invertieren",
     "controls_digital_gain": "CH{channel} digitale Verstärkung",
     "controls_digital_offset": "CH{channel} digitaler Offset",
+    "controls_paired_cursors": "F4 Paare A/B",
     "controls_time_cursors": "Zeit-Cursor",
     "controls_frequency_cursors": "Frequenz-Cursor",
     "controls_voltage_cursors": "Spannungs-Cursor",
@@ -840,7 +852,7 @@
     "header_calibration": "Nullpunkt: Eingänge an Masse. Gain: DC-Referenz",
     "header_gain": "Spannung an der Tastkopfspitze, Verhältnis einmalig",
     "header_interleave": "HIGH-ADC-Offset, neue CH1-Aufzeichnungen",
-    "header_scope_keys": "AUTO und F2/F4 halten auf dem Scope-Bildschirm",
+    "header_scope_keys": "AUTO und F1-F4 halten auf dem Scope-Bildschirm",
     "storage_nor": "Externer NOR-Speicher: {size} MiB",
     "storage_nor_unavailable": "Externer NOR-Speicher nicht verfügbar",
     "storage_fat_mounted": "FAT: Eingebunden",
@@ -1411,6 +1423,10 @@
       "full": "{file}, {points} Punkte"
     },
     "awg_usb_points": "USB-Daten, {points} Punkte",
+    "awg_switch_live": "Aktiven Ausgang ändern?",
+    "awg_keep_rate": "Aktuelle Abtastrate",
+    "awg_use_rate": "{rate} S/s verwenden",
+    "awg_restore_failed": "AWG-Datei nicht geladen: {file}",
     "frequency_maximum": {
       "full": "{frequency} (max. {maximum})"
     },
@@ -1442,6 +1458,18 @@
     "awg_line_error": {
       "full": "Zeile {line}: {reason}"
     },
+    "generator_sweep": "Sweep",
+    "generator_sweep_start": "Sweep-Start",
+    "generator_sweep_stop": "Sweep-Stopp",
+    "generator_sweep_time": "Sweep-Zeit",
+    "generator_sweep_direction": "Richtung",
+    "generator_sweep_up": "Auf",
+    "generator_sweep_down": "Ab",
+    "generator_sweep_updown": "Auf-Ab",
+    "generator_sweep_log": "Log",
+    "generator_burst_cycles": "Burst-Zyklen",
+    "generator_burst_idle": "Burst-Pause",
+    "generator_group_burst": "Burst",
     "awg_loading": "{file} wird geladen …",
     "awg_loaded": {
       "full": "{file} geladen: {points} Punkte"
@@ -1762,6 +1790,8 @@
     "meter_function_keys": "Funktionstasten",
     "meter_function_keys_title": "FUNKTIONSTASTEN",
     "meter_remember_function": "Funktion merken",
+    "meter_f4_temperature": "F4 Temperatur",
+    "meter_f4_loop": "F4 4-20 mA",
     "meter_f2_priority": "F2-Priorität",
     "meter_key_log": {"full": "Aufzeichnung", "short": "Aufzeichn."},
     "meter_key_digits": "Ziffern",
@@ -1829,9 +1859,11 @@
     "key_guide_dmm_low": "mV, Temperatur oder mA",
     "clear_screenshots_notice": "{count} PNG/BMP-Screenshots in {directory}",
     "clear_waveforms_notice": "{count} CSV/RAW-Signalverläufe in {directory}; andere Dateien bleiben erhalten",
+    "scope_card_next_pair": {"full": "Nächstes Paar", "short": "Nächst. Paar"},
     "scope_card_next_line": "Nächste Linie",
     "scope_analog_zero_hint": "Hardware-Nullpunkt des Eingangs. Verschiebt den ADC-Bereich für neue Erfassungen.",
     "scope_analog_zero_hint_held": "Hardware-Nullpunkt des Eingangs. Gilt nach RUN.",
-    "scope_digital_offset_hint": "Verschiebt nur die gezeichnete Kurve. Aufzeichnung und Trigger bleiben."
+    "scope_digital_offset_hint": "Verschiebt nur die gezeichnete Kurve. Aufzeichnung und Trigger bleiben.",
+    "msg_check_fat_recovery": "Nur Lesen. Check FAT in Recovery starten"
   }
 }

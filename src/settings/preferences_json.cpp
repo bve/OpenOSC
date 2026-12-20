@@ -4,12 +4,17 @@
 #include "openosc/settings/json_workspace.hpp"
 #include "openosc/settings/instrument_json.hpp"
 #include "openosc/acquisition/timebases.hpp"
+#include "openosc/generator/awg_filename.hpp"
 #include <ArduinoJson.h>
 #include <cstring>
+#include <cstdio>
 
 namespace openosc {
 namespace {
 constexpr size_t DocumentBytes = JSON_OBJECT_SIZE(PreferencesJson::DocumentSlots) + PreferencesJson::StringBytes;
+// Older firmware rejects the whole file if the main timeout exceeds 120 seconds.
+constexpr uint32_t LegacyBacklightMax = 120;
+constexpr const char *ExactBacklight = "backlight_timeout_exact_s";
 constexpr const char *generatorShapes[] = {"sine",      "square",        "triangle",
                                            "half_sine", "positive_sine", "sawtooth", "arbitrary"};
 static_assert(sizeof generatorShapes / sizeof *generatorShapes == generator::ShapeCount);
@@ -34,11 +39,28 @@ template<class T> bool number(JsonObjectConst object, const char *key, T &value)
     value = object[key].as<T>();
     return true;
 }
+// One string instead of seven JSON slots leaves room for a maximum-length
+// AWG filename in a fully populated settings file on the MCU.
+bool readProgram(const char *text, generator::Program &program) {
+    if (!text) return false;
+    unsigned fields[7]{};
+    for (unsigned i = 0; i < 7; ++i) {
+        if (*text < '0' || *text > '9') return false;
+        do {
+            fields[i] = fields[i] * 10 + unsigned(*text++ - '0');
+            if (fields[i] > (i == 4 ? 6000U : 255U)) return false;
+        } while (*text >= '0' && *text <= '9');
+        if (*text++ != (i == 6 ? '\0' : ',')) return false;
+    }
+    program = {generator::Program::Mode(fields[0]), generator::Program::Direction(fields[1]), uint8_t(fields[2]),
+               uint8_t(fields[3]), uint16_t(fields[4]), uint8_t(fields[5]), uint8_t(fields[6])};
+    return program.valid();
+}
 bool section(JsonObjectConst root, const char *key) {
     return !root.containsKey(key) || root[key].is<JsonObjectConst>();
 }
 } // namespace
-bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output) {
+bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output, generator::AwgFilename *file) {
     if (bytes > MaxBytes || !JsonInput::completeObject(input, bytes, 6))
         return false;
     JsonWorkspace::Document<DocumentBytes> lease; // Off the stack (JsonWorkspace).
@@ -56,6 +78,12 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         !number(root,"power_off_minutes",candidate.idle.powerOffMinutes))
         return false;
     const auto indicators = root["display"].as<JsonObjectConst>();
+    // A changed base value takes precedence. Ignore an invalid or unsupported extension.
+    if (candidate.idle.backlightSeconds == LegacyBacklightMax) {
+        const uint32_t exact = indicators[ExactBacklight] | uint32_t(0);
+        if (exact > LegacyBacklightMax && IdleSettings::offered(exact, IdleSettings::BacklightChoices))
+            candidate.idle.backlightSeconds = exact;
+    }
     if (indicators.containsKey("show_fps")) {
         if (!indicators["show_fps"].is<bool>()) return false;
         candidate.showFps = indicators["show_fps"].as<bool>();
@@ -136,6 +164,12 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (index == 3) return false;
         candidate.batteryDisplay = index;
     }
+    // display.battery_color (GitHub #502): a ColorCatalog key; absent, "default" or an unknown name:
+    // the screen's own colour, as the DMM voltage warning's colour reads.
+    if (const char *name = indicators["battery_color"].as<const char *>()) {
+        const uint8_t named = ColorCatalog::byKey(name);
+        candidate.batteryColor = named < ColorCatalog::Swatches ? named : ColorValue::Inherit;
+    }
     { // power: the battery display trim (GitHub #107); absent in older files: none.
         int gain = 0, offset = 0;
         const auto power = root["power"].as<JsonObjectConst>();
@@ -150,6 +184,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         while (index < Preferences::UsbControllerCount && std::strcmp(name, usbControllers[index])) ++index;
         if (index == Preferences::UsbControllerCount) return false;
         candidate.usbController = index;
+    }
+    if (usb.containsKey("legacy_identity")) { // GitHub #551: older files keep the profile identity.
+        if (!usb["legacy_identity"].is<bool>()) return false;
+        candidate.legacyIdentity = usb["legacy_identity"].as<bool>();
     }
     // companion: Wireless Module retention (power, Wi-Fi mode, whether one is fitted). Absent in older
     // files, or a value this firmware does not know: power off, mode off, none fitted. Never a reason to
@@ -262,12 +300,26 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         const uint64_t limit = generator::Capabilities::maximumMillihertz(generator::Shape(candidate.generatorShape), generator::Level(candidate.generatorLevel));
         if (limit && candidate.generatorMillihertz > limit) candidate.generatorMillihertz = limit;
     }
+    if (generator.containsKey("program")) {
+        const JsonString text = generator["program"].as<JsonString>();
+        if (!generator::Capabilities::Levels || !text || text.size() != std::strlen(text.c_str()) ||
+            !readProgram(text.c_str(), candidate.generatorProgram) || !candidate.validProgram()) {
+            // Never substitute a continuous output for a damaged or unsupported program at startup.
+            candidate.generatorProgram = {};
+            candidate.generatorLastOutput = 0;
+        }
+    }
     if (!InstrumentJson::parse(scope, meter, candidate) || !candidate.valid())
         return false;
+    // A bad optional filename must not invalidate unrelated settings or select a backup waveform.
+    if (file) {
+        const JsonString name = generator["awg_file"].as<JsonString>();
+        file->set(name && name.size() == std::strlen(name.c_str()) ? name.c_str() : nullptr);
+    }
     output = candidate;
     return true;
 }
-size_t PreferencesJson::encode(const Preferences &values, char *output, size_t capacity, bool pretty) {
+size_t PreferencesJson::encode(const Preferences &values, char *output, size_t capacity, bool pretty, const char *file, Form form) {
     if (!values.valid())
         return 0;
     JsonWorkspace::Document<DocumentBytes> lease; // Off the stack (JsonWorkspace).
@@ -276,7 +328,10 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["schema"] = 1;
     document["mode"] = InstrumentModeKeys[values.mode];
     document["display"]["brightness"] = values.brightness;
-    document["display"]["backlight_timeout_s"]=values.idle.backlightSeconds;
+    const uint32_t timeout = values.idle.backlightSeconds;
+    const bool extended = form == Form::File && timeout > LegacyBacklightMax;
+    document["display"]["backlight_timeout_s"] = extended ? LegacyBacklightMax : timeout;
+    if (extended) document["display"][ExactBacklight] = timeout;
     document["display"]["backlight_idle_percent"]=values.idle.dimPercent;
     document["power_off_minutes"]=values.idle.powerOffMinutes;
     document["display"]["theme"] = values.useBuiltinTheme() ? "builtin" : "custom";
@@ -297,10 +352,12 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     if (values.utcOffsetQuarters) document["utc_offset_minutes"] = companion::TimeZone::minutes(values.utcOffsetQuarters); // UTC: as older files.
     document["hold_ms"] = values.holdMs();
     document["display"]["battery"] = batteryDisplays[values.batteryDisplay];
+    if (values.batteryColor < ColorCatalog::Swatches) document["display"]["battery_color"] = ColorCatalog::swatch(values.batteryColor).key;
     document["power"]["battery_gain_permille"] = int(values.batteryGainPermille);
     document["power"]["battery_offset_mv"] = int(values.batteryOffsetMv);
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
+    if (!values.legacyIdentity) document["usb"]["legacy_identity"] = false;
     // companion: Wireless Module retention. Written only when it differs from the defaults (power off,
     // mode off, none fitted), so default settings and older files stay unchanged.
     if (values.companionState) {
@@ -315,6 +372,13 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     channels.add(values.millivolts[1]);
     InstrumentJson::writeFunction(document.createNestedObject("multimeter"), "function", "function_exact", values.meterFunction);
     InstrumentJson::encode(document["scope"], document["multimeter"], values);
+    const auto &program = values.generatorProgram;
+    if (generator::Capabilities::Levels && !program.same({})) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%u,%u,%u,%u,%u,%u,%u", unsigned(program.mode), unsigned(program.direction),
+                      unsigned(program.low), unsigned(program.high), unsigned(program.tenths), unsigned(program.cycles), unsigned(program.idle));
+        document["generator"]["program"] = text;
+    }
     document["generator"]["shape"] = generatorShapes[values.generatorShape];
     document["generator"]["frequency_millihz"] = values.generatorMillihertz;
     document["generator"]["duty_permille"] = values.generatorDutyPermille;
@@ -328,6 +392,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["generator"]["minimum_code"] = values.generatorMinimumCode;
     document["generator"]["maximum_code"] = values.generatorMaximumCode;
     document["generator"]["arbitrary_rate_sps"] = values.generatorArbitraryRate;
+    if (file && *file) document["generator"]["awg_file"] = file;
     if (document.overflowed()) return 0;
     if (pretty && measureJsonPretty(document) >= capacity) pretty = false; // Every field, compact.
     if ((pretty ? measureJsonPretty(document) : measureJson(document)) >= capacity)
@@ -335,9 +400,9 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     return pretty ? serializeJsonPretty(document, output, capacity)
                   : serializeJson(document, output, capacity);
 }
-size_t PreferencesJson::encodeFile(const Preferences &values, char *output, size_t capacity) {
+size_t PreferencesJson::encodeFile(const Preferences &values, char *output, size_t capacity, const char *file) {
     if (capacity <= MaxBytes) return 0;
-    if (const size_t bytes = encode(values, output, PrettyBytes + 1)) return bytes; // As v0.23.21 saved it.
-    return encode(values, output, MaxBytes + 1, false);
+    if (const size_t bytes = encode(values, output, PrettyBytes + 1, true, file)) return bytes; // As v0.23.21 saved it.
+    return encode(values, output, MaxBytes + 1, false, file);
 }
 } // namespace openosc

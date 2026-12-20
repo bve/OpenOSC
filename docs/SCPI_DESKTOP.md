@@ -16,10 +16,36 @@ session even when the capability query is sent over Wi-Fi.
 `DATA` and `CAL` are semicolon-separated lists. Data kinds include `WAVE`,
 `ENV`, `VIEW`, `MEAS`, `TONE`, `SPEC`, `BODE`, and `DEC`. `CONT`, `MENU`, `LOOKS`,
 and `BODECTL` advertise the menu, action, appearance, and Bode control commands.
+`PROF` advertises `SYST:PROF?`.
 Both models list `INT` for interleave offset calibration alongside `ZERO` and `GAIN`.
 Clients should ignore keys and kinds they do not recognize.
 
+## Identity and profile
+
+By default, `*IDN?` keeps the original reply on USBTMC, USB CDC, Wi-Fi and
+Bluetooth LE. The second field is the command profile, `DS1052` for the scope
+or `XDM1041` for the DMM. Existing settings files keep this behaviour.
+
+To read the board model (`ZT703S` or `ZT706S`) without changing the identity,
+use the `MODEL` field of `SYST:CAP?`. To put the board model in `*IDN?` on
+all connections, send `SYST:SET "usb.legacy_identity",OFF`. This setting is
+saved. Send `SYST:SET "usb.legacy_identity",ON` to restore the default for
+clients that infer the profile from `*IDN?`, including older OpenOSC Panel versions.
+
+For new clients, check for `PROF` in the `DATA` list of `SYST:CAP?`. When
+present, use `SYST:PROF?` to read the profile for unprefixed commands after
+connecting and after each mode change. It returns `DS1052` or `XDM1041`
+regardless of the identity setting. Earlier firmware reports the profile in
+the second field of `*IDN?`. Use `SYST:MODE?` for the visible screen.
+
 ## Menu controls
+
+Send `SYST:KEY HOLD+MODE` to press both keys together and open
+[Recorder](RECORDER.md) on the main Scope or DMM screen. The command returns
+error `-221` when the shortcut is unavailable, including in Remote mode, in
+GEN and while a menu is open. While Recorder is open, `SYST:MODE?` reports
+the active measurement source (`SCOP` or `DMM`). Exit Recorder before
+changing instruments with `SYST:MODE`.
 
 | Command | Result |
 | --- | --- |
@@ -86,6 +112,11 @@ a theme for firmware that predates these choices.
 
 For example, `SYST:SET "display.brightness",65` adjusts the backlight and
 `SYST:SET:KEYS? "display.language"` lists languages supported by this build.
+
+Use `SYST:SET:KEYS? "display.battery_color"` to list the available colors.
+`SYST:SET "display.battery_color","cyan"` changes the voltage and percentage
+text. Use `"default"` to restore the current screen's color. The battery icon
+and low-battery warning retain their usual colors.
 
 **Settings → Device → Power → Generator → 1 kHz reference** controls the automatic probe compensation signal
 while the scope is active and the manual generator output is off. The default is enabled, including
@@ -311,14 +342,51 @@ An unknown `DMM:` command answers `-113`. Use `DMM:AUTO` for the DMM's automatic
 `AUToscale` for the scope's Auto Setup. In the scope profile `AUTO` is the short form of
 `AUToscale`. In the DMM profile it selects the DMM's automatic range, as it always has.
 
+Under **Analyze → Display → Grid → Trigger lines**, select **F3 only**
+(`DISP:CONT TRIGGERLINES,1`) to show the dashed level and time lines only
+while the Trigger card is selected. Both edge markers stay visible.
+**Always on** (`DISP:CONT TRIGGERLINES,0`) is the default.
+
+`DISP:CONT DELAYLABEL,1` selects **Auto** (default) under **Analyze → Display →
+Zoom & pan → Delay label (D)**. It shows **D** only when the trace is panned.
+Use `DISP:CONT DELAYLABEL,0` to hide the label or `DISP:CONT DELAYLABEL,2` to
+keep it visible at zero offset. Changing the label leaves the pan and trigger
+positions unchanged.
+
+Enable **Analyze → Display → Cursor settings → F4 pairs A/B** or send
+`DISP:CONT PAIREDCURSORS,1` to switch between A and B with F4 when both axes
+are enabled. Left/Right move the selected time cursor (frequency in FFT).
+Up/Down move its level cursor. With only one axis enabled, F4 still switches
+between its two lines. The default (`DISP:CONT PAIREDCURSORS,0`) cycles through
+each visible line separately.
+
+In **Settings → Keys & tips → Scope shortcuts**, choose what holding F1, F2, F3 or F4 does on the
+waveform screen. The defaults are Probe / MATH, Home view, Pretrigger + Level 50%, and Cursor settings.
+For example, `SYST:SET "scope.keys.f1_hold","coupling"` lets you hold F1 to toggle AC/DC on the selected
+channel. In HOLD the change applies on the next RUN. With MATH selected, the shortcut opens MATH settings.
+Use `SYST:SET:KEYS? "scope.keys.f1_hold"` to list available actions. All four keys accept the same names.
+
+To change channel settings with a single press, enable **Settings → Keys & tips →
+Scope shortcuts → MENU cycles channel settings** (`SYST:SET "scope.keys.channel_menu_cycle",ON`).
+In the Channel menu, tap MENU to switch channels, toggle AC/DC coupling or cycle
+the probe ratio through 1:1, 10:1 and 100:1. **Enabled** toggles in either mode.
+Press **F2** for the full probe list. The arrow keys keep their usual functions.
+Use `OFF` to restore the default MENU behaviour of opening the choice list.
+
 By default, scope Auto Setup can move each channel's vertical 0 V reference to centre its waveform.
 `SYST:SET "scope.keys.keep_offset",ON` keeps the vertical 0 V position set for each channel while Auto Setup
 chooses V/div and time/div. This is **Keep 0 V** under **Settings → Keys & tips → Scope shortcuts →
 AUTO vertical offset**. Use `OFF` to restore the default **Auto** behaviour.
 With 0 V at or beyond a grid edge, part of a waveform may stay outside the visible plot.
 
-The profile is the one in force when parallel mode turns on. `*IDN?` keeps that identity
-(`DS1052` or `XDM1041`), and the unprefixed commands keep following it. A new session on
+The V/div arrow keys step through 20 mV, 50 mV, 100 mV, 200 mV, 500 mV, 1 V, 2 V, 5 V and 10 V
+per division before the probe ratio. From 40 mV or 2.5 V they move to the neighbouring range in that
+sequence. To also stop at 40 mV and 2.5 V, set **Settings → Keys & tips → Scope shortcuts →
+V/div steps** to **All** (`SYST:SET "scope.keys.all_scale_steps",ON`). `CHAN:SCAL`, Auto Setup and the
+Channel menu accept every range in either setting.
+
+The profile is the one in force when parallel mode turns on. `SYST:PROF?` keeps reporting
+it (`DS1052` or `XDM1041`), and the unprefixed commands keep following it. A new session on
 the same device gets the same profile. While parallel mode is on, `SYST:MODE` changes only
 the screen and keeps the session. After `SYST:PAR OFF` the profile follows the selected
 measurement again. If that measurement differs from the profile, USB reconnects as it does
@@ -329,6 +397,14 @@ before sending the command again.
 
 Set the generator with `SOUR:FUNC` and `SOUR:FREQ`. Use `OUTP ON` and `OUTP OFF` to
 control its output independently of the measurement modes.
+
+On the ZT703S, `SOUR:FUNC:MODE?` reports the selected [generator program](GENERATOR_SWEEP_BURST.md).
+The replies are `CONT` (continuous), `LIN` (linear sweep), `LOG` (logarithmic sweep) and
+`BURS` (repeating burst). Select the program on the instrument. The ZT706S returns
+`-241` for this query. During a sweep, `SOUR:FREQ?` returns the most recently displayed
+timer frequency while running, or the first endpoint while stopped. Setting
+`SOUR:FREQ` exits a sweep and sets the carrier frequency in a burst. Selecting
+`SOUR:FUNC ARB` cancels either program.
 
 A DMM command that starts an operation (a function, `AUTO` or a range) holds the next
 command of its session until the operation ends, up to 8 seconds. `*OPC?`, `*OPC` and
@@ -612,6 +688,30 @@ or `invalid`. A partial ACK leaves the field empty. `data_hex` lists the low
 captured bits excluding turnaround, 4–3 encode turnaround cycles minus one,
 and 2–0 hold the raw ACK bits.
 
+Select `DEC:PROT CJTAG` for passive Compact JTAG (IEEE 1149.7) decoding. Select
+TCKC with `DEC:UART:SOUR CHAN1` or `CHAN2` and connect TMSC to the other
+channel. The decoder reads TMSC at each rising edge of TCKC and counts TMSC edges
+while TCKC is high as an escape: 2 or 3 edges are custom, 4 or 5 deselection,
+6 or 7 selection and 8 or more reset. A reset escape starts JScan0, where TCKC
+and TMSC are TCK and TMS: the table follows the TAP states, and TDI and TDO are
+not on the wire. After a selection escape the activation packet (OAC, EC, CP) is
+shown; OAC 1100 with EC 1000 starts OScan1, three clocks per TCK (nTDI, TMS,
+TDO), and every IR and DR scan then shows its bit count, TDI and TDO. OScan1
+starts in Test-Logic-Reset when a reset escape and only TMS 0 clocks came
+before the selection; otherwise the TAP state is known after five TMS 1. Zero-bit DR
+scans raise the TAP.7 control level; at level 2 each DR scan is a command part,
+STFMT 9 switches JScan0 to OScan1 after its check packet, and STFMT 0 switches
+OScan1 back to JScan0. Other scan formats
+are reported as not decoded until the next escape. Capture the probe's connect
+sequence: without an escape in the record the decoder does not know the format.
+
+CSV uses `cjtag_scan` for a TAP pass and `cjtag_link` for an escape, an
+activation packet, a format change or a region that is not decoded. `id_hex`
+holds the event's 32-bit field as `include/openosc/decode/protocols/cjtag.hpp`
+describes it. For a scan in OScan1, `data_hex` lists one 16-bit word for each
+8 shifted bits: TDO in the high byte, TDI in the low byte, the first shifted bit
+in bit 0.
+
 The single-ended serial and motor-signal decoders report these CSV events.
 
 | Protocol | Event kinds | Frame fields |
@@ -666,6 +766,46 @@ A message with a PEC has `crc8_smbus` in `crc_model`, the result in `crc_state`
 and the received PEC in `crc_received`.
 SCL held low for longer than 25 ms (tTIMEOUT) inside a transaction shows `TIM`.
 
+I3C reports `I3C` and the CSV protocol name `i3c`. It decodes MIPI I3C SDR
+messages on the I2C lines: `DEC:I2C:SDA` selects SDA, with SCL on the other
+channel. Each START or Sr begins one message, and the CSV `kind` column names
+its type: `i3c_ccc` (7E write: a broadcast or direct CCC, or the 7E header alone),
+`i3c_ccc_target` (a target's segment of a direct CCC), `i3c_daa` (one ENTDAA
+round), `i3c_private`, `i3c_ibi`, `i3c_hot_join` and `i3c_legacy_i2c`. `id_hex`
+holds the 7-bit address and `rw` the direction. `data_hex` starts with the CCC
+code for a CCC. For a DAA round it holds the 48-bit provisioned ID, BCR, DCR and
+the assigned address byte (address and parity bit). A write's T-bits are
+checked as odd parity (`t_bit_odd_parity` in `crc_model`). A DAA round's address
+parity is reported as `daa_address_parity`. A failed check shows `PE`.
+
+Telling I2C from I3C is a heuristic. The address phase is the same in both, so
+the decoder judges by the ninth bits. It learns addresses assigned by ENTDAA,
+SETDASA and SETNEWDA, and RSTDAA clears them. SETAASA's static addresses are
+not in the record, so they are not learned. A message to an address it has not
+learned is reported as `i3c_legacy_i2c` when its ninth bits match I2C and not
+I3C:
+
+- A write qualifies when its T parity fails and every ninth bit before the last
+  is 0 (ACK). A one-byte write always qualifies, so in a record without the
+  address assignment a real T-bit error on it shows as I2C.
+- A read qualifies when it has two or more bytes and an ACK before its last
+  byte, or one byte that ends in NACK followed by Sr or STOP (not a controller
+  abort, not cut by the record).
+- An I2C write whose ACK bits happen to match the T parity reads as I3C.
+
+A read header right after START shows as IBI. It can also be a private read
+sent without the 7E header. The record's first START, with nothing before it,
+may be an Sr of a frame the record began inside: its message is never called
+IBI or Hot-Join, and `start_cond` is empty. Any 7E read after Sr is an ENTDAA
+round, so a record that starts inside the address assignment still decodes.
+HDR traffic after an ENTHDR CCC is one `i3c_hdr` event that lasts until the HDR
+exit pattern. Its contents are not decoded and show `N/C`.
+
+At 12.5 MHz push-pull on the fastest two-channel captures, the channels' read
+skew window (64 ns) is wider than half a bit. SDA edges right after SCL falls
+are still read as data. A START or STOP that close to an SCL edge is taken
+from its position in SCL high and shows `?`.
+
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
 
@@ -680,7 +820,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`, `SWD`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`, `DCF77`, `SDI12`, `SMBUS`, `SWD`, `CJTAG`, `I3C`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -708,7 +848,7 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
 | `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART, MAVLink, CRSF |
 | `DEC:UART:FORM HEX\|ASC` | on-screen byte display format | `HEX` | UART, RS-232, RS-485 |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel), SWD (SWCLK channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel), SWD (SWCLK channel), cJTAG (TCKC channel); MAVLink, SBUS, CRSF, DShot, DCF77, SDI-12 |
 | `DEC:SWD:TURN 1..4` | SWCLK cycles per turnaround | `1` | SWD |
 | `DEC:SWD:DATA OFF\|ON` | Extra data phase on WAIT or FAULT | `OFF` | SWD |
 | `DEC:SBUS:POL NORM\|INV` | idle high, idle low | `INV` | SBUS |
@@ -721,7 +861,7 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512, Modbus RTU |
-| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C, SMBus |
+| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C, SMBus, I3C |
 | `DEC:SPI:SCLK CHAN1\|CHAN2` | clock channel, with data on the other channel | `CHAN2` | SPI |
 | `DEC:SPI:MODE <n>` | 0 to 3 | 0 | SPI |
 | `DEC:SPI:BITS <n>` | 4 to 16 bits a word | 8 | SPI |
@@ -804,8 +944,13 @@ DEC:RES?
 | Command | Units and choices |
 | --- | --- |
 | `SYST:POW:TIM[?]` | Minutes, 0 (off), 15, 30 or 60 |
-| `SYST:DISP:TIM[?]` | Seconds, 0 (off), 30, 60 or 120 |
+| `SYST:DISP:TIM[?]` | Seconds, 0 (off), 30, 60, 120, 300, 600 or 1800 |
 | `SYST:DISP:DIM[?]` | Percent of full brightness, 0, 5, 10, 15, 20 or 25 |
 
 These set the same values as the local settings menu. A USB host keeps
 idle dimming and automatic power-off suspended.
+
+The menu shows 300, 600 and 1800 seconds as 5, 10 and 30 minutes.
+Both `SYST:DISP:TIM?` and `SYST:SET? "display.backlight_timeout_s"` return seconds.
+For these longer timeouts, `settings.json` stores 120 seconds for older firmware
+and the selected duration in `display.backlight_timeout_exact_s`.

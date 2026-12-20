@@ -6,6 +6,9 @@
         "english": "English"
     },
     "strings": {
+        "recorder_release_hold": "F4, then release HOLD",
+        "recorder_memory": "Not enough memory for Recorder",
+        "recorder": "Recorder",
         "back": "Back",
         "on": "On",
         "off": "Off",
@@ -157,6 +160,7 @@
         "settings_brightness": "Brightness",
         "settings_top_bar_counter": "Top bar counter",
         "settings_battery": "Battery",
+        "settings_battery_color": "Battery color",
         "settings_clock_indicator": "Clock indicator",
         "settings_pan_direction": "Pan direction",
         "settings_left_key_in_menus": "Left key in menus",
@@ -181,7 +185,13 @@
         "settings_f2_hold": "F2 hold",
         "settings_f4_hold": "F4 hold",
         "settings_keep_scope_zoom": "Keep zoom",
+        "settings_channel_menu_cycle": "MENU cycles channel settings",
         "settings_invert_scale_keys": "Invert scale keys",
+        "settings_scale_steps": "V/div steps",
+        "scale_steps_all": {
+            "full": "All",
+            "note": "V/div steps choice: the V/div keys also stop at 40 mV and 2.5 V, besides 1-2-5"
+        },
         "settings_usage_tips": "Usage tips",
         "settings_action_unavailable": "Action unavailable",
         "settings_progress": "Progress",
@@ -345,7 +355,7 @@
         "header_calibration": "Zero: ground inputs. Gain: DC reference",
         "header_gain": "Volts at the probe tip, ratio once",
         "header_interleave": "HIGH ADC offset, new CH1 records",
-        "header_scope_keys": "AUTO and F2/F4 holds on the Scope screen",
+        "header_scope_keys": "AUTO and F1-F4 holds on the Scope screen",
         "storage_nor": "External NOR: {size} MiB",
         "storage_nor_unavailable": "External NOR unavailable",
         "storage_fat_mounted": "FAT: Mounted",
@@ -1032,6 +1042,22 @@
             ]
         },
         "awg_usb_points": "USB data, {points} pts",
+        "awg_switch_live": {
+            "full": "Change live output?",
+            "note": "Menu title: confirm replacing the generator's active signal"
+        },
+        "awg_keep_rate": {
+            "full": "Use current rate",
+            "note": "Action: keep the existing sample rate when loading or switching"
+        },
+        "awg_use_rate": {
+            "full": "Use {rate} S/s",
+            "note": "Action: rate is an integer sample rate up to 200000000"
+        },
+        "awg_restore_failed": {
+            "full": "AWG file not loaded: {file}",
+            "note": "Boot warning: file is the remembered AWG file name"
+        },
         "frequency_maximum": {
             "full": "{frequency} (max {maximum})",
             "args": [
@@ -1080,6 +1106,18 @@
                 "reason"
             ]
         },
+        "generator_sweep": "Sweep",
+        "generator_sweep_start": "Sweep start",
+        "generator_sweep_stop": "Sweep stop",
+        "generator_sweep_time": "Sweep time",
+        "generator_sweep_direction": "Direction",
+        "generator_sweep_up": "Up",
+        "generator_sweep_down": "Down",
+        "generator_sweep_updown": "Up-down",
+        "generator_sweep_log": "Log",
+        "generator_burst_cycles": "Burst cycles",
+        "generator_burst_idle": "Burst idle",
+        "generator_group_burst": "Burst",
         "awg_loading": "Loading {file}...",
         "awg_loaded": {
             "full": "Loaded {file}: {points} points",
@@ -1644,10 +1682,14 @@
         "controls_trace": "Trace",
         "controls_grid": "Grid",
         "controls_grid_brightness": "Grid brightness",
+        "controls_trigger_lines": "Trigger lines",
+        "controls_only_f3": "F3 only",
         "controls_square_grid": "Square grid",
         "controls_persistence": "Persistence",
         "controls_average": "Average",
         "controls_peak_hold": "Peak hold",
+        "controls_delay_label": "Delay label (D)",
+        "controls_generator_details": "Generator details",
         "controls_glow": "Glow",
         "controls_zoom": "Zoom",
         "controls_pan": "Horizontal position",
@@ -1655,6 +1697,7 @@
         "controls_invert": "CH{channel} invert",
         "controls_digital_gain": "CH{channel} digital gain",
         "controls_digital_offset": "CH{channel} digital offset",
+        "controls_paired_cursors": "F4 pairs A/B",
         "controls_time_cursors": "Time cursors",
         "controls_frequency_cursors": "Frequency cursors",
         "controls_voltage_cursors": "Voltage cursors",
@@ -2096,6 +2139,8 @@
         "meter_function_keys": "Function keys",
         "meter_function_keys_title": "FUNCTION KEYS",
         "meter_remember_function": "Remember function",
+        "meter_f4_temperature": "F4 Temperature",
+        "meter_f4_loop": "F4 4-20 mA",
         "meter_f2_priority": "F2 priority",
         "meter_key_log": "Log",
         "meter_key_digits": "Digits",
@@ -2163,9 +2208,11 @@
         "key_guide_dmm_low": "mV, temperature or mA",
         "clear_screenshots_notice": {"full": "{count} PNG/BMP screenshots in {directory}", "args": ["count", "directory"], "note": "{directory} is a path such as /openosc/SCREENSHOTS and stays untranslated"},
         "clear_waveforms_notice": {"full": "{count} CSV/RAW waveforms in {directory}; other files are kept", "args": ["count", "directory"], "note": "{directory} is a path such as /openosc/SCREENSHOTS and stays untranslated"},
+        "scope_card_next_pair": "Next pair",
         "scope_card_next_line": "Next line",
         "scope_analog_zero_hint": "Hardware input zero. Shifts the ADC range for new captures.",
         "scope_analog_zero_hint_held": "Hardware input zero. Applies after RUN.",
-        "scope_digital_offset_hint": "Moves only the drawn trace. Record and trigger stay unchanged."
+        "scope_digital_offset_hint": "Moves only the drawn trace. Record and trigger stay unchanged.",
+        "msg_check_fat_recovery": "Disk read-only. Run Check FAT in Recovery"
     }
 }

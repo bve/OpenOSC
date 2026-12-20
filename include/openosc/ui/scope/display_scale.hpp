@@ -23,7 +23,7 @@ public:
     // the time/div asked for. Any other window, and one cut short or at its minimum: its span's own.
     static double secondsPerDivision(const Viewport &view, const scope::FrameMetadata &metadata, const Options &options) {
         if (options.heldTimebaseNs && options.heldTimebaseNs < metadata.timebaseNs &&
-            !Viewport::heldTooShort(metadata, options) && view.spanQ16 == Viewport::requestedSpanQ16(metadata, options))
+            !view.sampleLimited(metadata, options) && view.spanQ16 == Viewport::requestedSpanQ16(metadata, options))
             return double(options.heldTimebaseNs) / 1e9 * options.zoomOut / options.zoom;
         return view.spanQ16 / 65536.0 / metadata.samplesPerSecond.value() / 10;
     }
@@ -45,12 +45,12 @@ public:
         return a.millivoltsPerDivision != b.millivoltsPerDivision || a.probeNumerator != b.probeNumerator ||
                a.probeDenominator != b.probeDenominator;
     }
-    // Whether the next capture's time/div differs from the one the record is shown at: a held record
-    // already follows the next time/div (Options::heldTimebaseNs, issue #7), so that one is not pending,
-    // unless it is too short a part of the record to show (Viewport::heldTooShort).
-    static bool timePending(const scope::FrameMetadata &record, const Options &options, const scope::FrameMetadata &next) {
-        return Viewport::heldTooShort(record, options) ||
-               (options.heldTimebaseNs ? options.heldTimebaseNs : record.timebaseNs) != next.timebaseNs;
+    // HOLD follows the next time/div (#7), except when the record cannot show such a short
+    // window. Keep the actual axis and identify the staged preset separately (#628).
+    static bool timePending(const scope::FrameMetadata &record, const Options &options, const scope::FrameMetadata &next,
+                            const Viewport &view) {
+        if (!options.heldTimebaseNs) return record.timebaseNs != next.timebaseNs;
+        return options.heldTimebaseNs != next.timebaseNs || view.sampleLimited(record, options);
     }
 };
 } // namespace openosc::plot

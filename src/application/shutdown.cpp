@@ -1,5 +1,6 @@
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "openosc/application/controller.hpp"
+#include "openosc/application/storage_check.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/application/decode_csv_file.hpp"
 #include "openosc/application/bode_csv_file.hpp"
@@ -38,6 +39,7 @@ public:
     // after it.
     bool prepare() override {
         a_.imageReader_.cancel(); a_.images_.cancelClear(); a_.upload_.cancel();
+        a_.leaveRecorder(0, MeasurementMode::Count);
         a_.closeCaptures();
         a_.closeSessions(false);
         a_.closeAwgFiles(false);
@@ -67,9 +69,10 @@ public:
         if (a_.shutdownSequence_.action() != ShutdownAction::PowerOff &&
             (link.active() || link.state() == companion::Link::State::Stopping)) return false;
 #endif
-        return a_.data_.shutdownReady();
+        return !a_.recorder_ && a_.data_.shutdownReady();
     }
     void cancelRecorders() override {
+        a_.closeRecorder();
         a_.data_.scopeRecorder().cancel(true); a_.data_.meterLogger().cancel(true); // Out of time: the .TMPs stay.
         a_.data_.meterSession().cancel(true);
         cancelCsvFiles(); // Already ended in prepare(): idempotent.
@@ -78,6 +81,14 @@ public:
     bool unmount() override {
         fonts::ExternalFonts::suspend(); // The font pack is read past FatFs: not after the volume goes.
         const bool done = a_.fs_.unmount();
+#if defined(__arm__)
+        auto& disk = a_.fs_.device();
+        // Never borrow a frame that a refused restart may need. Avoid optional
+        // erases on a low battery. A checkpoint failure cannot undo a completed sync.
+        if (done && a_.shutdownSequence_.action() == ShutdownAction::PowerOff && !a_.battery_.state().low
+            && disk.changed() && !disk.readOnly() && disk.journaled() && a_.data_.shutdownReady())
+            checkApplicationStorage(disk, false);
+#endif
         Watchdog::progress();
         return done;
     }

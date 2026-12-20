@@ -63,7 +63,10 @@ void Viewport::rollGrid(const scope::FrameMetadata &m) {
     gridRemainder = int16_t(boundary % width);
     startQ16 += int64_t(boundary / width - past);
 }
-uint64_t Viewport::askedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
+namespace {
+constexpr uint64_t OneIntervalQ16 = 1ULL << 16;
+// Both the projection and the Scale card use the same rounding, including the zoom ratio.
+uint64_t rawSpanQ16(const scope::FrameMetadata &m, const Options &o) {
     // A held record may be shown at the next capture's time/div (Options::heldTimebaseNs); the
     // record's own timebase and sample rate stay what they are.
     const uint64_t timebase = m.timebaseNs && o.heldTimebaseNs ? o.heldTimebaseNs : m.timebaseNs;
@@ -72,14 +75,18 @@ uint64_t Viewport::askedSpanQ16(const scope::FrameMetadata &m, const Options &o)
         : uint64_t(m.samples-1)<<16;
     return fullSpan * o.zoomOut / o.zoom;
 }
+} // namespace
 uint64_t Viewport::minimumSpanQ16(const scope::FrameMetadata &m, const Options &o) {
-    return o.heldTimebaseNs && o.heldTimebaseNs < m.timebaseNs && o.mode != Mode::XY ? MinimumHeldSpanQ16 : 65536;
+    return o.heldTimebaseNs && o.heldTimebaseNs < m.timebaseNs && o.mode != Mode::XY && o.style != Style::Points
+        ? MinimumHeldSpanQ16 : OneIntervalQ16;
 }
 uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
-    return m.valid() && o.valid() ? std::max(minimumSpanQ16(m, o), askedSpanQ16(m, o)) : 0;
+    if (!m.valid() || !o.valid()) return 0;
+    return std::max(minimumSpanQ16(m, o), rawSpanQ16(m, o));
 }
-bool Viewport::heldTooShort(const scope::FrameMetadata &m, const Options &o) {
-    return o.heldTimebaseNs && o.heldTimebaseNs < m.timebaseNs && m.valid() && o.valid() && askedSpanQ16(m, o) < minimumSpanQ16(m, o);
+bool Viewport::sampleLimited(const scope::FrameMetadata &m, const Options &o) const {
+    const uint64_t minimum = minimumSpanQ16(m, o);
+    return spanQ16 == minimum && o.zoom && rawSpanQ16(m, o) < minimum;
 }
 bool Viewport::phased(const scope::FrameMetadata &m, const Options &o) const {
     return o.lockTrigger && m.triggered && (o.mode == Mode::Time || o.mode == Mode::SpectrumOverlay) && !aggregates();

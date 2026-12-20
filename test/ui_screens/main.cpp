@@ -6,9 +6,11 @@
 // not fit: ui::TextDiagnostics), no label clipped (one ending in an ellipsis is a name and allowed) or
 // outside its parent or the screen, no text shortened by its buffer (i18n::truncations).
 // argv[1]: the output directory (report.tsv; with --screenshots, <code>-<screen>.bmp).
+#include "openosc/ui/components/recorder_view.hpp"
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
 #include "openosc/decode/table_history.hpp"
+#include "openosc/generator/capabilities.hpp"
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
@@ -180,6 +182,8 @@ void shot(lv_display_t *display) {
 }
 // The translated GEN note must stay above the graticule even when the plot is square.
 bool spectrumNote(ApplicationView &view, const char *expected) {
+    // Y-T + FFT reserves the trigger strip even when the delay label is hidden.
+    const bool overlay = view.waveform().options().mode == plot::Mode::SpectrumOverlay;
     auto *wave = view.element(ElementId::Waveform);
     const auto area = view.waveform().plotArea();
     const auto &model = view.waveform().model();
@@ -191,7 +195,7 @@ bool spectrumNote(ApplicationView &view, const char *expected) {
             std::strcmp(lv_label_get_text(child), expected)) continue;
         lv_area_t note;
         lv_obj_get_coords(child, &note);
-        return note.y1 == area.y1 && note.y2 <= area.y2 && note.x1 >= area.x1 && note.x2 <= area.x2 &&
+        return note.y1 == area.y1 + (overlay ? plot::PlotFrame::TriggerHeight + 1 : 0) && note.y2 <= area.y2 && note.x1 >= area.x1 && note.x2 <= area.x2 &&
                ui::TextFit::width(expected, lv_obj_get_style_text_font(child, LV_PART_MAIN)) <= lv_obj_get_content_width(child);
     }
     return false;
@@ -819,6 +823,54 @@ int main(int argc, char **argv) {
         }
         std::puts("Auto HD/Peak: a clean Single after a noisy RUN shows aHD, graded and not, after a repaint too");
     }
+    { // #673: 16 MHz at 100 MS/s and 25 ns/div. Only 25 ADC samples fall in this window.
+        static uint16_t sine[Samples];
+        for (unsigned i = 0; i < Samples; ++i)
+            sine[i] = uint8_t(std::lround(80 * std::sin(2 * 3.141592653589793 * i * 16 / 100)));
+        const uint16_t *input[] = {sine, nullptr, nullptr, nullptr};
+        auto fast = metadata;
+        fast.channels[1].enabled = false;
+        fast.channels[0].millivoltsPerDivision = 200;
+        fast.channels[0].voltsPerCode = .005;
+        fast.samplesPerSecond = {100000000, 1};
+        fast.timebaseNs = 25;
+        fast.triggerIndex = Samples / 2;
+        const scope::FrameView record(fast, input, Samples);
+        view.build(theme);
+        view.measurement(ApplicationState{});
+        view.scopeSettings(fast, 0);
+        auto options = view.waveform().options();
+        options.interpolation = plot::Interpolation::Linear;
+        options.lockTrigger = true;
+        options.centerHeldTrigger = true;
+        const auto &model = view.waveform().model();
+        for (auto style : {plot::Style::Vectors, plot::Style::Points, plot::Style::Envelope}) {
+            options.style = style;
+            if (!view.waveform().configure(options)) return 1;
+            view.capture(record, true, 0, DataStatus::Ok);
+            lv_refr_now(display);
+            const auto &window = model.viewport();
+            const auto &trace = model.storage().traces[0];
+            unsigned count = 0;
+            for (unsigned x = 0; x < window.width; ++x) count += trace.columns[x].first != plot::Missing;
+            if (!model.hasFrame() || count != (style == plot::Style::Points ? 25u : window.width)) {
+                std::printf("16 MHz trace style %u FAILED: %u occupied columns\n", unsigned(style), count);
+                return 1;
+            }
+            if (style == plot::Style::Points) {
+                for (unsigned i = Samples / 2 - 12; i <= Samples / 2 + 12; ++i) {
+                    const int x = window.sampleX(i);
+                    if (x < 0 || unsigned(x) >= window.width ||
+                        trace.columns[x].last != model.axis(0).pixel(int8_t(sine[i]) * 256)) {
+                        std::printf("16 MHz Points FAILED at sample %u, x=%d\n", i, x);
+                        return 1;
+                    }
+                }
+            }
+            if (screenshots) bmp(directory + "/scope-16MHz-" +
+                (style == plot::Style::Points ? "points" : style == plot::Style::Vectors ? "vectors" : "envelope") + ".bmp");
+        }
+    }
     if (!waterfallView(view, display, theme, metadata, banks, Samples)) return 1;
     if (!meterPalettes(view, display, theme)) return 1;
     if (!generatorStates(view, theme)) return 1;
@@ -864,6 +916,10 @@ int main(int argc, char **argv) {
         fresh();
         view.measurement(state);
         auto options = view.waveform().options();
+        if (options.delayLabel != plot::DelayLabel::Auto || options.panPpb) {
+            std::printf("%s FAILED: expected Auto delay at zero pan\n", language.c_str());
+            return 1;
+        }
         generator::Snapshot fftOutput;
         fftOutput.enabled = true;
         fftOutput.applied.actualHz = {1000, 1};
@@ -909,9 +965,10 @@ int main(int argc, char **argv) {
             }
             fftOutput.enabled = true;
         }
-        // The square Y-T+FFT plot above the decoder table uses the same columns as Y-T.
+        // Always on retains D 0 alongside GEN, even on the narrower split plot.
         begin("scope-ytfft-gen-decoder");
         view.decoder(true, decoding::View::Split);
+        options.delayLabel = plot::DelayLabel::Always;
         options.spectrum.window = scope::SpectrumWindow::Blackman;
         view.waveform().configure(options);
         view.capture(frame, true, 0, DataStatus::Ok);
@@ -919,13 +976,15 @@ int main(int argc, char **argv) {
         shot(display);
         char splitNote[96];
         const char *shapeName = tr(TextId::ShapePositiveSine);
-        const int room = view.waveform().noteRoom();
+        constexpr auto prefix = "D 0  ";
+        const int room = view.waveform().noteRoom() - ui::Elements::textWidth(prefix, 12);
         i18n::format<TextId::GeneratorNoteHalved>(splitNote, sizeof splitNote, shapeName, "1kHz");
         if (ui::Elements::textWidth(splitNote, 12) > room)
             i18n::format<TextId::GeneratorNoteShape>(splitNote, sizeof splitNote, shapeName, "1kHz");
         if (ui::Elements::textWidth(splitNote, 12) > room)
             i18n::format<TextId::GeneratorNote>(splitNote, sizeof splitNote, "1kHz");
-        if (!spectrumNote(view, splitNote) || view.waveform().model().viewport().width != 181) {
+        const auto expectedSplit = std::string(prefix) + splitNote;
+        if (!spectrumNote(view, expectedSplit.c_str()) || view.waveform().model().viewport().width != 181) {
             std::printf("%s %s FAILED: square split plot or GEN note\n", language.c_str(), screen.c_str());
             return 1;
         }
@@ -974,6 +1033,17 @@ int main(int argc, char **argv) {
         panel("decoder-swd", ui::DecoderProperties(swdPanel));
         panel("decoder-swd-options", ui::DecoderProperties(swdPanel, DecoderPage::Protocol));
         panel("decoder-swd-thresholds", ui::DecoderProperties(swdPanel, DecoderPage::Thresholds));
+        auto cjtagPanel = swdPanel;
+        cjtagPanel.protocol = decoding::Protocol::Cjtag;
+        panel("decoder-cjtag", ui::DecoderProperties(cjtagPanel));
+        panel("decoder-cjtag-options", ui::DecoderProperties(cjtagPanel, DecoderPage::Protocol));
+        panel("decoder-cjtag-thresholds", ui::DecoderProperties(cjtagPanel, DecoderPage::Thresholds));
+        auto i3cPanel = uartPanel;
+        i3cPanel.protocol = decoding::Protocol::I3c;
+        i3cPanel.i2c.sdaChannel = 1;
+        panel("decoder-i3c", ui::DecoderProperties(i3cPanel));
+        panel("decoder-i3c-options", ui::DecoderProperties(i3cPanel, DecoderPage::Protocol));
+        panel("decoder-i3c-thresholds", ui::DecoderProperties(i3cPanel, DecoderPage::Thresholds));
         panel("decoder-uart", ui::DecoderProperties(uartPanel));
         panel("decoder-uart-options", ui::DecoderProperties(uartPanel, DecoderPage::Protocol));
         panel("decoder-thresholds", ui::DecoderProperties(uartPanel, DecoderPage::Thresholds));
@@ -1146,6 +1216,94 @@ int main(int argc, char **argv) {
         panel("dmm-measurement", meterMenu);
         meterMenu.page(MeterPage::Logging);
         panel("dmm-logging", meterMenu);
+        {
+            ui::RecorderView recorder;
+            recorder.create(theme);
+            ui::RecorderFrame f;
+            f.status = dmm::LogStatus::Ok;
+            f.low = f.high = 3.314;
+            TrendGraph graph;
+            graph.begin(0, 60000000);
+            for (unsigned i = 0; i < 60; ++i)
+                graph.hold(i * 1000000, (i + 1) * 1000000, i < 20 ? 2.75 : i < 40 ? 3.141 : 3.314,
+                           i == 26 ? dmm::LogStatus::Overload : i == 36 ? dmm::LogStatus::NoData : dmm::LogStatus::Ok);
+            f.graph = &graph;
+            begin("recorder-ready"); recorder.show(f); shot(display);
+            auto paused = f;
+            paused.phase = ui::RecorderFrame::Phase::SourceHeld;
+            paused.graph = nullptr;
+            paused.message = tr(TextId::RecorderReleaseHold);
+            begin("recorder-source-held"); recorder.show(paused); shot(display);
+            f.file = "REC00001.CSV";
+            f.count = 180;
+            f.elapsed = 60000000;
+            f.phase = ui::RecorderFrame::Phase::Recording;
+            begin("recorder-recording"); recorder.show(f); shot(display);
+            // The 20 s step crosses the middle row in one column. Neither OL nor
+            // a missing reading may have a trace running through its interval.
+            const auto trace = lv_color_to_u16(lv_color_hex(theme.channel1));
+            const auto column = [&](uint64_t us) { return 6 + graph.columnOf(us) * 308 / TrendGraph::Columns; };
+            const auto ink = [&](unsigned x) {
+                unsigned count = 0;
+                for (int y = 51; y <= 163; ++y) count += front[y * 320 + x] == trace;
+                return count;
+            };
+            // A full-height transition must stay out of both scale labels.
+            for (unsigned x = 6; x <= 313; ++x) {
+                for (int y = 52; y < 66; ++y) {
+                    if (front[y * 320 + x] == trace || front[(214 - y) * 320 + x] == trace) {
+                        std::puts("Recorder trace overlaps scale labels");
+                        return 1;
+                    }
+                }
+            }
+            const unsigned step = column(20000000);
+            if (ink(6) != 1 || ink(313) != 1 || ink(step - 1) != 1 || ink(step) < 50 || ink(step + 1) != 1 ||
+                ink(column(26500000)) || ink(column(36500000))) {
+                std::puts("Recorder step or missing-data rendering FAILED");
+                return 1;
+            }
+            f.phase = ui::RecorderFrame::Phase::Held;
+            f.cursor = 128;
+            f.cursorTime = 30000000;
+            f.low = f.high = 3.141;
+            begin("recorder-held"); recorder.show(f); shot(display);
+            const auto marker = lv_color_to_u16(lv_color_hex(theme.cursor));
+            if (front[49 * 320 + 160] != marker) return 1;
+            f.cursor = 0;
+            f.cursorTime = 0;
+            f.low = f.high = 2.75;
+            begin("recorder-left"); recorder.show(f); shot(display);
+            if (front[49 * 320 + 6] != marker || ink(313) != 1) {
+                std::puts("Recorder cursor or last step missing at plot edge");
+                return 1;
+            }
+            f.phase = ui::RecorderFrame::Phase::Recording;
+            f.meter = f.returnToMeter = f.warning = true;
+            f.input = "DMM";
+            f.field = "DC";
+            f.low = f.high = -121.3;
+            graph.begin(0, 60000000);
+            graph.hold(0, 60000000, f.low, dmm::LogStatus::Ok);
+            begin("recorder-dmm-warning"); recorder.show(f); shot(display);
+            using Browser = ui::RecorderFrame::Browser;
+            f.phase = ui::RecorderFrame::Phase::Ready;
+            f.browser = Browser::List;
+            f.warning = false;
+            f.count = 2;
+            f.files[0] = "REC00001.CSV";
+            f.files[1] = "REC00002.TMP";
+            f.selected = 1;
+            begin("recorder-files"); recorder.show(f); shot(display);
+            f.browser = Browser::Delete;
+            begin("recorder-delete"); recorder.show(f); shot(display);
+            f.browser = Browser::DeleteAll;
+            begin("recorder-delete-all"); recorder.show(f); shot(display);
+            f.browser = Browser::Clearing;
+            f.progress = 1;
+            begin("recorder-clearing"); recorder.show(f); shot(display);
+            recorder.destroy();
+        }
         meterMenu.page(MeterPage::Statistics);
         panel("dmm-statistics-menu", meterMenu);
         meterMenu.page(MeterPage::Appearance);
@@ -1194,6 +1352,50 @@ int main(int argc, char **argv) {
         output.status = DataStatus::Ok; output.applied.actualHz = {1000, 1};
         view.generator(output);
         shot(display);
+        { // The preview as the waveform plays: a long table's one-sample spike and its end's jump back to the
+          // start, a short table's held steps, and (ZT703S) a built shape at a small level drawn small.
+            using Limits = generator::ArbitraryLimits;
+            static uint16_t ramp[Limits::MaximumPoints], steps[Limits::MinimumPoints < 20 ? 20 : Limits::MinimumPoints];
+            for (unsigned i = 0; i < Limits::MaximumPoints; ++i) ramp[i] = uint16_t(i * 2000 / Limits::MaximumPoints);
+            ramp[Limits::MaximumPoints / 3] = Limits::MaximumCode;
+            constexpr unsigned stepCount = sizeof steps / sizeof *steps;
+            for (unsigned i = 0; i < stepCount; ++i) steps[i] = uint16_t(i * Limits::MaximumCode / (stepCount - 1));
+            generator::Snapshot table = output;
+            table.requested.shape = generator::Shape::Arbitrary;
+            table.arbitrarySource = generator::ArbitrarySource::File;
+            table.arbitrarySamples = ramp; table.arbitraryPoints = Limits::MaximumPoints; table.arbitraryRevision = 1;
+            begin("generator-preview-spike");
+            view.generator(table);
+            shot(display);
+            table.arbitrarySamples = steps; table.arbitraryPoints = stepCount; table.arbitraryRevision = 2;
+            begin("generator-preview-steps");
+            view.generator(table);
+            shot(display);
+            if (generator::Capabilities::Levels) {
+                generator::Snapshot small = output;
+                small.requested.level = generator::Level::Custom;
+                small.requested.minimumCode = 1800; small.requested.maximumCode = 2300;
+                begin("generator-preview-level");
+                view.generator(small);
+                shot(display);
+            }
+            if (board::Current::Features.generator == board::GeneratorDriver::Dac) {
+                // A burst's whole group (its cycles, then the idle ones) and a sweep's chirp up and down.
+                using Program = generator::Program;
+                generator::Snapshot program = output;
+                program.requested.program.mode = Program::Mode::Burst;
+                program.requested.program.cycles = 3; program.requested.program.idle = 5;
+                begin("generator-preview-burst");
+                view.generator(program);
+                shot(display);
+                program.requested.program.mode = Program::Mode::Log;
+                program.requested.program.direction = Program::Direction::UpDown;
+                begin("generator-preview-sweep");
+                view.generator(program);
+                shot(display);
+            }
+            view.generator(output);
+        }
         begin("generator-wave");
         ui::GeneratorEditor wave;
         wave.begin(output.requested, ui::GeneratorEditor::Page::Wave);
