@@ -191,7 +191,10 @@ bool InstrumentBackend::screen(MeasurementMode mode) {
 }
 // The DMM entry's restore counts while it is owed (meterRestorePending): *OPC? does not report
 // complete between the function's confirmation and the range command it still triggers.
-bool InstrumentBackend::pressKey(uint32_t key, uint32_t ms) { return InputService::inject(key, ms); }
+bool InstrumentBackend::pressKey(uint32_t key, uint32_t ms) {
+    if (key == (Keypad::HoldSave | Keypad::Mode) && !application_.canOpenRecorder()) return false;
+    return InputService::inject(key, ms);
+}
 bool InstrumentBackend::busy() const {
     const auto &data = application_.data_;
     return data.dmmBusy() || application_.meterRestorePending() || (data.zeroBusy() && !data.gainAwaitsUser()) ||
@@ -357,7 +360,7 @@ int InstrumentBackend::fileDelete(const char *path) {
     const char *recording = a.data_.meterSession().active() ? a.data_.meterSession().path() : nullptr;
     const size_t length = recording ? std::strlen(recording) : 0;
     const bool written = length > 3 && std::strlen(path) == length && !strncasecmp(path, recording, length - 3);
-    if (written || (a.sessionsBrowsing() && !strncasecmp(path, storage::Layout::Logs, std::strlen(storage::Layout::Logs)))) return -221;
+    if (written || ((a.recorder_ || a.sessionsBrowsing()) && !strncasecmp(path, storage::Layout::Logs, std::strlen(storage::Layout::Logs)))) return -221;
     if (storage::openReaders || (shots && (a.imageReader_.busy() || a.images_.clearing() || a.panel_ == ApplicationController::Panel::Images ||
         (a.panel_ == ApplicationController::Panel::Confirmation && a.confirmationImages_)))) return -221; // Being read or browsed.
     // Settings > Files & USB > Waveforms (GitHub #186): listed, confirmed or cleared there, deleted only there.
@@ -562,6 +565,7 @@ bool InstrumentBackend::calibrationStatus(CalibrationStatus &s) {
 }
 const char *InstrumentBackend::version() const { return OPENOSC_VERSION; }
 scpi::InstrumentFeatures InstrumentBackend::instrumentFeatures() const { return {board::Current::Name, board::Current::Features}; }
+bool InstrumentBackend::legacyIdentity() const { return application_.prefs_.legacyIdentity; }
 scpi::SpectrumReading InstrumentBackend::spectrumReading() const {
     const auto &a = application_;
     if (!a.uiReady_ || a.state_.mode != MeasurementMode::Oscilloscope || a.state_.settingsOpen ||

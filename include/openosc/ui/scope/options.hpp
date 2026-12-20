@@ -11,6 +11,7 @@ constexpr uint16_t InfinitePersistence=65535;
 enum class Mode : uint8_t { Time, XY, Spectrum, SpectrumOverlay, Waterfall };
 enum class Style : uint8_t { Vectors, Points, Envelope };
 enum class Grid : uint8_t { Full, Major, Axes, None };
+enum class DelayLabel : uint8_t { Off, Auto, Always, Count };
 enum class Math : uint8_t { Off, Add, Subtract };
 // Samples of a column: Peak (its extremes), Mean (HD: their average), Adaptive (each trace takes
 // Mean when its columns hold only noise around a slower signal, else Peak: Model::effectiveMean).
@@ -18,10 +19,10 @@ enum class Reduction : uint8_t { Peak, Mean, Adaptive };
 enum class Interpolation : uint8_t { Linear, Sinc, Spline };
 // What the arrows act on: F1..F4, and Zoom & Pan (issue #96: Up/Down zoom, Left/Right pan; F4 Back).
 enum class Focus : uint8_t { Scale, Position, Trigger, Cursor, Zoom };
-enum class CursorLine : uint8_t { None, TimeA, TimeB, LevelA, LevelB };
+enum class CursorLine : uint8_t { None, TimeA, TimeB, LevelA, LevelB, PairA, PairB };
 // Density grading (GitHub #85): a channel drawn by how often its recent fresh records crossed each
 // pixel (Persistence keeps the levels), in heat colours or one colour's intensity.
-// Phosphor grades the distribution within the displayed record. The first three
+// Phosphor grades dwell within each column and integrates aligned live vectors. The first three
 // values are the original channel menu and remote control indices.
 enum class Grade : uint8_t { Off, Colors, Mono, Phosphor, PhosphorAuto, PhosphorSoft, Count };
 struct DensityDuration {
@@ -74,7 +75,7 @@ struct ChannelOptions {
 struct CursorOptions {
     uint16_t xA = 250, xB = 750, yA = 250, yB = 750;
     uint8_t channel = 0;
-    bool time = false, voltage = false;
+    bool time = false, voltage = false, paired = false; // F4 selects A or B across both axes (#630).
 };
 // Cursor positions are thousandths of the plot, so they survive a change of its size.
 inline int cursorPixel(unsigned permille, int span) { return int((int64_t(permille) * span + 500) / 1000); }
@@ -115,6 +116,7 @@ struct Options {
     Math math = Math::Off;
     Reduction reduction = Reduction::Peak;
     Interpolation interpolation = Interpolation::Linear;
+    DelayLabel delayLabel = DelayLabel::Auto;
     ChannelOptions channels[2];
     CursorOptions cursors;
     scope::SpectrumOptions spectrum;
@@ -127,7 +129,8 @@ struct Options {
     static constexpr uint16_t MaximumZoom = 256;
     static constexpr uint8_t MaximumZoomOut = 64;
     bool lockTrigger = true, showTrigger = true, showZero = true, glow = false, peakHold = false,
-         showScale = true;
+         showScale = true, showGeneratorDetails = true;
+    bool triggerLinesOnFocus = false; // Restrict the dashed guides to F3, keeping the edge markers (#625).
     // The time/div a held record is shown at: the next capture's, chosen in HOLD (issue #7), so the
     // held view shows what RUN will use. 0: the record's own. View only, never the record's metadata.
     uint64_t heldTimebaseNs = 0;
@@ -170,5 +173,6 @@ struct Trace {
     int16_t zero = 0;
     bool enabled = false, clippedTop = false, clippedBottom = false, adcClipped = false;
     bool mean = false; // Its columns show the average of their samples (HD or frame averaging), not their extremes.
+    bool sparsePoints = false; // A captured reference must still draw isolated samples after a style change.
 };
 } // namespace openosc::plot

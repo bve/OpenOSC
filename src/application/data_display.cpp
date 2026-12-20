@@ -44,13 +44,15 @@ void ApplicationController::pauseHiddenCapture(uint32_t now, bool enumerating) {
         || (panel_ == Panel::InterleaveMatch && interleaveMatch_.step() == calibration::InterleaveMatchWizard::Step::Measuring)
 #endif
         || panel_ == Panel::GainMatch // Live capture is the wizard's source.
+        || (recorder_ && recorderLive() && state_.mode == MeasurementMode::Oscilloscope)
         || bodeRunning() // A sweep takes records behind its own plot.
         ;
     if (uiReady_ && view_.overlayActive() && !wirelessIdle && !data_.zeroBusy() && !measuring && !autoBusy() &&
         data_.scopeRequest().trigger.mode == scope::TriggerMode::Auto) hiddenAt_ = now;
     const bool settling = (!measuring && !wirelessIdle && uint32_t(now - hiddenAt_) < OverlaySettleMs) || enumerating;
     const bool pause = state_.mode == MeasurementMode::Oscilloscope ? settling : data_.parallel() && enumerating;
-    data_.pauseCapture(pause && data_.fullRateCapture(), now);
+    const bool readingFile = recorder_ && !recorderLive() && !data_.scopeRecording();
+    data_.pauseCapture(readingFile || (pause && data_.fullRateCapture()), now);
 }
 // The level belongs to the next capture; its marker sits on the scale of the record on screen.
 void ApplicationController::showTrigger(const scope::FrameMetadata *shown) {
@@ -68,6 +70,7 @@ void ApplicationController::showTrigger(const scope::FrameMetadata *shown) {
 // calibration Cancel; the image list Deletes (when there is an image) and goes Back, the preview also
 // changes its size (F2); the generator's panels keep their own keys. Nothing in front: the screen's.
 void ApplicationController::refreshSoftKeys() {
+    if (recorder_) return;
     if (!uiReady_) return;
     using Keys = ui::SoftKeys;
     const bool editing = navigator_.mode() != ui::PropertyNavigator::Mode::Browse;
@@ -166,6 +169,7 @@ bool ApplicationController::scopeDataPaused() const {
            panel_ == Panel::GainMatch || panel_ == Panel::Bode;
 }
 void ApplicationController::displayData(uint32_t now) {
+    if (recorder_) return;
     refreshSoftKeys();
     nominalNotice(now);
     const bool rolled = uint32_t(now-fpsAt_) >= 1000; // FPS over each second, whatever is shown.
@@ -271,7 +275,6 @@ void ApplicationController::displayData(uint32_t now) {
             syncCursorFocus();
             syncZoomFocus(); // X-Y, FFT or Roll now: Back to the card Zoom & Pan came from.
         }
-        view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
         {
             const auto &options = view_.waveform().options();
             char text[40];
@@ -286,6 +289,7 @@ void ApplicationController::displayData(uint32_t now) {
             view_.waveform().counter(room ? text : "", view_.waveform().palette().channel(source));
         }
         if (!view_.traceDrawn()) { // A menu over the Scope, or Decoder only (plan §4.4).
+            view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
             // No projection and no readouts without a trace; the decoder still takes the record.
             readouts_.suspend(data_); dataAt_=now;
             if (prefs_.scope.decoder.enabled) feedDecoder();
@@ -326,6 +330,8 @@ void ApplicationController::displayData(uint32_t now) {
         // position if HOLD is waiting for the replacement. Staged settings are for the next RUN.
         if (!data_.scopeHoldPending() || frame.valid())
             view_.waveform().previewPositions(data_.scopeHeld() || autoBusy() || data_.zeroBusy() ? nullptr : &data_.scopeMetadata());
+        // The delay and zoom factor depend on the record actually displayed, including the first frame.
+        view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
         showDecoder(now); // After the trace took its record: the annotations and the table are of it.
         readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now);
     } else if (state_.mode == MeasurementMode::Multimeter) {
@@ -354,7 +360,7 @@ void ApplicationController::displayData(uint32_t now) {
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
-                                          warning, prefs_.meter.voltageWarningColor, &gauge, continuity, prefs_.continuityFlash, currentLoop, prefs_.meter.currentLoop};
+                                          warning, prefs_.meter.voltageWarningColor, &gauge, continuity, prefs_.continuityFlash, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
             view_.multimeter(reading, meter.holding(), status, context);
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;
@@ -371,7 +377,11 @@ void ApplicationController::displayData(uint32_t now) {
     } else {
         dataAt_ = now;
         const auto output = data_.generator().snapshot();
-        if (dataRefresh_ || output.enabled != lastGenerator_.enabled ||
+        // A running sweep moves the frequency shown (its plan's actualHz, refreshed about every 100 ms).
+        const bool sweeping = output.enabled && output.requested.program.sweeping() &&
+            (output.applied.actualHz.numerator != lastGenerator_.applied.actualHz.numerator ||
+             output.applied.actualHz.denominator != lastGenerator_.applied.actualHz.denominator);
+        if (dataRefresh_ || sweeping || output.enabled != lastGenerator_.enabled ||
             output.status != lastGenerator_.status) {
             view_.generator(output);
             lastGenerator_ = output;

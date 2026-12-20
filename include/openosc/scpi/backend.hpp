@@ -64,7 +64,8 @@ struct MenuRow {
     char text[64] = "";
 };
 // The protocol's SCPI name (DECode:PROTocol, DECode:RESult?): OFF, UART, I2C, SPI, LIN, CAN, RS232,
-// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12, SMBUS, SWD. CANFD is an alias of CAN.
+// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12, SMBUS, SWD,
+// CJTAG, I3C. CANFD is an alias of CAN.
 const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
 class Backend {
@@ -296,6 +297,9 @@ public:
     virtual SpectrumReading spectrumReading() const { return {}; }
     virtual BodeReading bodeReading() const { return {}; }
     virtual InstrumentFeatures instrumentFeatures() const { return {}; }
+    // usb.legacy_identity (GitHub #551): *IDN? names the session profile's legacy model (DS1052 or
+    // XDM1041) instead of the board.
+    virtual bool legacyIdentity() const { return true; }
     virtual const char *serial() const = 0;
     virtual const char *version() const = 0;
 };

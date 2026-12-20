@@ -10,6 +10,7 @@
 #include "openosc/ui/components/menu_palette.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
+#include "openosc/ui/settings/key_guide.hpp"
 #include "openosc/ui/settings/menu.hpp"
 #include "openosc/ui/settings/properties.hpp"
 #include "openosc/ui/settings/view.hpp"
@@ -240,6 +241,20 @@ void test_every_settings_page_in_every_language() {
         ui::SettingsMenu settings;
         settings.open();
         walk(settings, prefs, palette, 0);
+        // All four holds share the same list. Scroll it to include the longer translated actions.
+        settings.open(ui::SettingsPage::ScopeKeys, ui::SettingsAction::F1Hold);
+        ui::SettingsProperties shortcuts(settings, prefs, prefs.scope.runMode);
+        ui::PropertyNavigator picker;
+        picker.reset(settings.selected());
+        picker.keys(Keypad::Menu, shortcuts);
+        for (unsigned i = 0; i < shortcuts.options(settings.selected()); ++i) {
+            TEST_ASSERT_EQUAL(int(ui::PropertyNavigator::Mode::Choice), int(picker.mode()));
+            TEST_ASSERT_EQUAL_UINT(i, picker.draft());
+            lv_obj_clean(menu);
+            ui::SettingsView(menu, palette).menu(settings, shortcuts, picker, tr(TextId::MsgSavedAtPowerOff));
+            shot("Scope hold actions");
+            picker.keys(Keypad::Down, shortcuts);
+        }
         for (unsigned option = 1; option < 4; ++option) { // Adjustment pop-ups' other values: DMM, Scope, Both (GitHub #418).
             Preferences chosen = prefs;
             settings.open(ui::SettingsPage::KeysAndTips, ui::SettingsAction::AdjustmentPopups);
@@ -308,6 +323,17 @@ void test_dmm_function_memory_setting_round_trip() {
             TEST_ASSERT_EQUAL(option != 0, decoded.meterRememberFunction);
             TEST_ASSERT_EQUAL_UINT(priority, decoded.meter.f2Priority);
         }
+    }
+    TEST_ASSERT_TRUE(initial.meter.f4.temperature && initial.meter.f4.currentLoop);
+    for (const MeterF4 f4 : {MeterF4{false, true}, MeterF4{true, false}, MeterF4{false, false}, MeterF4{}}) {
+        initial.meter.f4 = f4;
+        const size_t bytes = PreferencesJson::encode(initial, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(!f4.temperature, std::strstr(json, "\"f4_temperature\"") != nullptr);
+        TEST_ASSERT_EQUAL(!f4.currentLoop, std::strstr(json, "\"f4_current_loop\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(f4.temperature, decoded.meter.f4.temperature);
+        TEST_ASSERT_EQUAL(f4.currentLoop, decoded.meter.f4.currentLoop);
     }
     initial.meter.f2Priority = MeterPreferences::F2Priorities;
     TEST_ASSERT_FALSE(initial.valid());
@@ -496,7 +522,7 @@ void test_scope_keep_zoom_setting_round_trip() {
     }
 }
 
-// Issue #317: Settings > Keys & tips > Scope shortcuts > Invert scale keys, between Pan direction and Swap CH1/CH2.
+// Issue #317: Settings > Keys & tips > Scope shortcuts > Invert scale keys, between Pan direction and V/div steps (#649).
 // Off by default and absent from the file while off (older builds never see the key); a malformed or
 // missing value keeps Off and every other key of the file.
 void test_scope_invert_scale_keys_setting_round_trip() {
@@ -508,7 +534,7 @@ void test_scope_invert_scale_keys_setting_round_trip() {
     TEST_ASSERT_EQUAL(int(Action::InvertScaleKeys), int(settings.entry(row).action));
     TEST_ASSERT_TRUE(row > 0);
     TEST_ASSERT_EQUAL(int(Action::PanDirection), int(settings.entry(row - 1).action));
-    TEST_ASSERT_EQUAL(int(Action::SwapChannels), int(settings.entry(row + 1).action));
+    TEST_ASSERT_EQUAL(int(Action::ScaleSteps), int(settings.entry(row + 1).action));
 
     Preferences initial, decoded;
     TEST_ASSERT_FALSE(initial.scope.keys.invertScale);
@@ -551,13 +577,123 @@ void test_scope_invert_scale_keys_setting_round_trip() {
         TEST_ASSERT_FALSE(decoded.scope.keys.invertScale);
         TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom);
         TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
-        TEST_ASSERT_EQUAL(int(ScopeKeys::Reset::ZoomPan), int(decoded.scope.keys.reset));
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Shortcut::ZoomPan), int(decoded.scope.keys.holds[ScopeKeys::F2]));
         TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
     }
     const char on[] = R"({"schema":1,"scope":{"keys":{"invert_scale":true}}})";
     TEST_ASSERT_TRUE(PreferencesJson::parse(on, sizeof on - 1, decoded));
     TEST_ASSERT_TRUE(decoded.scope.keys.invertScale);
     TEST_ASSERT_FALSE(decoded.scope.keys.keepZoom);
+}
+
+// GitHub #649: Settings > Keys & tips > Scope shortcuts > V/div steps, after Invert scale keys: 1-2-5 by
+// default, All also stops at 40 mV and 2.5 V. Written only as all (older builds never see the key); a
+// file without it or with a malformed value keeps 1-2-5 and every other key of the file.
+void test_scope_scale_steps_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::ScopeKeys, Action::ScaleSteps);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::ScaleSteps), int(settings.entry(row).action));
+    TEST_ASSERT_EQUAL(int(Action::InvertScaleKeys), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(Action::SwapChannels), int(settings.entry(row + 1).action));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_FALSE(initial.scope.keys.allScaleSteps);
+    initial.scope.keys.invertScale = true;
+    initial.scope.keys.channelMenuCycle = true;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    char name[32];
+    rows.optionName(row, 0, name, sizeof name);
+    TEST_ASSERT_EQUAL_STRING("1-2-5", name);
+    rows.optionName(row, 1, name, sizeof name);
+    TEST_ASSERT_EQUAL_STRING("All", name);
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {1u, 0u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL(option != 0, rows.preferences().scope.keys.allScaleSteps);
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        rows.value(row, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(option ? "All" : "1-2-5", name);
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"all_scale_steps\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(option != 0, decoded.scope.keys.allScaleSteps);
+        TEST_ASSERT_TRUE(decoded.scope.keys.invertScale && decoded.scope.keys.channelMenuCycle); // The other bits stay.
+        TEST_ASSERT_TRUE(decoded.scope.keys == rows.preferences().scope.keys);
+    }
+    TEST_ASSERT_FALSE(rows.choose(row, 2));
+    ScopeKeys a, b;
+    b.allScaleSteps = true;
+    TEST_ASSERT_FALSE(a == b); // The settings flow compares before saving.
+
+    const char *values[] = {nullptr, "\"yes\"", "1", "null", "{}", "[true]"};
+    for (const char *value : values) {
+        const int bytes = value
+            ? std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"invert_scale\":true,"
+                  "\"keep_offset\":true,\"all_scale_steps\":%s}}}", value)
+            : std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"invert_scale\":true,"
+                  "\"keep_offset\":true}}}");
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, size_t(bytes), decoded));
+        TEST_ASSERT_FALSE(decoded.scope.keys.allScaleSteps);
+        TEST_ASSERT_TRUE(decoded.scope.keys.invertScale && decoded.scope.keys.keepOffset);
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    }
+    const char on[] = R"({"schema":1,"scope":{"keys":{"all_scale_steps":true}}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(on, sizeof on - 1, decoded));
+    TEST_ASSERT_TRUE(decoded.scope.keys.allScaleSteps);
+    TEST_ASSERT_FALSE(decoded.scope.keys.invertScale);
+}
+
+// #658: the shortcut list, key guide and saved names describe the same assignments.
+void test_scope_hold_assignments() {
+    using Shortcut = ScopeKeys::Shortcut;
+    using Action = ui::SettingsAction;
+    Preferences initial, decoded;
+    const char old[] = R"({"schema":1,"scope":{"keys":{"f2_hold":"reset_zoom_pan","f4_hold":"record_memory"}}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(old, sizeof old - 1, initial));
+    static char json[PreferencesJson::MaxBytes + 1];
+    TEST_ASSERT_TRUE(PreferencesJson::encodeFile(initial, json, sizeof json));
+    TEST_ASSERT_NULL(std::strstr(json, "f1_hold"));
+    TEST_ASSERT_NULL(std::strstr(json, "f3_hold"));
+    const Shortcut expected[] = {Shortcut::Probe, Shortcut::ZoomPan, Shortcut::Midpoint, Shortcut::RecordMemory};
+    ui::SettingsMenu menu;
+    menu.open(ui::SettingsPage::ScopeKeys, Action::F1Hold);
+    ui::SettingsProperties rows(menu, initial, initial.scope.runMode);
+    const Action actions[] = {Action::F1Hold, Action::F2Hold, Action::F3Hold, Action::F4Hold};
+    const Shortcut assigned[] = {Shortcut::Coupling, Shortcut::Probe, Shortcut::Acquisition, Shortcut::Home};
+    for (unsigned key = 0; key < ScopeKeys::FunctionCount; ++key) {
+        TEST_ASSERT_EQUAL(int(actions[key]), int(menu.entry(key).action));
+        TEST_ASSERT_EQUAL(int(ui::PropertyKind::Choice), int(rows.kind(key)));
+        TEST_ASSERT_EQUAL_UINT(unsigned(expected[key]), rows.option(key));
+        TEST_ASSERT_EQUAL_UINT(ScopeKeys::shortcutCount(), rows.options(key));
+        TEST_ASSERT_FALSE(rows.choose(key, rows.options(key)));
+        TEST_ASSERT_TRUE(rows.choose(key, unsigned(assigned[key])));
+    }
+    const auto bytes = PreferencesJson::encodeFile(rows.preferences(), json, sizeof json);
+    TEST_ASSERT_TRUE(bytes && PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_TRUE(decoded.scope.keys == rows.preferences().scope.keys);
+    for (unsigned key = 0; key < ScopeKeys::FunctionCount; ++key) {
+        char name[96], guide[96];
+        TEST_ASSERT_EQUAL(int(assigned[key]), int(decoded.scope.keys.destination(key)));
+        rows.value(key, name, sizeof name);
+        ui::KeyGuide::value(2 * key + 1, MeasurementMode::Oscilloscope, decoded.scope.keys, guide, sizeof guide);
+        TEST_ASSERT_EQUAL_STRING(name, guide);
+        if (key == ScopeKeys::F1) TEST_ASSERT_EQUAL_STRING("AC/DC / MATH", name);
+    }
+    const char bad[] = R"({"schema":1,"scope":{"keys":{"f1_hold":"unknown","f2_hold":"coupling","f3_hold":true,"f4_hold":"probe"}}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(bad, sizeof bad - 1, decoded));
+    TEST_ASSERT_EQUAL(int(Shortcut::Probe), int(decoded.scope.keys.destination(ScopeKeys::F1)));
+    TEST_ASSERT_EQUAL(int(Shortcut::Coupling), int(decoded.scope.keys.destination(ScopeKeys::F2)));
+    TEST_ASSERT_EQUAL(int(Shortcut::Midpoint), int(decoded.scope.keys.destination(ScopeKeys::F3)));
+    TEST_ASSERT_EQUAL(int(Shortcut::Probe), int(decoded.scope.keys.destination(ScopeKeys::F4)));
 }
 
 // Issue #348: Settings > Keys & tips > Scope shortcuts > AUTO vertical offset, right after AUTO key. Auto
@@ -573,7 +709,7 @@ void test_scope_auto_offset_setting_round_trip() {
     TEST_ASSERT_EQUAL(int(TextId::SettingsAutoOffset), int(settings.entry(row).name));
     TEST_ASSERT_TRUE(row > 0);
     TEST_ASSERT_EQUAL(int(Action::AutoKey), int(settings.entry(row - 1).action));
-    TEST_ASSERT_EQUAL(int(Action::ResetHold), int(settings.entry(row + 1).action));
+    TEST_ASSERT_EQUAL(int(Action::KeepScopeZoom), int(settings.entry(row + 1).action));
 
     Preferences initial, decoded;
     TEST_ASSERT_FALSE(initial.scope.keys.keepOffset);
@@ -665,6 +801,35 @@ void test_power_generator_reference_setting_round_trip() {
         TEST_ASSERT_EQUAL_UINT(1, decoded.generatorStartup);
     }
     TEST_ASSERT_FALSE(rows.choose(row, 2));
+}
+
+// Backlight timeout (GitHub #436): minutes after the seconds, shown and saved as chosen.
+void test_backlight_timeout_minutes_round_trip() {
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Power, Action::BacklightTimeout);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::BacklightTimeout), int(settings.entry(row).action));
+    Preferences initial, decoded;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    const char *names[] = {"Off", "30 s", "60 s", "120 s", "5 min", "10 min", "30 min"};
+    const uint32_t seconds[] = {0, 30, 60, 120, 300, 600, 1800};
+    TEST_ASSERT_EQUAL_UINT(7, rows.options(row));
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option = 0; option < 7; ++option) {
+        char name[32];
+        rows.optionName(row, option, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(names[option], name);
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL_UINT32(seconds[option], rows.preferences().idle.backlightSeconds);
+        rows.value(row, name, sizeof name);
+        TEST_ASSERT_EQUAL_STRING(names[option], name);
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT32(seconds[option], decoded.idle.backlightSeconds);
+    }
+    TEST_ASSERT_FALSE(rows.choose(row, 7));
 }
 
 void test_thermocouple_settings_keep_the_selected_curve() {
@@ -807,8 +972,11 @@ int main() {
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
+    RUN_TEST(test_scope_scale_steps_setting_round_trip);
+    RUN_TEST(test_scope_hold_assignments);
     RUN_TEST(test_scope_auto_offset_setting_round_trip);
     RUN_TEST(test_power_generator_reference_setting_round_trip);
+    RUN_TEST(test_backlight_timeout_minutes_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
     RUN_TEST(test_voltage_warning_settings_round_trip);
     RUN_TEST(test_diode_tones_settings_round_trip);

@@ -23,6 +23,7 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     constexpr const char *interpolations[]={"linear","sinc","spline"};
     root["interpolation"]=interpolations[unsigned(o.interpolation)];
     root["zoom"] = o.zoom;
+    if (o.delayLabel != plot::DelayLabel::Auto) root["delay_label"] = DelayLabels[unsigned(o.delayLabel)];
     root["zoom_out"] = o.zoomOut; // Zoom & Pan below 1x; older firmware ignores it.
     root["pan_ppb"] = o.panPpb;
     root["pan_permille"] = (o.panPpb + (o.panPpb < 0 ? -500000 : 500000)) / 1000000; // For older firmware.
@@ -30,10 +31,12 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     root["averaging"] = o.averaging;
     root["lock_trigger"] = o.lockTrigger;
     root["show_trigger"] = o.showTrigger;
+    if (o.triggerLinesOnFocus) root["trigger_lines_on_focus"] = true;
     root["show_zero"] = o.showZero;
     root["glow"] = o.glow;
     root["peak_hold"] = o.peakHold;
     root["show_scale"] = o.showScale;
+    if (!o.showGeneratorDetails) root["show_generator_details"] = false;
     root["grid_brightness"] = o.gridBrightness;
     if (o.squareGrid) root["square_grid"] = true; // GitHub #223: older themes and firmware read 10 x 8.
     auto spectrum=root.createNestedObject("fft");
@@ -68,6 +71,7 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     const auto &c = o.cursors;
     cursor["time"] = c.time;
     cursor["voltage"] = c.voltage;
+    if (c.paired) cursor["paired"] = true;
     cursor["channel"] = c.channel;
     cursor["a_x"] = c.xA;
     cursor["b_x"] = c.xB;
