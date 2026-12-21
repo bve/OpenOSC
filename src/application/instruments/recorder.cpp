@@ -146,14 +146,15 @@ struct ApplicationController::RecorderScreen {
             sequence = r.sequence;
             const auto function = m.functionOf(r);
             const auto type = m.temperatureSettings().type;
+            const auto sensor = m.temperatureSettings().sensor; // An RTD is another curve too (GitHub #641).
             if (!log.recording()) {
                 dmm::LogContext next;
-                if (!dmm::LogContext::of(r, function, next, type)) return;
-                if (context.valid() && context.classify(r, function, type) == Status::OtherFunction)
+                if (!dmm::LogContext::of(r, function, next, type, sensor)) return;
+                if (context.valid() && context.classify(r, function, type, sensor) == Status::OtherFunction)
                     log.preview(r.timestampUs);
                 context = next;
             }
-            log.sample(r.timestampUs, r.primary.si, m.userHeld() ? Status::Held : context.classify(r, function, type));
+            log.sample(r.timestampUs, r.primary.si, m.userHeld() ? Status::Held : context.classify(r, function, type, sensor));
         } else {
             const unsigned input = app.view_.channelView().input(source);
             // Capture the publication time before starting the sliced job. Other records
