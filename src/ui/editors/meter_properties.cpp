@@ -181,7 +181,8 @@ int32_t MeterProperties::number(unsigned row) const {
     return row == ColdJunction ? temperature_.junctionDeciC : 0;
 }
 void MeterProperties::setNumber(unsigned row, int32_t value) {
-    if (row == ColdJunction) temperature_.junctionDeciC = value;
+    if (row == ColdJunction) // Out of 16 bits stays out of range (not configured), never wraps into it.
+        temperature_.junctionDeciC = int16_t(std::clamp<int32_t>(value, INT16_MIN, INT16_MAX));
 }
 void MeterProperties::beginEdit(unsigned row) {
     if (row == ColdJunction && !temperature_.manualConfigured()) setNumber(row, dmm::TemperatureSettings::DefaultJunction);

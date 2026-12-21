@@ -11,7 +11,9 @@ enum class JunctionSource : uint8_t { Manual, McuStartup, McuLive, Count };
 struct TemperatureSettings {
     static constexpr int32_t Minimum = -500, Maximum = 1000, Unset = Minimum - 1;
     static constexpr int32_t DefaultJunction = 250;
-    int32_t junctionDeciC = DefaultJunction;
+    // Tenths of a degree C: Unset or Minimum..Maximum, so 16 bits hold it (MeterPreferences sits in the
+    // Preferences stack budget).
+    int16_t junctionDeciC = DefaultJunction;
     bool fahrenheit = false;
     JunctionSource source = JunctionSource::Manual;
     ThermocoupleType type = ThermocoupleType::K;

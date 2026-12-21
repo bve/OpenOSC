@@ -113,7 +113,7 @@ bool Engine::meterSystemCommand(const Command &c) {
                 if (!std::isfinite(deciC) || deciC < dmm::TemperatureSettings::Minimum || deciC > dmm::TemperatureSettings::Maximum ||
                     std::fabs(value * 10 - deciC) > 1e-8) error(-222);
                 else {
-                    settings.junctionDeciC = int32_t(deciC);
+                    settings.junctionDeciC = int16_t(deciC);
                     settings.source = dmm::JunctionSource::Manual;
                     if (!backend_.meterTemperature(settings)) error(-221);
                 }
