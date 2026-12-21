@@ -530,6 +530,8 @@ The settings match [Measurement → 4-20 mA loop](DMM_CURRENT_LOOP.md).
 
 | Command | Units and choices |
 | --- | --- |
+| `SYST:DMM:TEMP:SENS[?]` | Sensor: `TC` (thermocouple), `PT100`, `PT200`, `PT500`, `PT1000` or `PT2000` |
+| `SYST:DMM:TEMP:LEAD[?]` | RTD lead resistance in ohms, 0 to 2.55 in steps of 0.01 |
 | `SYST:DMM:TEMP:TYPE[?]` | Thermocouple type: `B`, `E`, `J`, `K`, `N`, `R`, `S` or `T` |
 | `SYST:DMM:TEMP:CJUN[?]` | Manual cold junction in °C, -50 to 100 in steps of 0.1, or `NONE` |
 | `SYST:DMM:TEMP:UNIT[?]` | `C` or `F` on the screen; readings over SCPI are always in °C |
@@ -549,6 +551,21 @@ The measuring junction has its own range. Type B covers approximately 250 to 182
 and the type N and T curves start at approximately -250 °C. Inputs beyond the fitted
 voltage range report overload. Firmware releases with only type K use the K curve
 when loading a settings file from a newer release.
+
+### Platinum RTDs
+
+With `SENS` set to a platinum sensor, the temperature function reads the probe as resistance
+instead of millivolts. The DMM switches to Ω when temperature is selected, or when the sensor
+changes between a thermocouple and an RTD while temperature is shown. The reading follows the
+IEC 60751 curve (α = 0.00385) from -200 to 850 °C. Pt100, Pt200, Pt500, Pt1000 and Pt2000 differ
+only in R0, their resistance at 0 °C. An RTD needs no cold junction, so `CJUN` and `TYPE` keep
+their values but have no effect while one is selected.
+
+The DMM measures two wires, so the test leads' resistance adds to the probe's. `LEAD` is taken off
+each reading before the conversion. With a Pt100, every 0.39 Ω of leads reads about 1 °C high;
+a Pt1000 is ten times less sensitive to them. To find the value, short the leads and read the
+resistance. An open probe, or a resistance outside the curve, reports overload. The meter's own
+REL gives no temperature, as it does for a thermocouple.
 
 ## Files
 
