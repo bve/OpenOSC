@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/measurement/dmm/rtd.hpp"
 #include "openosc/measurement/dmm/thermocouple.hpp"
 #include <cmath>
 #include <cstdint>
@@ -17,14 +18,23 @@ struct TemperatureSettings {
     bool fahrenheit = false;
     JunctionSource source = JunctionSource::Manual;
     ThermocoupleType type = ThermocoupleType::K;
+    // The probe (GitHub #641): a thermocouple, or a platinum RTD read as resistance. An RTD needs no
+    // cold junction; the junction and type above are kept for when the thermocouple is chosen again.
+    TemperatureSensor sensor = TemperatureSensor::Thermocouple;
+    // The test leads' resistance in hundredths of an ohm (0..2.55 ohm), taken off an RTD's reading: the
+    // DMM reads two wires, so with a Pt100 every 0.39 ohm of lead is 1 degC.
+    uint8_t leadCentiOhms = 0;
+    constexpr bool rtd() const { return Rtd::rtd(sensor); }
+    constexpr double leadOhms() const { return leadCentiOhms / 100.0; }
     constexpr bool manualConfigured() const { return junctionDeciC >= Minimum && junctionDeciC <= Maximum; }
     constexpr bool configured() const { return source != JunctionSource::Manual || manualConfigured(); }
     constexpr bool valid() const {
-        return source < JunctionSource::Count && type < ThermocoupleType::Count && (manualConfigured() || junctionDeciC == Unset);
+        return source < JunctionSource::Count && type < ThermocoupleType::Count && sensor < TemperatureSensor::Count &&
+               (manualConfigured() || junctionDeciC == Unset);
     }
     constexpr bool operator==(const TemperatureSettings &other) const {
         return junctionDeciC == other.junctionDeciC && fahrenheit == other.fahrenheit && source == other.source &&
-               type == other.type;
+               type == other.type && sensor == other.sensor && leadCentiOhms == other.leadCentiOhms;
     }
     constexpr double junctionCelsius() const { return junctionDeciC / 10.0; }
     // The cold junction in effect (degC): the manual value, or the MCU reading; none while it is not known.
