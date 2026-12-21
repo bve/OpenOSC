@@ -200,7 +200,7 @@ private:
     bool flashingBar() const; // DMM continuity Top Flash on now: the status bar yellow, its marks black.
     ui::ScreenHost host_;
     ui::BatteryIndicator battery_;
-    ui::ImageBrowserView imageBrowser_;
+    ui::ImageBrowserView imageBrowser_{draftPreview_};
     ui::SessionTrendView *sessionTrend_ = nullptr;
     bool sessionTrendLive_ = false; // Its object is in the menu box now (any other menu cleans it away).
     ui::ScopeScreen scope_;

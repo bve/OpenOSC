@@ -103,7 +103,8 @@ struct Preferences {
     uint8_t swapChannels = 0;
     // Older clients expect the SCPI profile in the model field of *IDN? (#551).
     bool legacyIdentity = true;
-    uint32_t generatorAmplitudeMillivolts = 3000; // ZT706S module; ZT703S keeps level/codes.
+    uint16_t generatorAmplitudeMillivolts = 3000; // ZT706S module, 0..5000 mV.
+    uint16_t generatorFullScaleMillivolts = generator::DacScale::Default; // ZT703S DAC, independent of the codes.
     ScopePreferences scope;
     MeterPreferences meter;
     IdleSettings idle;
@@ -121,7 +122,7 @@ struct Preferences {
                timebaseNs <= 20000000000ULL && scope::VoltageRanges::contains(millivolts[0]) &&
                scope::VoltageRanges::contains(millivolts[1]) && meterFunction < MeterFunctionCount &&
                theme <= ThemeMode::Builtin && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && batteryColorValid(batteryColor) && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && companion::TimeZone::known(utcOffsetQuarters) && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
-               validProgram() &&
+               validProgram() && generator::DacScale::valid(generatorFullScaleMillivolts) &&
                generatorShape < generator::ShapeCount && generator::ArbitraryLimits::rate(generatorArbitraryRate) &&
                generatorMillihertz >= generator::Capabilities::MinimumMillihertz &&
                generatorMillihertz <= generator::Capabilities::maximumMillihertz(generator::Shape(generatorShape),generator::Level(generatorLevel)) &&
