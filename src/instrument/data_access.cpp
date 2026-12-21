@@ -295,7 +295,8 @@ bool DataAccess::selectDmmFunction(dmm::Function function) { // Also while off: 
     const uint32_t waitMs = dmmActivatedAtUs_ > timeUs_ ? uint32_t(std::min<uint64_t>((dmmActivatedAtUs_ - timeUs_) / 1000, dmm::FunctionSelector::PowerOnWaitMs)) : 0;
     const bool thermocouple = function == dmm::Function::Temperature;
     const bool currentLoop = function == dmm::Function::CurrentLoop;
-    const auto physical = thermocouple ? dmm::Function::MillivoltsDc
+    // The probe's own function: mV DC for a thermocouple, resistance for an RTD (GitHub #641).
+    const auto physical = thermocouple ? (meter_.temperatureSettings().rtd() ? dmm::Function::Resistance : dmm::Function::MillivoltsDc)
                         : currentLoop ? dmm::Function::MilliampsDc : function;
     if (!active_ || !meterEnabled() ||
         (thermocouple && !meter_.temperatureSettings().configured()) ||

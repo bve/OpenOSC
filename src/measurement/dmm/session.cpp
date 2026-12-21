@@ -22,12 +22,20 @@ Result asTemperature(const Result &packet, const TemperatureSettings &settings, 
     std::strcpy(result.unit, unit);
     std::strcpy(result.rawUnit, unit);
     std::strcpy(result.mainText, "--");
-    const bool source = !thermocouple || (Functions::identify(packet) == Function::MillivoltsDc && !packet.peerRelative);
+    // The probe's own reading (mV DC for a thermocouple, resistance for an RTD), absolute: the DMM's
+    // REL shows only a difference, which no curve converts.
+    const Function wire = settings.rtd() ? Function::Resistance : Function::MillivoltsDc;
+    const bool source = !thermocouple || (Functions::identify(packet) == wire && !packet.peerRelative);
     if (!source) return result;
     result.primary.status = packet.primary.status;
     if (!packet.primary.valid()) return result;
     double celsius = packet.primary.si;
-    if (thermocouple) {
+    if (thermocouple && settings.rtd()) { // GitHub #641: the leads' resistance off, then IEC 60751.
+        if (!Rtd::convert(packet.primary.si - settings.leadOhms(), Rtd::nominalOhms(settings.sensor), celsius)) {
+            result.primary.status = DataStatus::Overload;
+            return result;
+        }
+    } else if (thermocouple) {
         const bool manual = settings.source == JunctionSource::Manual;
         if (!manual && !mcuJunction) {
             result.primary.status = DataStatus::NoReading;
@@ -64,7 +72,8 @@ void Session::resetTemperatureReading(uint64_t nowUs) {
 void Session::configureTemperature(TemperatureSettings settings, uint64_t nowUs) {
     if (!settings.valid()) return;
     const bool compensationChanged = settings.source != temperatureSettings_.source || settings.type != temperatureSettings_.type ||
-        (settings.source == JunctionSource::Manual && settings.junctionDeciC != temperatureSettings_.junctionDeciC);
+        (settings.source == JunctionSource::Manual && settings.junctionDeciC != temperatureSettings_.junctionDeciC) ||
+        settings.sensor != temperatureSettings_.sensor || settings.leadCentiOhms != temperatureSettings_.leadCentiOhms;
     const bool changed = settings.fahrenheit != temperatureSettings_.fahrenheit || (thermocouple_ && compensationChanged);
     temperatureSettings_ = settings;
     if (thermocouple_ && !settings.configured()) thermocouple(false, nowUs);
@@ -337,7 +346,8 @@ bool Session::accept(const uint8_t *packet, size_t bytes, uint64_t timestampUs, 
     // After a resistance overload, settling readings are skipped: nothing below sees them (display, hold
     // mode, statistics, trend). Under HOLD the settling waits, as the factory decodes nothing then.
     if (functionChanged) settle_.clear();
-    if (settle_.skip(candidate, userHold_ || candidate.packetHold)) return true;
+    // The packet as decoded: an RTD's resistance settles as the meter's own (candidate is a temperature then).
+    if (settle_.skip(latest_, userHold_ || candidate.packetHold)) return true;
     shown_ = candidate;
     detector_.observe(candidate, {relative_.active() && !functionChanged, candidate.packetHold,
                                   functionPending || (awaiting_ && !settles)});

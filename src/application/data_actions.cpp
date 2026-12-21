@@ -25,8 +25,11 @@ namespace {
 bool ApplicationController::meterTemperatureSettings(dmm::TemperatureSettings settings, uint32_t now) {
     if (!settings.valid()) return false;
     if (settings == prefs_.meter.temperature) return true;
+    // A thermocouple and an RTD read different DMM functions (mV DC, resistance): the one shown moves with the probe.
+    const bool probeMoved = settings.rtd() != prefs_.meter.temperature.rtd() && data_.meter().thermocouple();
     prefs_.meter.temperature = settings;
     data_.meter().configureTemperature(settings, data_.nowUs());
+    if (probeMoved && data_.meter().thermocouple()) data_.selectDmmFunction(dmm::Function::Temperature);
     changed(now);
     dataRefresh_ = true;
     return true;

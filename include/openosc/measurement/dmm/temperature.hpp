@@ -27,7 +27,8 @@ struct TemperatureSettings {
     constexpr bool rtd() const { return Rtd::rtd(sensor); }
     constexpr double leadOhms() const { return leadCentiOhms / 100.0; }
     constexpr bool manualConfigured() const { return junctionDeciC >= Minimum && junctionDeciC <= Maximum; }
-    constexpr bool configured() const { return source != JunctionSource::Manual || manualConfigured(); }
+    // Ready to measure: an RTD always is; a thermocouple once its cold junction is known.
+    constexpr bool configured() const { return rtd() || source != JunctionSource::Manual || manualConfigured(); }
     constexpr bool valid() const {
         return source < JunctionSource::Count && type < ThermocoupleType::Count && sensor < TemperatureSensor::Count &&
                (manualConfigured() || junctionDeciC == Unset);
@@ -42,8 +43,9 @@ struct TemperatureSettings {
         if (source == JunctionSource::Manual) return manualConfigured() ? std::optional<double>(junctionCelsius()) : std::nullopt;
         return mcuDeciC ? std::optional<double>(*mcuDeciC / 10.0) : std::nullopt;
     }
-    // The junction in effect is known and outside the window of the type.
+    // A thermocouple's junction in effect is known and outside the window of the type.
     bool junctionOutsideWindow(std::optional<int16_t> mcuDeciC) const {
+        if (rtd()) return false;
         const auto junction = junctionInEffect(mcuDeciC);
         return junction && !Thermocouple::junctionInRange(type, *junction);
     }
