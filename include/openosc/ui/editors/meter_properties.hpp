@@ -21,7 +21,8 @@ public:
     // SerialOutput and DiodeTones (GitHub #49) are the board's own rows, last: shown only where the
     // board has them.
     enum Row { Range, Display, Colors, Digits, Appearance, Layout, Statistics, BarGraph, BarUnit, Relative, Hold, VoltageWarning,
-               CurrentLoop, ResetStatistics, Logging, SessionLog, ThermocoupleType, JunctionSource, ColdJunction, TemperatureUnit,
+               CurrentLoop, ResetStatistics, Logging, SessionLog, TemperatureSensor, ThermocoupleType, JunctionSource, ColdJunction,
+               LeadResistance, TemperatureUnit,
                ReadingSize, RememberFunction, F2Priority, F4Temperature, F4CurrentLoop, SerialOutput, DiodeTones, Count };
     static constexpr auto Features = board::Current::Features;
     static_assert(!Features.diodeTones || Features.dmmSerialOutput, "the shown rows are a prefix of Row");

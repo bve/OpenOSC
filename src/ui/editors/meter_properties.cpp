@@ -25,9 +25,9 @@ unsigned displayIndex(unsigned display, bool statistics) {
 PropertyKind MeterProperties::kind(unsigned row) const {
     if (row == Range && !ranged()) return PropertyKind::Info; // Diode, continuity: nothing to choose.
     switch (row) {
-    case Range: case Display: case Colors: case Digits: case ThermocoupleType: case JunctionSource: case TemperatureUnit: case ReadingSize:
-    case F2Priority: return PropertyKind::Choice;
-    case ColdJunction: return PropertyKind::Number;
+    case Range: case Display: case Colors: case Digits: case TemperatureSensor: case ThermocoupleType: case JunctionSource:
+    case TemperatureUnit: case ReadingSize: case F2Priority: return PropertyKind::Choice;
+    case ColdJunction: case LeadResistance: return PropertyKind::Number;
     case ResetStatistics: return PropertyKind::Action;
     case Appearance: case Layout: case Hold: case VoltageWarning: case CurrentLoop: case SessionLog:
         return PropertyKind::Page; // Own lists (MeterAppearance/MeterHold/MeterVoltageWarning/MeterCurrentLoop/MeterLog/ArrangementProperties).
@@ -39,8 +39,8 @@ TextId MeterProperties::nameId(unsigned row) const {
     static constexpr T names[] = {T::MeterRangeRow, T::AnalyzeDisplay, T::MeterBaseColors, T::MeterBaseDigits, T::SettingsAppearance, T::AnalyzeLayout,
                                   T::MeterStatistics, T::MeterBarGraph, T::MeterBarUnit, T::MeterRelative, T::HoldRow, T::VoltageWarningRow,
                                   T::CurrentLoopRow, T::MeterResetStatistics,
-                                  T::MeterCsvLogging, T::MeterSessionLog, T::MeterThermocoupleType, T::MeterJunctionSource, T::MeterManualJunction,
-                                  T::MeterTemperatureUnits, T::SettingsReadingDigitsSize, T::MeterRememberFunction, T::MeterF2Priority,
+                                  T::MeterCsvLogging, T::MeterSessionLog, T::MeterTemperatureSensor, T::MeterThermocoupleType,
+                                  T::MeterJunctionSource, T::MeterManualJunction, T::MeterLeadResistance, T::MeterTemperatureUnits, T::SettingsReadingDigitsSize, T::MeterRememberFunction, T::MeterF2Priority,
                                   T::MeterF4Temperature, T::MeterF4Loop, T::MeterSerial, T::MeterDiodeTones};
     static_assert(sizeof names / sizeof *names == Count);
     if (row == CurrentLoop && currentLoop_.zeroBased()) return T::CurrentLoopZeroRow;
@@ -50,6 +50,7 @@ unsigned MeterProperties::options(unsigned row) const {
     switch (row) {
     case Range: case TemperatureUnit: case ReadingSize: return 2;
     case F2Priority: return MeterPreferences::F2Priorities;
+    case TemperatureSensor: return unsigned(dmm::TemperatureSensor::Count);
     case ThermocoupleType: return unsigned(dmm::ThermocoupleType::Count);
     case JunctionSource: return unsigned(dmm::JunctionSource::Count);
     case Display: return MeterPreferences::Displays - (statistics_ ? 1 : 0);
@@ -76,6 +77,7 @@ unsigned MeterProperties::option(unsigned row) const {
     case F2Priority: return f2Priority_;
     case F4Temperature: return f4_.temperature;
     case F4CurrentLoop: return f4_.currentLoop;
+    case TemperatureSensor: return unsigned(temperature_.sensor);
     case ThermocoupleType: return unsigned(temperature_.type);
     case JunctionSource: return unsigned(temperature_.source);
     case TemperatureUnit: return temperature_.fahrenheit;
@@ -89,6 +91,10 @@ void MeterProperties::optionName(unsigned row, unsigned index, char *output, siz
     case Display: i18n::copy(output, capacity, displays[index < options(row) ? displayAt(index, statistics_) : 0]); break;
     case Colors: std::snprintf(output, capacity, "%s", MeterStyles::paletteName(index)); break;
     case Digits: std::snprintf(output, capacity, "%s", MeterStyles::faceName(index)); break;
+    case TemperatureSensor: // Thermocouple, then the RTDs by their names ("Pt100").
+        if (index) std::snprintf(output, capacity, "%s", dmm::Rtd::name(dmm::TemperatureSensor(index)));
+        else i18n::copy(output, capacity, TextId::FunctionThermocouple);
+        break;
     case ThermocoupleType: std::snprintf(output, capacity, "%s", dmm::Thermocouple::letter(dmm::ThermocoupleType(index))); break;
     case JunctionSource: {
         static constexpr TextId sources[] = {TextId::Manual, TextId::JunctionMcuStartup, TextId::JunctionMcuLive};
@@ -143,6 +149,11 @@ void MeterProperties::value(unsigned row, char *output, size_t capacity) const {
             std::snprintf(output, capacity, "%s °C%s", value, temperature_.source == dmm::JunctionSource::Manual ? note : "");
         else i18n::copy(output, capacity, TextId::JunctionSet);
     }
+    else if (row == LeadResistance) { // Ohm, as on the DMM's own resistance readings.
+        char value[16]{};
+        Decimal::fixed(temperature_.leadOhms(), 2, value, sizeof value);
+        std::snprintf(output, capacity, "%s Ω", value);
+    }
     else PropertyList::value(row, output, capacity);
 }
 // The choices are taken at once by the controller (meterChanged), one changed row at a time; it
@@ -170,6 +181,7 @@ bool MeterProperties::choose(unsigned row, unsigned index) {
     case F2Priority: f2Priority_ = uint8_t(index); break;
     case F4Temperature: f4_.temperature = index != 0; break;
     case F4CurrentLoop: f4_.currentLoop = index != 0; break;
+    case TemperatureSensor: temperature_.sensor = dmm::TemperatureSensor(index); break;
     case ThermocoupleType: temperature_.type = dmm::ThermocoupleType(index); break;
     case JunctionSource: temperature_.source = dmm::JunctionSource(index); break;
     case TemperatureUnit: temperature_.fahrenheit = index != 0; break;
@@ -178,11 +190,13 @@ bool MeterProperties::choose(unsigned row, unsigned index) {
     return true;
 }
 int32_t MeterProperties::number(unsigned row) const {
+    if (row == LeadResistance) return temperature_.leadCentiOhms;
     return row == ColdJunction ? temperature_.junctionDeciC : 0;
 }
 void MeterProperties::setNumber(unsigned row, int32_t value) {
     if (row == ColdJunction) // Out of 16 bits stays out of range (not configured), never wraps into it.
         temperature_.junctionDeciC = int16_t(std::clamp<int32_t>(value, INT16_MIN, INT16_MAX));
+    if (row == LeadResistance) temperature_.leadCentiOhms = uint8_t(std::clamp<int32_t>(value, 0, UINT8_MAX));
 }
 void MeterProperties::beginEdit(unsigned row) {
     if (row == ColdJunction && !temperature_.manualConfigured()) setNumber(row, dmm::TemperatureSettings::DefaultJunction);
@@ -190,6 +204,7 @@ void MeterProperties::beginEdit(unsigned row) {
 void MeterProperties::adjust(unsigned row, int step) {
     if (row == ColdJunction)
         setNumber(row, std::clamp(number(row) + step, dmm::TemperatureSettings::Minimum, dmm::TemperatureSettings::Maximum));
+    if (row == LeadResistance) setNumber(row, number(row) + step); // 0.01 ohm a step, 0.1 coarse; setNumber clamps.
 }
 bool MeterProperties::ranged() const { return dmm::Ranges::selectable(dmm::Functions::identify(result_)); }
 bool MeterProperties::optionSwatch(unsigned row, unsigned index, uint32_t &rgb) const {
