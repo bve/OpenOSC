@@ -1,4 +1,7 @@
 #pragma once
+#if OPENOSC_BOARD == 703
+#include "openosc/acquisition/uart_rx.hpp"
+#endif
 #include "openosc/acquisition/request.hpp"
 #include "openosc/acquisition/counter_window.hpp"
 #include "openosc/acquisition/progress.hpp"
@@ -130,6 +133,10 @@ public:
     virtual bool pressKey(uint32_t, uint32_t) { return false; }
     virtual bool busy() const = 0;
     virtual uint32_t operationTimeoutMs() const { return 10000; }
+#if OPENOSC_BOARD == 703
+    virtual UartRx *uartRx() { return nullptr; }
+    virtual bool uartReceive(bool) { return false; }
+#endif
     virtual DataStatus operationStatus() const = 0;
     virtual generator::Snapshot generator() const = 0;
     virtual bool configureGenerator(const generator::Settings &) = 0;

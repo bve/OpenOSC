@@ -59,6 +59,10 @@ public:
     bool pressKey(uint32_t key, uint32_t ms) override;
     bool busy() const override;
     uint32_t operationTimeoutMs() const override;
+#if OPENOSC_BOARD == 703
+    UartRx *uartRx() override;
+    bool uartReceive(bool) override;
+#endif
     DataStatus operationStatus() const override;
     generator::Snapshot generator() const override;
     bool configureGenerator(const generator::Settings &) override;

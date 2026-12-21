@@ -274,6 +274,36 @@ void Engine::dispatch(const Command &c) {
                                Header::matches(c.header, "SYSTem:CALibration:GAIN") ||
                                Header::matches(c.header, "DECode:LIN:LENGth");
     if (c.query && *c.argument && !queryArgument && !menuQuery(c.header)) { error(-108,true); return; }
+#if OPENOSC_BOARD == 703
+    if (auto *rx = backend_.uartRx()) {
+        const bool start = Header::matches(c.header, "UART:RX:START");
+        if (start || Header::matches(c.header, "UART:RX:STOP")) {
+            if (c.query) error(-113, true);
+            else if (std::strcmp(c.argument, start ? "115200" : "")) error(-222);
+            else if (!backend_.uartReceive(start)) error(-221);
+            return;
+        }
+        if (c.query && Header::matches(c.header, "UART:RX:STATus")) {
+            reply("%u,%u,%u,%u,%u,%u,%u,%u", unsigned(rx->fifo != nullptr), rx->queued,
+                  rx->received, rx->framing, rx->overflow, rx->lostSamples, rx->peak, rx->fault);
+            return;
+        }
+        if (c.query && Header::matches(c.header, "UART:RX:COUNT")) {
+            reply("%u", rx->queued);
+            return;
+        }
+        if (c.query && Header::matches(c.header, "UART:RX:READ")) {
+            if (!rx->fifo) { error(-221, true); return; }
+            reply("#3000");
+            const unsigned n = rx->read(reinterpret_cast<uint8_t *>(response_ + 5), 300);
+            response_[2] = '0' + n / 100;
+            response_[3] = '0' + n / 10 % 10;
+            response_[4] = '0' + n % 10;
+            responseSize_ = n + 5;
+            return;
+        }
+    }
+#endif
     if (common(c) || systemCommand(c) || uploadCommand(c) || generatorCommand(c) || decodeCommand(c) ||
         analysisDataCommand(c) || menuCommand(c)) return;
     if (meterPrefixed(c)) return;

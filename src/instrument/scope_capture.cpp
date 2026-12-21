@@ -151,6 +151,14 @@ uint32_t DataAccess::captureRateLimit() const {
 // The limit is in DMA transfers. The paired layout needs full-rate memory, carries two CH1 points
 // per transfer and expresses its plan and headroom in points, in groups of eight.
 bool DataAccess::samplePlan(scope::SamplePlan &plan, const scope::CaptureBuffer &buffer, bool rolling) const {
+#if OPENOSC_BOARD == 703
+    if (rx.fifo) {
+        if (!rolling || buffer.layout() != scope::Layout::FourBanks) return false;
+        plan.count = scope::AcquisitionArena::RollWindow;
+        plan.rate = {1000000, 1};
+        return true;
+    }
+#endif
     const uint32_t perTransfer=buffer.pointsPerTransfer();
     const bool full=scope::AcquisitionArena::fullRate(buffer);
     if (perTransfer>1 && !full) return false;
@@ -485,6 +493,9 @@ bool DataAccess::companionWindow(bool stopping, bool starved) {
 // back to the arena. A region is held only while the capture mailbox is Capturing or Ready.
 void DataAccess::releaseCaptureRegion() {
     if (captureRegion_ && capture_.state() == scope::FrameMailbox::State::Idle) {
+#if OPENOSC_BOARD == 703
+        if (rx.fifo) rx.end(true);
+#endif
         arena_.release(captureRegion_);
         captureRegion_ = 0;
     }
@@ -596,6 +607,9 @@ bool DataAccess::startCapture() {
     if (rolling) metadata.samples=metadata.ring=buffer.ringPoints(); // Roll runs the DMA ring continuously.
     metadata.samplesPerSecond = plan.rate;
     metadata.timebaseNs = request_.timebaseNs;
+#if OPENOSC_BOARD == 703
+    if (rx.fifo) metadata.timebaseNs = 2000000;
+#endif
     // The budget the user's record was planned for: the status bar names it, never the request staged
     // later. Roll and internal captures (zero calibration, AutoSetup trials) name only what they hold.
     static_assert(scope::RecordBudget::Minimum % 1024 == 0 && scope::RecordBudget::Maximum / 1024 <= UINT16_MAX);

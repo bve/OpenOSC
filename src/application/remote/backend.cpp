@@ -210,6 +210,13 @@ uint32_t InstrumentBackend::operationTimeoutMs() const {
     if (InputService::injecting()) return KeyMaxMs + 2000; // The longest SYSTem:KEY hold, and a packet.
     return 10000;
 }
+#if OPENOSC_BOARD == 703
+UartRx *InstrumentBackend::uartRx() { return &application_.data_.rx; }
+bool InstrumentBackend::uartReceive(bool start) {
+    if (start && application_.bodeOwns()) return false;
+    return application_.data_.uartReceive(start);
+}
+#endif
 DataStatus InstrumentBackend::operationStatus() const { return application_.data_.dmmCommandStatus(); }
 generator::Snapshot InstrumentBackend::generator() const { return application_.data_.generator().snapshot(); }
 bool InstrumentBackend::configureGenerator(const generator::Settings &s) {

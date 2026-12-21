@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/acquisition/uart_rx.hpp"
 #include "openosc/instrument/frame_hosts.hpp"
 #include "openosc/acquisition/analysis.hpp"
 #include "openosc/acquisition/trigger_level.hpp"
@@ -44,6 +45,10 @@
 namespace openosc {
 class DataAccess : private calibration::ZeroInstrument, private generator::BusClient, private StorageAdmission::Capture {
   public:
+#if OPENOSC_BOARD == 703
+    UartRx rx;
+    bool uartReceive(bool start);
+#endif
     explicit DataAccess(Filesystem &fs);
     ~DataAccess() { StorageAdmission::detach(this); }
     DataAccess(const DataAccess &) = delete;
