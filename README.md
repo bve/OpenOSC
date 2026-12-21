@@ -46,6 +46,21 @@ Open-source firmware for the **ZT703S** and **ZT706S** handheld oscilloscope mul
 
 [Where settings moved](https://github.com/bve/OpenOSC/wiki/Menu-Map#moved-settings) · [Compare stable and pre-release features](https://github.com/bve/OpenOSC/wiki/Releases-and-Versioning)
 
+### ZT703S experimental UART transmit over SCPI
+
+With the generator off, load a constant nonzero arbitrary table (for example,
+20 identical DAC codes), set `SOUR:ARB:SRAT 115200`, select `SOUR:FUNC ARB`,
+then enable the output with `OUTP ON`. Verify the idle voltage and common
+ground before connecting a compatible receiver. The DAC code sets the HIGH
+level. Connecting or switching the output can itself create an edge.
+
+`SOUR:UART:SEND 48656C6C6F` sends Hello once at 115200 baud, 8N1, LSB first.
+Pass 1 to 64 bytes as unquoted hex pairs without spaces. The output stays
+HIGH after the packet. Check `SOUR:UART:STAT?` for IDLE, BUSY, DONE or ERROR
+and check `SYST:ERR?` for rejected commands. Wait for DONE before sending
+another packet. DONE indicates local completion only. Use `OUTP OFF` to
+release the output. Turning it off during a packet can truncate the packet.
+
 ## Installation
 
 <a name="how-it-works"></a>

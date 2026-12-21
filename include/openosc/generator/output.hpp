@@ -20,6 +20,8 @@ public:
     bool enable();
     void disable();
     void service();
+    int16_t uartSend(const char *hex);
+    const char *uartState() const;
     // The calibration reference (GitHub #32) while the output is OFF: `allowed` is the instrument's
     // policy each pass (DataAccess::referenceAllowed: Scope, nothing stopping or calibrating, the jack
     // not the DMM serial output's). It runs TIM13 only (no DAC, no BDMA: no bus load) on a lease of the
@@ -39,12 +41,12 @@ public:
     bool retime(bool enable) { readClock(); configured_ = false; return !enable || this->enable(); }
     // A run-mode change: TIM6/TIM13 run from PLL1, so the output stops and retime() plans it again.
     bool suspendForClock() { const bool held = referenceHeld_; disable(); referenceHeld_ = held; return !enabled_; }
-    bool clockBusy() const { return false; }
+    bool clockBusy() const { return sending_; }
     bool offConfirmed() const { return !enabled_; } // The DAC/PWM halted is off.
     // Started and running: not after a halt that failed (BDMA would not stop: the state is unknown).
     bool onConfirmed() const { return enabled_ && status_ == DataStatus::Ok; }
     bool enabled() const { return enabled_; }
-    bool busy() const { return false; }
+    bool busy() const { return sending_; }
     bool recovering() const { return false; } // No retries of its own: a start goes through or is refused at once.
     // BDMA to the DAC shares the AHB with the GPIOD reads: at full speed requests are lost and the
     // record overruns at no fixed DAC rate (1 kHz fails, 1.5 kHz does not), so capture slows down
@@ -77,6 +79,7 @@ public:
 private:
     void stepSweep();
     uint32_t sweepLast_ = 0, sweepElapsed_ = 0, sweepShown_ = 0;
+    bool sending_ = false, sent_ = false;
     bool readClock();
     bool replan(const Settings &settings); // configure() without its same-settings shortcut.
     unsigned playing() const { return enabled_ && !plan_.pwm ? activeBank_ : ArbitraryBanks::None; }

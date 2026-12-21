@@ -63,6 +63,10 @@ public:
     generator::Snapshot generator() const override;
     bool configureGenerator(const generator::Settings &) override;
     bool output(bool) override;
+#if OPENOSC_BOARD == 703
+    int16_t uartSend(const char *) override;
+    const char *uartState() const override;
+#endif
     int16_t arbitraryBegin(const void *owner, uint32_t bytes) override;
     void arbitraryByte(const void *owner, uint8_t byte) override;
     int16_t arbitraryCommit(const void *owner) override;

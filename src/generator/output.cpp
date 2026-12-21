@@ -2,10 +2,19 @@
 #include <cmath>
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/interrupts.hpp"
+#include "openosc/generator/uart_once.hpp"
 
 namespace openosc::generator {
 namespace {
 alignas(32) uint16_t tables[2][1024] __attribute__((section(".generator")));
+// BDMA2 channel 0 is exclusively leased by this generator. Keep TC latched
+// for service(). No circular reload, even if this interrupt is delayed.
+void uartEnd() {
+    TIM6->CR1 &= ~TIM_CR1_CEN;
+    BDMA2_Channel0->CCR &= ~(BDMA_CCR_TCIE | BDMA_CCR_TEIE);
+    NVIC_DisableIRQ(BDMA2_Channel0_IRQn);
+    __DSB();
+}
 // TIM13 PWM on PA6 (AF9): the user's square output and the calibration reference, one setup.
 void startPwm(const OutputPlan &plan, unsigned dutyPermille) {
     __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -53,6 +62,7 @@ bool Output::readClock() {
 }
 Output::Output(PeripheralResources &resources) : resources_(resources), banks_(tables) {}
 bool Output::configure(const Settings &settings) {
+    if (sending_) return false;
     if (readClock()) configured_ = false; // Planned at another clock: not the same any more.
     // Editing an inactive section must not interrupt the DAC or restart a sweep.
     if (configured_ && settings.valid() && settings_.sameWave(settings) && settings_.program.sameOutput(settings.program)) {
@@ -110,6 +120,8 @@ bool Output::replan(const Settings &settings) {
     return true;
 }
 bool Output::halt() {
+    if (sending_) Interrupts::detach(BDMA2_Channel0_IRQn);
+    sending_ = sent_ = false;
     TIM6->CR1 &= ~TIM_CR1_CEN;
     stopPwm();
     DAC2->CR = 0;
@@ -207,6 +219,7 @@ bool Output::enable() {
     return false;
 }
 ArbitraryBanks::Stage Output::beginArbitrary(const void *owner, ArbitraryBanks::Table *scratch) {
+    if (sending_) return ArbitraryBanks::Stage::Busy;
     const auto stage = banks_.begin(owner, activeBank_, playing(), scratch);
     // The table kept for a later ON of another shape may be the stage's bank: built again then.
     if (stage == ArbitraryBanks::Stage::Ready && banks_.staged() == activeBank_) configured_ = false;
@@ -304,11 +317,66 @@ void Output::stepSweep() {
     }
 }
 
+const char *Output::uartState() const {
+    if (status_ == DataStatus::HardwareError) return "ERROR";
+    if (sending_) return "BUSY";
+    return sent_ ? "DONE" : "IDLE";
+}
+
+int16_t Output::uartSend(const char *hex) {
+    // Arm explicitly with a constant, nonzero AWG at one sample per bit.
+    // Neither OUTP ON nor a clock change can replay the scratch bank.
+    if (!onConfirmed() || sending_ || !settings_.arbitrary() || !banks_.loaded() ||
+        banks_.staged() != ArbitraryBanks::None || settings_.arbitrarySamplesPerSecond != 115200)
+        return -221;
+    const auto *idle = banks_.samples();
+    for (unsigned i = 1; i < banks_.points(); ++i)
+        if (idle[i] != idle[0]) return -221;
+    if (!idle[0]) return -221;
+    auto &burst = tables[banks_.bank() ^ 1U];
+    const auto count = uartOnce(hex, idle[0], burst);
+    if (!count) return -224;
+    if ((BDMA2->ISR & BDMA_FLAG_TE0) || (DAC2->SR & DAC_SR_DMAUDR1)) return -240;
+
+    // Keep DAC2 enabled at HIGH. TIM6 and DMAMUX were set up by apply().
+    TIM6->CR1 &= ~TIM_CR1_CEN;
+    BDMA2_Channel0->CCR &= ~BDMA_CCR_EN;
+    for (unsigned i = 0; (BDMA2_Channel0->CCR & BDMA_CCR_EN) && i < 10000; ++i)
+        __NOP();
+    if (BDMA2_Channel0->CCR & BDMA_CCR_EN) {
+        status_ = DataStatus::HardwareError;
+        return -240;
+    }
+    BDMA2->IFCR = BDMA_FLAG_GL0;
+    TIM6->CNT = 0;
+    DAC2->DHR12R1 = idle[0];
+    BDMA2_Channel0->CM0AR = uint32_t(reinterpret_cast<uintptr_t>(burst));
+    BDMA2_Channel0->CNDTR = count;
+    BDMA2_Channel0->CCR = BDMA_CCR_DIR | BDMA_CCR_MINC | BDMA_CCR_PSIZE_0 |
+                          BDMA_CCR_MSIZE_0 | BDMA_CCR_TCIE | BDMA_CCR_TEIE;
+    if (!Interrupts::attach(BDMA2_Channel0_IRQn, uartEnd, 1)) {
+        status_ = DataStatus::HardwareError;
+        return -240;
+    }
+    sent_ = false;
+    sending_ = true;
+    __DMB();
+    BDMA2_Channel0->CCR |= BDMA_CCR_EN;
+    TIM6->CR1 |= TIM_CR1_CEN;
+    return 0;
+}
+
 // A DAC underrun stops the DMA requests for good (the stream must be set up again), a BDMA transfer
 // error stops the channel: the output is halted, OFF, HardwareError, and the stop counted once
 // (faults(): the UI's toast, SCPI's -240). Never restarted here: the same rate would underrun again,
 // and the reference neither (referenceHeld_) until the user's explicit OFF.
 void Output::service() {
+    if (sending_ && (BDMA2->ISR & BDMA_FLAG_TC0)) {
+        uartEnd();
+        Interrupts::detach(BDMA2_Channel0_IRQn);
+        sending_ = false;
+        sent_ = true;
+    }
     if (enabled_ && !plan_.pwm && ((BDMA2->ISR & BDMA_FLAG_TE0) || (DAC2->SR & DAC_SR_DMAUDR1))) {
         const auto fault = (BDMA2->ISR & BDMA_FLAG_TE0) ? OutputFault::Transfer : OutputFault::Underrun;
         if (!halt())

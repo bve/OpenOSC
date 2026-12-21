@@ -7,6 +7,19 @@
 namespace openosc::scpi {
 static_assert(generator::ModuleLink::ExchangeMs < Engine::GeneratorMs, "A module exchange ends before the SCPI wait");
 bool Engine::generatorCommand(const Command &c) {
+#if OPENOSC_BOARD == 703
+    if (Header::matches(c.header, "SOURce:UART:SEND")) {
+        if (c.query) error(-113, true);
+        else if (!*c.argument) error(-109);
+        else if (const int16_t e = backend_.uartSend(c.argument)) error(e);
+        return true;
+    }
+    if (Header::matches(c.header, "SOURce:UART:STATe")) {
+        if (c.query) reply("%s", backend_.uartState());
+        else error(-113);
+        return true;
+    }
+#endif
     if (arbitraryCommand(c)) return true;
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
     if (match("SOURce:FUNCtion:MODE")) {
