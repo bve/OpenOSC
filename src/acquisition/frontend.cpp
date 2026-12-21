@@ -138,6 +138,15 @@ void AnalogFrontend::multimeter(uint16_t generatorBits) {
     initialize();
     ControlLatch::write(0x1200 | MeterPower | generatorBits);
     GPIOE->BSRR = uint32_t(GPIO_PIN_8) << 16;
+    // The DMM leaves the scope's coupling lines and trigger reference as a DMM entered at power-up
+    // has them: both coupling lines low and DAC1 off. Left at DC (high) after a Scope session, the
+    // DMM drew about 19 mA more (GitHub #659). The next scope() sets all three again (!scopeActive_).
+    GPIOC->BSRR = uint32_t(GPIO_PIN_12) << 16;
+    GPIOB->BSRR = uint32_t(GPIO_PIN_5) << 16;
+    if (referenceReady_) {
+        DAC1->CR &= ~DAC_CR_EN1;
+        referenceReady_ = false;
+    }
     scopeActive_ = false;
     scopeMeterPowered_ = false;
 }
