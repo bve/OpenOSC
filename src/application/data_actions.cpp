@@ -107,6 +107,8 @@ ApplicationController::ModeChange ApplicationController::selectMode(MeasurementM
     prefs_.mode = uint32_t(state_.mode);
     changed(now);
     if (uiReady_) view_.measurement(state_);
+    // Leaving the DMM (Scope, generator) ends the QC check: its checks are saved as a log file (on the new screen's notice).
+    if (qc_.enabled && state_.mode != MeasurementMode::Multimeter) qcExit(now);
     return ModeChange::Selected;
 }
 bool ApplicationController::setParallel(bool enabled, uint32_t now) {
@@ -194,7 +196,7 @@ bool ApplicationController::channelShown(unsigned channel) {
 // settings at start-up, a new frame after RUN): it stays on a channel that is shown. The cards
 // and context follow at once, without waiting for a new sequence (a held frame keeps its own).
 bool ApplicationController::followShownChannel() {
-    if (mathSelected_ && (!view_.waveform().options().showsMath() || !channelShown(0) || !channelShown(1))) {
+    if (mathSelected_ && (!view_.waveform().options().showsMath() || !mathInputsShown())) {
         mathSelected_ = false;
         dataRefresh_ = true;
     }
@@ -300,6 +302,13 @@ bool ApplicationController::commitArbitrary(const void *owner, unsigned points, 
         preferences_.awgFile(nullptr);
         changed(now);
     }
+    if (done && source == generator::ArbitrarySource::Remote && panel_ == Panel::Generator) {
+        // The previous AWG bank is free for a built-in table now. Keep the open edit and
+        // its cursor, but point its preview at the newly committed remote samples.
+        const auto table = output.snapshot();
+        generatorEditor_.arbitrary({table.arbitrarySamples, table.arbitraryPoints, table.arbitraryRevision});
+        view_.properties(generatorEditor_, navigator_);
+    }
     if (done && selectRate) {
         InstrumentState::capture(output.settings(), prefs_);
         changed(now);
@@ -322,6 +331,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     switch (panel_) {
     case Panel::Trigger: triggerKeys(keys, now, fine); break;
     case Panel::Analyze: analyzeKeys(keys, now); break;
+    case Panel::Clone: cloneKeys(keys, now); break;
     case Panel::Decoder: decoderPanelKeys(keys, now); break;
     case Panel::Bode: bodeKeys(KeyEvents{}, keys, now); break; // onKeys hands it on first (MODE included).
     default: editorKeys(keys, now, fine, repeated); break;
@@ -337,10 +347,12 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::Meter: meterPanelKeys(keys, now); break;
     case Panel::MeterAppearance: meterAppearanceKeys(keys, now); break;
     case Panel::MeterHold: meterHoldKeys(keys, now); break;
+    case Panel::MeterQc: meterQcKeys(keys, now); break;
     case Panel::MeterVoltageWarning: meterVoltageWarningKeys(keys, now); break;
     case Panel::MeterCurrentLoop: meterCurrentLoopKeys(keys, now); break;
     case Panel::MeterLog: meterLogKeys(keys, now); break;
     case Panel::Sessions: break; // onKeys hands it its keys (sessionKeys).
+    case Panel::QcFiles: break;  // onKeys hands it its keys (qcFilesKeys).
     case Panel::MeterLayout: meterLayoutKeys(keys, now); break;
     case Panel::ScopeLayout: scopeLayoutKeys(keys, now); break;
     case Panel::GeneratorLayout: generatorLayoutKeys(keys, now); break;

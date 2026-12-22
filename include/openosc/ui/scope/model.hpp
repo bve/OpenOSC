@@ -5,6 +5,7 @@
 #include "openosc/ui/scope/viewport.hpp"
 #include "openosc/ui/scope/persistence.hpp"
 #include "openosc/ui/scope/waterfall.hpp"
+#include "openosc/ui/scope/eye.hpp"
 #include "openosc/acquisition/analysis.hpp"
 
 namespace openosc::plot {
@@ -58,9 +59,9 @@ public:
     bool project(const scope::FrameView &frame, unsigned width, unsigned height, uint32_t now,
                  const ColumnCache *cache = nullptr);
     void trigger(scope::Channel channel, double codes); // In this record's codes; may lie off screen.
-    // Move cached time traces using the next analog position and current digital position (#266, #320, #322).
-    // A null next record clears the preview.
-    bool previewPositions(const scope::FrameMetadata *next);
+    // Preview pending channel positions and pretrigger edits on the cached trace.
+    // A null next record restores the captured positions.
+    bool previewPositions(const scope::FrameMetadata *next, const scope::TriggerSettings *trigger = nullptr);
     int positionOffset(unsigned channel) const { return positionOffsets_[channel]; }
     bool cursorLines(const CursorOptions &cursors); // Only the overlay changes: nothing is re-projected.
     // Transient focus only affects guide visibility, never the captured frame or its projection.
@@ -78,7 +79,10 @@ public:
         return {MathView::TraceIndex, frontChannel_ ^ 1, frontChannel_};
     }
     double mathPerDivision() const { return mathPerDivision_; }
+    double mathScaleAtGain(unsigned percent) const;
     unsigned mathScaleStep() const { return mathScaleStep_; }
+    const char *mathUnit() const { return mathUnit_; }
+    MathIssue mathIssue() const { return mathIssue_; }
     bool captureReference(unsigned channel);
     void clearReference() { reference_ = false; }
     void clearHistory();
@@ -112,7 +116,7 @@ public:
     // points, an edge Noise reject refused, a forced record) its configured pretrigger point (#65).
     bool triggerPlaced() const { return metadata_.triggered || metadata_.pretriggerKnown; }
     // The trigger's place: the crossing the window is placed by (Viewport::phaseQ16), else its index;
-    // untriggered, the record's pretrigger point. Its column as of the last projection (issue #526).
+    // untriggered, the record's pretrigger point. A live edit can preview the next position (#687).
     int triggerX() const { return triggerX_; }
     int triggerY() const {
         return axes_[unsigned(triggerChannel_)].pixel(int32_t(triggerLevel_ * 256)) + positionOffset(unsigned(triggerChannel_));
@@ -130,21 +134,29 @@ public:
     }
     // Counts valid FFT calculations (0: none yet); kept across reset() and clear().
     uint32_t spectrumRevision() const { return spectrumRevision_; }
+    // The readout and SCPI share one calculation per FFT. Plain THD skips band integration.
     scope::SpectrumThd spectrumThd() const {
-        return options_.spectrum.thd && spectrumCurrent() ? spectrumThd_ : scope::SpectrumThd{};
+        return options_.spectrum.thd ? measureSpectrumThd(options_.spectrum.readout()!=scope::SpectrumDistortion::Thd)
+                                     : scope::SpectrumThd{};
     }
+    scope::SpectrumThd measureSpectrumThd(bool withNoise=true) const;
     double spectrumFrequency(unsigned permille) const;
     // The FFT waterfall's rows (GitHub #571) in the persistence bitmap, which that view borrows.
     // Model keeps no state of its own for them (its size is the stack budget's).
     WaterfallHistory waterfall() const { return {storage_.persistence.bytes(), storage_.persistence.byteCount()}; }
     // The waterfall's rows changed since the last call (whole in another view), for the repaint.
     WaterfallHistory::Change takeWaterfallRows();
+    // The eye diagram (Mode::Eye, docs/EYE_DIAGRAM.md) in the persistence bitmap, which that view borrows
+    // as the waterfall does; Model keeps no state of its own for it.
+    EyeHistory eye() const { return {storage_.persistence.bytes(), storage_.persistence.byteCount()}; }
+    EyeResult eyeResult() const { return options_.mode == Mode::Eye ? eye().result() : EyeResult{}; }
 
 private:
     int64_t triggerPosition() const { // The Q16 record position triggerX marks.
         if (!metadata_.triggered && metadata_.pretriggerKnown) return int64_t(metadata_.pretrigger) * 65536;
         return int64_t(metadata_.triggerIndex) * 65536 - viewport_.phaseQ16;
     }
+    void prepareMath(Source &source, const scope::FrameMetadata &metadata);
     bool projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache,
                      Phosphor *light = nullptr);
     bool projectPhosphor(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache);
@@ -155,9 +167,10 @@ private:
     // bands: the robust estimate of each channel, from the columns when aggregated; completed here.
     void screenSeries(const scope::FrameView &frame, const Source &source, scope::BandEstimate (&bands)[2]);
     bool projectXY(const scope::FrameView &frame);
+    // Folds a new record (or the shown one into an empty eye) into the eye diagram.
+    bool projectEye(const scope::FrameView &frame, bool fresh, uint32_t now);
     // continuing: a new frame in the shown spectrum's context, which joins its mean (FFT averages).
     bool projectSpectrum(const scope::FrameView &frame, bool recalculate, bool continuing);
-    void updateSpectrumThd();
     void accumulate(uint32_t now);
     Storage &storage_;
     scope::SpectrumStorage &spectrum_;
@@ -170,24 +183,29 @@ private:
     int16_t positionOffsets_[2]{};
     int16_t referenceOffset_ = 0;
     uint8_t mathScaleStep_ = 0;
+    MathIssue mathIssue_ = MathIssue::None;
+    const char *mathUnit_ = "V";
     uint8_t projectedDivisions_ = PlotFrame::DefaultVerticalDivisions;
     bool spectrumDirty_ = true;
     bool spectrumRestart_ = true; // The FFT mean starts again with the next transform (GitHub #335).
     uint32_t spectrumRevision_ = 0;
-    uint32_t thdRevision_ = 0;
-    scope::SpectrumThd spectrumThd_;
+    mutable uint32_t thdRevision_ = 0;
+    mutable bool thdWithNoise_ = false;
+    mutable scope::SpectrumThd spectrumThd_;
     double firstBin_=0,binSpan_=0;
-    double mathPerDivision_ = 0;
+    double mathPerDivision_ = 0, mathAtUnity_ = 0;
     scope::Channel triggerChannel_ = scope::Channel::Ch1;
     int16_t triggerX_ = 0; // In the padding before triggerLevel_: Model keeps its size (the stack budget).
     double triggerLevel_ = 0;
     CursorLine cursorFocus_ = CursorLine::None;
     bool triggerFocus_ = false;
+    int16_t projectedTriggerX_ = 0; // Keep the real marker for HOLD and column hysteresis (#526).
     unsigned frontChannel_ = 0; // As the controller's first selection.
     bool valid_ = false, dirty_ = true, reference_ = false, held_ = false;
     uint32_t heldAt_ = 0;
     AdaptiveChoice adaptive_[2]; // Reduction::Adaptive, per input channel (GitHub #215).
     scope::TriggerEdge densityEdge_; // The last live triggered record's: a new definition clears the density.
+    struct EyeRoll { uint64_t start = 0, end = 0; } eyeRoll_; // The Roll points the eye folded last (projectEye).
 };
 Storage &applicationStorage();
 scope::SpectrumStorage &applicationSpectrum();

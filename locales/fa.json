@@ -38,6 +38,43 @@
         "analog_zero": {
             "full": "صفر آنالوگ"
         },
+        "analyze_waveform_clone": "کپی شکل موج",
+        "clone_source": "منبع",
+        "clone_part": "بخش",
+        "clone_one_period": "یک دوره",
+        "clone_screen": "کل صفحه",
+        "clone_cursors": "بین مکان‌نماها",
+        "clone_level": "سطح",
+        "clone_invert": "وارونه",
+        "clone_result": {
+            "full": "{points} نقطه در {frequency}",
+            "short": "{points} نقطه {frequency}"
+        },
+        "clone_send": "ارسال به ژنراتور",
+        "clone_save": "ذخیره به‌عنوان فایل AWG",
+        "clone_no_record": "رکوردی نیست: ابتدا سیگنالی ضبط کنید",
+        "clone_no_period": {
+            "full": "دوره کامل روی صفحه نیست",
+            "short": "دوره کامل نیست"
+        },
+        "clone_flat": "سیگنال صاف: چیزی برای کپی نیست",
+        "clone_too_fast": {
+            "full": "برای ژنراتور خیلی سریع",
+            "short": "خیلی سریع"
+        },
+        "clone_too_slow": {
+            "full": "برای ژنراتور خیلی کند",
+            "short": "خیلی کند"
+        },
+        "clone_channel_off": "CH{channel} خاموش است",
+        "clone_time_view": "به Y-T یا Y-T + FFT بروید",
+        "clone_roll": "در حالت Roll نه: از Y-T استفاده کنید",
+        "clone_need_cursors": "ابتدا مکان‌نماهای زمان را روشن کنید (تحلیل > مکان‌نماها)",
+        "clone_sent": "به ژنراتور ارسال شد: {points} نقطه در {frequency}",
+        "clone_sent_off": "ارسال شد: {points} نقطه در {frequency}. خروجی خاموش است: در GEN روشن کنید",
+        "clone_saved": "{name} در /openosc/AWG ذخیره شد",
+        "clone_save_failed": "ذخیره نشد: دیسک قابل نوشتن نیست",
+        "clone_refresh": "گرفتن آخرین رکورد",
         "analyze_bode": {
             "full": "بود (FRA)"
         },
@@ -106,9 +143,6 @@
         },
         "arbitrary_dac_codes": {
             "full": "کدهای DAC"
-        },
-        "arbitrary_dac_codes_detail": {
-            "full": "AWG: کدهای DAC شکل موج 0-4095"
         },
         "arbitrary_module_codes": {
             "full": "کدهای 8 بیتی"
@@ -910,6 +944,12 @@
         "controls_dbfs": {
             "full": "dBFS"
         },
+        "controls_dbv": {
+            "full": "dBV"
+        },
+        "controls_dbu": {
+            "full": "dBu"
+        },
         "controls_digital_gain": {
             "full": "بهره دیجیتال CH{channel}"
         },
@@ -1077,7 +1117,8 @@
             "full": "بدون سیگنال"
         },
         "counter_sample_rate": {
-            "full": "نرخ نمونه‌برداری"
+            "full": "نرخ نمونه‌برداری",
+            "short": "نرخ نمونه"
         },
         "coupling": {
             "full": "کوپلینگ"
@@ -1190,9 +1231,6 @@
         },
         "custom_rgb": {
             "full": "RGB سفارشی"
-        },
-        "dac_codes_range": {
-            "full": "کدهای DAC: 0-4095"
         },
         "dac_maximum": {
             "full": "بیشینه DAC"
@@ -1915,6 +1953,37 @@
         "hold_title": {
             "full": "HOLD"
         },
+        "qc_title": "کنترل کیفیت",
+        "qc_limits": "روش",
+        "qc_mode_tolerance": "نامی ± تلرانس",
+        "qc_mode_limits": "حداقل و حداکثر",
+        "qc_nominal": "نامی",
+        "qc_tolerance": "تلورانس",
+        "qc_low": "حداقل",
+        "qc_high": "حداکثر",
+        "qc_beep": "بوق",
+        "qc_results": "نتایج",
+        "qc_pass": "قبول",
+        "qc_fail": "رد",
+        "qc_notice": "MENU مقدار زنده را نشان می‌دهد؛ قطعه یا منبع را اندازه بگیرید و دوباره MENU را برای ذخیره بزنید.",
+        "qc_no_limits": "بدون حد",
+        "qc_other_function": "حدود برای {function}",
+        "qc_reset": "بازنشانی تنظیمات",
+        "qc_files": "فایل‌های گزارش",
+        "qc_files_title": "گزارش‌های QC",
+        "qc_notice_capture": "مقدار زنده. MENU برای ذخیره.",
+        "msg_qc_on": "QC روشن: {function}",
+        "msg_qc_off": "QC خاموش",
+        "msg_qc_off_saved": "QC خاموش. گزارش: {name}",
+        "msg_qc_not_here": "QC در این حالت موجود نیست",
+        "msg_qc_other_key": "کلید حالت فعلی را نگه دارید",
+        "msg_qc_reset": "تنظیمات QC بازنشانی شد",
+        "msg_qc_value_saved": "ذخیره شد: {value}",
+        "msg_no_qc_files": "گزارش QC وجود ندارد",
+        "msg_qc_files_cleared": "گزارش‌های QC حذف شد",
+        "msg_qc_needs_reading": "به مقدار معتبر نیاز است",
+        "msg_qc_saved": "{name} ذخیره شد",
+        "msg_qc_save_failed": "ذخیره نتایج ممکن نشد",
         "hold_zero_threshold": {
             "full": "آستانه صفر"
         },
@@ -2016,12 +2085,6 @@
         },
         "level_custom": {
             "full": "سفارشی"
-        },
-        "level_custom_range": {
-            "full": "DAC سفارشی {low}-{high}"
-        },
-        "level_dac_label": {
-            "full": "DAC {low}-{high}، برچسب {label}V"
         },
         "level_dedicated": {
             "full": "اختصاصی"
@@ -4806,12 +4869,8 @@
         "bode_sampling_title": {
             "full": "نمونه‌برداری Bode"
         },
-        "generator_output_settings": {
-            "full": "تنظیمات خروجی"
-        },
-        "generator_output_settings_title": {
-            "full": "تنظیمات خروجی"
-        },
+        "generator_program": "سویپ / بورست",
+        "generator_full_scale": "تمام مقیاس",
         "settings_keys_and_tips": {
             "full": "کلیدها و راهنما"
         },
@@ -4989,6 +5048,72 @@
         "language_english_name": {
             "full": "Persian"
         },
-        "msg_check_fat_recovery": "فقط خواندنی. Check FAT را در Recovery اجرا کنید"
+        "msg_check_fat_recovery": "فقط خواندنی. Check FAT را در Recovery اجرا کنید",
+        "controls_eye": "چشم",
+        "eye_settings": "نمودار چشمی",
+        "eye_data": "ورودی داده",
+        "eye_clock": "کلاک",
+        "eye_recovered": "بازیابی‌شده",
+        "eye_clock_rising": "CH{channel} لبه بالارونده",
+        "eye_clock_falling": "CH{channel} لبه پایین‌رونده",
+        "eye_clock_both": "CH{channel} هر دو لبه",
+        "eye_bit_rate": "نرخ بیت",
+        "eye_threshold": "آستانه",
+        "eye_window": "پنجره",
+        "eye_mask": "ماسک",
+        "eye_mask_small": "کوچک",
+        "eye_mask_medium": "متوسط",
+        "eye_mask_large": "بزرگ",
+        "eye_frame": "قاب UART",
+        "eye_frame_bits": "{bits} بیت",
+        "eye_waiting": "در انتظار رکورد",
+        "eye_no_signal": "سیگنالی روی CH{channel} نیست",
+        "eye_few_bits": {
+            "full": "بیت‌ها کم است: time/div بیشتر",
+            "short": "بیت‌ها کم است"
+        },
+        "eye_no_clock": "کلاکی روی CH{channel} نیست",
+        "eye_undersampled": {
+            "full": "نمونه در هر بیت کم است: time/div کمتر",
+            "short": "نمونه کم در هر بیت"
+        },
+        "eye_unstable": {
+            "full": "قفل نشد: نرخ بیت را تنظیم کنید",
+            "short": "قفل نشد"
+        },
+        "eye_phase_gaps": {
+            "full": "فازهای کمی نمونه‌برداری شد: time/div را تغییر دهید",
+            "short": "فازهای کم"
+        },
+        "eye_few_samples": "نمونه کم در هر بیت",
+        "eye_bandwidth": {
+            "full": "فراتر از پهنای باند ورودی",
+            "short": "فراتر از پهنای باند"
+        },
+        "eye_pass": "قبول",
+        "eye_fail": "رد",
+        "analyze_protocol_decoder": "دیکودر پروتکل",
+        "eye_fast_edges": {
+            "full": "لبه‌ها سریع‌تر از نمونه‌برداری: time/div کمتر",
+            "short": "لبه‌ها سریع‌تر از نمونه‌برداری"
+        },
+        "controls_math_input": "ورودی",
+        "controls_math_cutoff": "فرکانس قطع",
+        "controls_math_points": "نقاط",
+        "controls_math_integral": "انتگرال",
+        "controls_math_derivative": "مشتق",
+        "controls_math_low_pass": "پایین‌گذر",
+        "controls_math_high_pass": "بالاگذر",
+        "controls_math_notch50": "حذف 50 هرتز",
+        "controls_math_notch60": "حذف 60 هرتز",
+        "controls_math_average": "میانگین",
+        "plot_math_cutoff": {
+            "full": "MATH: فرکانس قطع خیلی بالا",
+            "short": "MATH: قطع بالا"
+        },
+        "plot_math_period": {
+            "full": "MATH: یک دوره برق روی صفحه لازم است",
+            "short": "MATH: زمان بیشتر"
+        }
     }
 }

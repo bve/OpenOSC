@@ -6,13 +6,16 @@
 // not fit: ui::TextDiagnostics), no label clipped (one ending in an ellipsis is a name and allowed) or
 // outside its parent or the screen, no text shortened by its buffer (i18n::truncations).
 // argv[1]: the output directory (report.tsv; with --screenshots, <code>-<screen>.bmp).
+#include <cassert>
 #include "openosc/ui/components/recorder_view.hpp"
+#include "openosc/ui/editors/meter_qc_properties.hpp"
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
 #include "openosc/decode/table_history.hpp"
 #include "openosc/generator/capabilities.hpp"
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
+#include "openosc/platform/input.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
@@ -20,11 +23,16 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
+#include "openosc/ui/editors/waveform_clone_properties.hpp"
+#include "openosc/ui/scope/display_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
+#include "openosc/ui/editors/property_navigator.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
 #include "openosc/ui/screens/meter_screen.hpp"
 #include "openosc/ui/scope/controls.hpp"
+#include "openosc/ui/scope/display_properties.hpp"
+#include <random>
 #include "src/display/lv_display_private.h" // The display's invalidated areas (the waterfall's repaint).
 #include <algorithm>
 #include <cmath>
@@ -33,6 +41,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <random>
 
 using namespace openosc;
 
@@ -486,12 +495,13 @@ bool waterfallView(ApplicationView &view, lv_display_t *display, const Theme &th
     if (!model.storage().persistence.hasPixels()) fail("Y-T drew no trail");
     plot::Controls controls;
     controls.options = options;
-    controls.adjust(plot::Controls::View, -1); // Y-T steps back to the last view.
+    controls.adjust(plot::Controls::View, -1); // Y-T steps back to the last view (Eye), then the one before.
+    controls.adjust(plot::Controls::View, -1);
     char name[32];
     controls.choiceName(plot::Controls::View, controls.choice(plot::Controls::View), name, sizeof name);
-    if (controls.options.mode != plot::Mode::Waterfall || controls.choices(plot::Controls::View) != 5 ||
+    if (controls.options.mode != plot::Mode::Waterfall || controls.choices(plot::Controls::View) != 6 ||
         std::strcmp(name, tr(TextId::ControlsWaterfall)) != 0)
-        fail("View does not list Waterfall last");
+        fail("View does not list Waterfall before Eye");
     options = controls.options;
     widget.configure(options);
     if (record(1, false) != 1 || model.storage().persistence.hasPixels()) fail("the shown record did not make the first row");
@@ -717,6 +727,163 @@ bool decodeAnnotationInsets(ApplicationView &view, lv_display_t *display, const 
 }
 } // namespace
 
+// The eye diagram's records (docs/EYE_DIAGRAM.md): bits with Gaussian edges (10-90 % `rise`), timing
+// jitter and noise, as ADC codes of one channel; a pattern, or PRBS7.
+std::vector<int16_t> eyeSignal(double rate, double fs, double rise, double jitter, double noise, unsigned samples, uint32_t seed,
+                               const std::vector<uint8_t> *pattern = nullptr, double shift = 0) {
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> gauss(0, 1);
+    std::vector<uint8_t> bits;
+    if (pattern) bits = *pattern;
+    else {
+        unsigned r = 0x5a;
+        for (unsigned i = 0; i < unsigned(samples / fs * rate) + 16; ++i) { const unsigned b = ((r >> 6) ^ (r >> 5)) & 1; r = ((r << 1) | b) & 0x7f; bits.push_back(uint8_t(b)); }
+    }
+    const double T = 1 / rate, sigma = rise / 2.563, low = -60, high = 60;
+    std::vector<double> times, steps;
+    for (size_t i = 1; i < bits.size(); ++i)
+        if (bits[i] != bits[i - 1]) { times.push_back(i * T + shift + jitter * gauss(rng)); steps.push_back(bits[i] ? high - low : low - high); }
+    std::vector<int16_t> codes(samples);
+    double base = bits[0] ? high : low;
+    size_t settled = 0;
+    for (unsigned k = 0; k < samples; ++k) {
+        const double t = k / fs;
+        while (settled < times.size() && times[settled] < t - 6 * sigma) base += steps[settled++];
+        double v = base;
+        for (size_t e = settled; e < times.size() && times[e] < t + 6 * sigma; ++e) v += steps[e] * 0.5 * (1 + std::erf((t - times[e]) / (std::sqrt(2.0) * sigma)));
+        codes[k] = int16_t(std::clamp(std::lround(v + noise * gauss(rng)), -128L, 127L));
+    }
+    return codes;
+}
+struct EyeRecord {
+    std::vector<uint16_t> words;
+    scope::FrameMetadata metadata;
+    const uint16_t *banks[4]{};
+    EyeRecord(const std::vector<int16_t> &ch1, const std::vector<int16_t> *ch2, uint32_t fs) : words(ch1.size()) {
+        for (size_t i = 0; i < ch1.size(); ++i) words[i] = uint16_t(uint8_t(ch1[i]) | (ch2 ? uint16_t(uint8_t((*ch2)[i])) << 8 : 0));
+        metadata.samples = metadata.ring = uint32_t(words.size());
+        metadata.samplesPerSecond = {fs, 1};
+        metadata.layout = scope::Layout::Linear;
+        metadata.timebaseNs = 20000;
+        metadata.sequence = 1;
+        metadata.triggered = true;
+        for (auto &c : metadata.channels) { c.enabled = c.calibrated = true; c.voltsPerCode = .025; c.millivoltsPerDivision = 500; }
+        metadata.channels[1].enabled = ch2 != nullptr;
+        banks[0] = words.data();
+    }
+    scope::FrameView view() const { return scope::FrameView(metadata, banks, words.size()); }
+};
+// The eye diagram through the real Scope view: a record a fold and none for a repaint or a held repaint
+// (a Single adds its own); the plot drawn from the eye's palette; the footer's eye pages; Clear and
+// another threshold start again, the mask keeps the eye; the bitmap it borrowed is zero again in Y-T;
+// the View list ends with it and its page has its rows.
+bool eyeView(ApplicationView &view, lv_display_t *display, const Theme &theme, const EyeRecord &record) {
+    bool ok = true;
+    const auto fail = [&](const char *what) { std::printf("Eye FAILED: %s\n", what); ok = false; };
+    view.build(theme);
+    view.measurement(ApplicationState{});
+    auto &widget = view.waveform();
+    const auto &model = widget.model();
+    auto m = record.metadata;
+    const auto capture = [&](uint32_t sequence, bool held) {
+        m.sequence = sequence;
+        view.capture(scope::FrameView(m, record.banks, record.words.size()), held, 0, DataStatus::Ok);
+        return model.eye().records();
+    };
+    plot::Controls controls;
+    controls.options = widget.options();
+    controls.adjust(plot::Controls::View, -1);
+    char name[32];
+    controls.choiceName(plot::Controls::View, controls.choice(plot::Controls::View), name, sizeof name);
+    if (controls.options.mode != plot::Mode::Eye || std::strcmp(name, tr(TextId::ControlsEye)) != 0) fail("View does not list Eye last");
+    auto options = controls.options;
+    widget.configure(options);
+    if (capture(1, false) != 1 || capture(1, false) != 1 || capture(2, false) != 2) fail("a record folded no or twice");
+    if (capture(2, true) != 2 || capture(3, true) != 3) fail("HOLD folded a repaint or no Single");
+    const auto result = model.eyeResult();
+    if (result.status != plot::EyeStatus::Locked || std::fabs(result.bitRate - 10e6) > 2e3) fail("the record did not lock at 10 Mb/s");
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(display);
+    const auto plot = widget.plotArea();
+    const auto planes = model.eye().planes();
+    unsigned drawn = 0, palette = 0;
+    for (unsigned y = 0; planes.data && y < planes.height; ++y)
+        for (unsigned x = 0; x < planes.shown; ++x)
+            if (const unsigned level = planes.level(planes.column(x), y)) {
+                ++drawn;
+                const uint16_t pixel = front[(plot.y1 + int(y)) * 320 + plot.x1 + int(x)];
+                for (unsigned l = 1; l < plot::EyeHistory::DataLevels; ++l)
+                    if (pixel == plot::WaterfallPalette[10 + (l - 1) * 46 / 14]) { ++palette; break; }
+                (void)level;
+            }
+    if (drawn < 1000 || palette < drawn * 9 / 10) fail("the eye is not drawn from its palette");
+    char text[256];
+    view.scopeFooter().describe(text, sizeof text);
+    if (!std::strstr(text, "H|") || !std::strstr(text, "J|")) fail("the footer does not show the eye's first page");
+    view.scopeFooterPage();
+    view.scopeFooter().describe(text, sizeof text);
+    if (!std::strstr(text, "tr|") || !std::strstr(text, "X|")) fail("the footer's second page does not show the edges");
+    auto eye = options.eye();
+    eye.mask = plot::EyeMask::Medium;
+    options.eye(eye);
+    widget.configure(options);
+    if (capture(4, false) != 4 || !model.eyeResult().mask || model.eyeResult().maskFailed()) fail("the mask cleared the eye or failed a clean one");
+    eye.threshold = 60;
+    options.eye(eye);
+    widget.configure(options);
+    if (capture(5, false) != 1) fail("another threshold kept the old fold");
+    widget.clearHistory();
+    if (!model.eye().empty() || capture(6, false) != 1) fail("Clear kept the eye");
+    // Panning, another FFT window or a Y-T persistence kept in the settings leave what the eye counted.
+    options.panPpb = 250000000;
+    options.spectrum.window = scope::SpectrumWindow::Blackman;
+    options.persistenceMs = plot::InfinitePersistence;
+    widget.configure(options);
+    if (model.eye().records() != 1) fail("panning, the FFT or the persistence cleared the eye");
+    // A Y-T record's traces, still enabled when the view becomes the eye, draw no trail into its counts.
+    options.mode = plot::Mode::Time;
+    widget.configure(options);
+    capture(7, false);
+    options.mode = plot::Mode::Eye;
+    widget.configure(options);
+    if (capture(8, false) != 1 || capture(9, false) != 2 || model.storage().persistence.hasPixels())
+        fail("a Y-T trail was drawn into the eye's bitmap");
+    // Roll: a snapshot overlapping the one folded last adds nothing; one past its end, or a new Roll
+    // history, folds; without a phase only an empty eye takes one.
+    const uint32_t points = m.samples;
+    m.rolling = true;
+    m.triggered = false;
+    m.rollPhase = 0;
+    if (capture(10, false) != 1) fail("the first Roll snapshot did not start a new eye");
+    m.rollPhase = points / 2;
+    if (capture(11, false) != 1) fail("an overlapping Roll snapshot was folded again");
+    m.rollPhase = points;
+    if (capture(12, false) != 2) fail("a Roll snapshot past the last one was not folded");
+    m.rollPhase = 0;
+    if (capture(13, false) != 3) fail("a new Roll history was not folded");
+    m.rollPhase = scope::FrameMetadata::NoRollPhase;
+    if (capture(14, false) != 3) fail("a Roll snapshot without a phase was folded into a full eye");
+    m = record.metadata;
+    options.panPpb = 0;
+    options.spectrum.window = plot::Options{}.spectrum.window;
+    options.persistenceMs = 0;
+    options.mode = plot::Mode::Time;
+    widget.configure(options);
+    const auto &bitmap = model.storage().persistence;
+    if (std::any_of(bitmap.bytes(), bitmap.bytes() + bitmap.byteCount(), [](uint8_t b) { return b != 0; })) fail("Y-T inherited eye bytes");
+    controls.options = options;
+    controls.open(plot::Controls::EyeClockSource);
+    if (controls.group != plot::Controls::Group::Eye || controls.count() != 9 || controls.row(8) != plot::Controls::Clear)
+        fail("the eye's page lacks its rows");
+    for (unsigned i = 0; i < controls.count(); ++i) {
+        char value[48];
+        controls.value(controls.row(i), value, sizeof value);
+        if (!value[0] && controls.row(i) != plot::Controls::Clear) fail("an eye row has no value");
+    }
+    if (ok) std::puts("Eye: a fold a record, HOLD, palette, footer pages, mask, clears on its fold, keeps on pan/FFT/persistence, no Y-T trail, Roll once, Y-T clean, its page");
+    return ok;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     directory = argv[1];
@@ -872,6 +1039,24 @@ int main(int argc, char **argv) {
         }
     }
     if (!waterfallView(view, display, theme, metadata, banks, Samples)) return 1;
+    // The eye diagram's records: NRZ at 10 Mb/s (280 MS/s), SPI with its clock on CH2 (140 MS/s each), UART frames.
+    const EyeRecord eyeNrz(eyeSignal(10e6, 280e6, 9e-9, 0.35e-9, 1.5, 65536, 1), nullptr, 280000000);
+    const auto spiData = eyeSignal(8e6, 140e6, 12e-9, 0.6e-9, 1.5, 65536, 2);
+    std::vector<uint8_t> clockBits(2 * unsigned(65536 / 140e6 * 8e6) + 16);
+    for (size_t i = 0; i < clockBits.size(); ++i) clockBits[i] = uint8_t(i & 1 ? 0 : 1);
+    const auto spiClock = eyeSignal(16e6, 140e6, 7e-9, 0.1e-9, 1, 65536, 3, &clockBits, -1 / 16e6 - 30e-9);
+    const EyeRecord eyeSpi(spiData, &spiClock, 140000000);
+    std::vector<uint8_t> uartBits;
+    std::mt19937 uartRng(4);
+    while (uartBits.size() < 1400) {
+        for (unsigned i = 0, idle = 1 + uartRng() % 4; i < idle; ++i) uartBits.push_back(1);
+        const unsigned byte = uartRng() & 0xff;
+        uartBits.push_back(0);
+        for (unsigned b = 0; b < 8; ++b) uartBits.push_back(uint8_t(byte >> b & 1));
+        uartBits.push_back(1);
+    }
+    const EyeRecord eyeUart(eyeSignal(1.015e6, 50e6, 25e-9, 3e-9, 2, 65536, 5, &uartBits), nullptr, 50000000);
+    if (!eyeView(view, display, theme, eyeNrz)) return 1;
     if (!meterPalettes(view, display, theme)) return 1;
     if (!generatorStates(view, theme)) return 1;
     if (!decodeAnnotationInsets(view, display, theme, frame, metadata)) return 1;
@@ -965,6 +1150,57 @@ int main(int argc, char **argv) {
             }
             fftOutput.enabled = true;
         }
+        // dBV and dBu (SpectrumLevel): the scale ends in volts at the tip and the footer's peak level.
+        for (const auto scale : {scope::SpectrumScale::Dbv, scope::SpectrumScale::Dbu}) {
+            options.mode = plot::Mode::Spectrum;
+            options.squareGrid = false;
+            options.cursors.voltage = true;
+            options.spectrum.scale = scale;
+            view.waveform().configure(options);
+            view.capture(frame, true, 0, DataStatus::Ok);
+            while (view.scopeFooter().pages().page() != 0) view.scopeFooterPage();
+            begin(scale == scope::SpectrumScale::Dbv ? "scope-fft-dbv" : "scope-fft-dbu");
+            char footer[128];
+            view.scopeFooter().describe(footer, sizeof footer);
+            const char *level = scale == scope::SpectrumScale::Dbv ? "-11.0dBV" : "-8.7dBu";
+            if (!std::strstr(footer, level)) {
+                std::printf("%s %s FAILED: expected %s in %s\n", language.c_str(), screen.c_str(), level, footer);
+                return 1;
+            }
+            shot(display);
+        }
+        // THD+N and SINAD over the audio band, in the readout's place, on the dBV scale.
+        // Give the sine an explicit second harmonic so the audio band contains
+        // a measurable residual even when the fundamental is centered on a bin.
+        auto audio = metadata;
+        audio.samplesPerSecond = {102400, 1};
+        ++audio.sequence;
+        static uint16_t audioSamples[Samples];
+        for (unsigned i = 0; i < Samples; ++i) {
+            const double phase = i * 2 * 3.141592653589793 / 64;
+            audioSamples[i] = uint8_t(std::lround(80 * std::sin(phase) + 2 * std::sin(2 * phase)));
+        }
+        const uint16_t *audioBanks[] = {audioSamples, nullptr, nullptr, nullptr};
+        const scope::FrameView audioFrame(audio, audioBanks, Samples);
+        options.spectrum.scale = scope::SpectrumScale::Dbv;
+        options.spectrum.thd = true;
+        for (const auto readout : {scope::SpectrumDistortion::ThdN, scope::SpectrumDistortion::Sinad}) {
+            options.spectrum.distortion = uint8_t(readout);
+            view.waveform().configure(options);
+            view.capture(audioFrame, true, 0, DataStatus::Ok);
+            begin(readout == scope::SpectrumDistortion::ThdN ? "scope-fft-thdn" : "scope-fft-sinad");
+            shot(display);
+            if (!view.waveform().model().spectrumThd().noiseValid()) {
+                std::printf("%s %s FAILED: expected a measured tone\n", language.c_str(), screen.c_str());
+                return 1;
+            }
+        }
+        options.spectrum.thd = false;
+        options.spectrum.distortion = 0;
+        options.spectrum.scale = scope::SpectrumScale::Dbfs;
+        options.mode = plot::Mode::SpectrumOverlay;
+        options.squareGrid = true;
+        options.cursors.voltage = false;
         // Always on retains D 0 alongside GEN, even on the narrower split plot.
         begin("scope-ytfft-gen-decoder");
         view.decoder(true, decoding::View::Split);
@@ -1009,6 +1245,131 @@ int main(int argc, char **argv) {
         auto rows = metadata;
         for (unsigned i = 0; i < 40; ++i, ++rows.sequence) view.capture(scope::FrameView(rows, banks, Samples), false, 0, DataStatus::Ok);
         shot(display);
+        // The eye diagram: NRZ with the recovered clock and a mask; SPI clocked by CH2; UART frames against
+        // the rate set; a clock mode without its clock; its Display page.
+        const auto eyeShot = [&](const char *screen, const EyeRecord &record, plot::EyeOptions eye, unsigned records) {
+            fresh();
+            begin(screen);
+            view.measurement(state);
+            auto shown = view.waveform().options();
+            shown.mode = plot::Mode::Eye;
+            shown.eye(eye);
+            shown.channels[1].positionPermille = eye.clocked() ? 160 : 500; // The clock's trace under the data's eye.
+            view.waveform().configure(shown);
+            auto m = record.metadata;
+            for (unsigned i = 0; i < records; ++i, ++m.sequence)
+                view.capture(scope::FrameView(m, record.banks, record.words.size()), false, 0, DataStatus::Ok);
+            while (view.scopeFooter().pages().page() != 0) view.scopeFooterPage(); // The eye's first page.
+            shot(display);
+        };
+        plot::EyeOptions eyeOptions;
+        eyeOptions.mask = plot::EyeMask::Medium;
+        eyeShot("scope-eye", eyeNrz, eyeOptions, 6);
+        eyeOptions = {};
+        eyeOptions.clock = plot::EyeClock::Rising;
+        eyeShot("scope-eye-clock", eyeSpi, eyeOptions, 4);
+        eyeOptions = {};
+        eyeOptions.clock = plot::EyeClock::Uart;
+        eyeOptions.bitRate = 1000000;
+        eyeShot("scope-eye-uart", eyeUart, eyeOptions, 4);
+        begin("scope-eye-overlay");
+        view.waveform().note("GEN Square 10kHz", 0xff9900);
+        view.waveform().counter("10.00kHz", 0x00ffff);
+        shot(display);
+        view.waveform().note("", 0);
+        view.waveform().counter("", 0);
+        view.scopeFooterPage(); // The edges, the crossing and the line's rate against the one set.
+        begin("scope-eye-uart-page2");
+        shot(display);
+        eyeOptions = {};
+        eyeOptions.clock = plot::EyeClock::Falling;
+        eyeShot("scope-eye-no-clock", eyeNrz, eyeOptions, 1);
+        {
+            plot::Controls eyeControls;
+            eyeControls.options = view.waveform().options();
+            eyeControls.open(plot::Controls::EyeClockSource);
+            panel("display-eye", ui::DisplayProperties(eyeControls));
+        }
+        // Advanced MATH (docs/SCOPE_MATH.md): a noisy 1 kHz sine on CH1 cleaned by the low-pass; CH1 x CH2;
+        // units on the scale card, unavailable filters, and operation-specific rows.
+        {
+            static std::vector<uint16_t> noisy(Samples);
+            std::mt19937 rng(11);
+            std::normal_distribution<double> noise(0, 9);
+            for (unsigned i = 0; i < Samples; ++i) {
+                const double t = i / 1e6;
+                const int a = int(std::lround(std::clamp(45 * std::sin(2 * 3.14159265358979 * 1000 * t) + noise(rng), -128.0, 127.0)));
+                const int b = int(std::lround(std::clamp(30 * std::sin(2 * 3.14159265358979 * 2000 * t), -128.0, 127.0)));
+                noisy[i] = uint16_t(uint8_t(int8_t(a)) | uint16_t(uint8_t(int8_t(b))) << 8);
+            }
+            auto m = metadata;
+            m.samplesPerSecond = {1000000, 1};
+            m.layout = scope::Layout::Linear;
+            const uint16_t *lane[4] = {noisy.data()};
+            const auto mathShot = [&](const char *screen, plot::Math op, unsigned cutoff) {
+                fresh();
+                begin(screen);
+                view.measurement(state);
+                auto shown = view.waveform().options();
+                shown.mode = plot::Mode::Time;
+                shown.math = op;
+                shown.mathInput = 0;
+                shown.mathCutoff(cutoff);
+                view.waveform().configure(shown);
+                view.scopeContext(0, plot::Focus::Scale, false, true);
+                view.capture(scope::FrameView(m, lane, Samples), true, 0, DataStatus::Ok);
+                shot(display);
+            };
+            mathShot("scope-math-lowpass", plot::Math::LowPass, 7);
+            mathShot("scope-math-multiply", plot::Math::Multiply, 7);
+            mathShot("scope-math-integral", plot::Math::Integral, 7);
+            mathShot("scope-math-derivative", plot::Math::Derivative, 7);
+            mathShot("scope-math-notch-short", plot::Math::Notch50, 7);
+            view.waveform().held(true);
+            begin("scope-math-notch-gen");
+            view.scopeGenerator(fftOutput, true);
+            shot(display);
+            if (!*view.waveform().note() || view.waveform().model().mathIssue() != plot::MathIssue::Period) return 1;
+            view.waveform().held(false);
+            mathShot("scope-math-cutoff", plot::Math::HighPass, plot::MathFilter::CutoffCount - 1);
+            view.scopeContext(0, plot::Focus::Scale);
+            plot::Controls mathControls;
+            mathControls.options = view.waveform().options();
+            mathControls.options.math = plot::Math::LowPass;
+            mathControls.open(plot::Controls::MathTrace);
+            if (mathControls.count() != 4 || mathControls.row(1) != plot::Controls::MathInput ||
+                mathControls.row(2) != plot::Controls::MathCutoff || mathControls.row(3) != plot::Controls::MathCoupling) return 1;
+            panel("display-math-lowpass", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Average;
+            if (mathControls.count() != 4 || mathControls.row(2) != plot::Controls::MathPoints) return 1;
+            panel("display-math-average", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Integral;
+            if (mathControls.count() != 3 || mathControls.row(1) != plot::Controls::MathInput) return 1;
+            mathControls.options.math = plot::Math::Multiply;
+            if (mathControls.count() != 2 || mathControls.row(1) != plot::Controls::MathCoupling) return 1;
+        }
+        // Waveform clone: one period of the eye's UART record made a waveform (its preview, points and rate),
+        // and a part that is refused (no whole period at this span).
+        {
+            fresh();
+            view.measurement(state);
+            static ui::CloneDraft clone; // 2 KiB of codes: off the stack.
+            clone = ui::CloneDraft{};
+            clone.request.first = 0; clone.request.last = 4000;
+            clone.request.maximumPoints = generator::ArbitraryLimits::MaximumPoints;
+            clone.request.minimumPoints = generator::ArbitraryLimits::MinimumPoints;
+            clone.request.maximumRate = generator::ArbitraryLimits::maximumSamplesPerSecond();
+            clone.result = scope::WaveformClone::make(scope::FrameView(metadata, banks, Samples), clone.request, clone.codes);
+            clone.preview.shape = generator::Shape::Arbitrary;
+            clone.preview.arbitrarySamplesPerSecond = clone.result.rate;
+            ++clone.revision;
+            clone.cursors = true;
+            panel("waveform-clone", ui::WaveformCloneProperties(&clone));
+            clone.request.last = 20;
+            clone.result = scope::WaveformClone::make(scope::FrameView(metadata, banks, Samples), clone.request, clone.codes);
+            ++clone.revision;
+            panel("waveform-clone-no-period", ui::WaveformCloneProperties(&clone));
+        }
         // The decoder over the record: its table and strip, then its panel.
         fresh();
         begin("decoder");
@@ -1119,6 +1480,120 @@ int main(int argc, char **argv) {
         begin("dmm-high-voltage");
         view.multimeter(mains, false, DataStatus::Ok, warningContext);
         shot(display);
+        {   // QC check: PASS, FAIL and "no limits", with the statistics shown and off.
+            auto part = result;
+            part.kind = dmm::Kind::Resistance;
+            part.primary = {1012, Quantity::Resistance, DataStatus::Ok};
+            std::strcpy(part.unit, "Ohm"); std::strcpy(part.mainText, "1.012"); part.rawMagnitude = 1012; part.decimals = 3;
+            ui::MeterContext qc;
+            qc.statistics = &statistics;
+            qc.qcActive = true;
+            qc.qcVerdict = dmm::QcVerdict::Pass;
+            qc.qcLimits = "950.0 \xCE\xA9 .. 1.050 k\xCE\xA9";
+            char counts[64];
+            std::snprintf(counts, sizeof counts, "%s 12  %s 3", tr(TextId::QcPass), tr(TextId::QcFail));
+            qc.qcCounts = counts;
+            qc.qcTag = "QC \xC2\xB1" "5%"; // The pill after LIVE.
+            begin("dmm-qc-pass");
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-fail");
+            qc.qcVerdict = dmm::QcVerdict::Fail;
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-direction");
+            qc.qcLabel = tr(TextId::LevelHigh);
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            qc.qcLabel = nullptr;
+            begin("dmm-qc-nolimits");
+            qc.qcVerdict = dmm::QcVerdict::None;
+            qc.qcLimits = tr(TextId::QcNoLimits);
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-nostats");
+            qc.showStatistics = false;
+            qc.qcVerdict = dmm::QcVerdict::Pass;
+            qc.qcLimits = "950.0 \xCE\xA9 .. 1.050 k\xCE\xA9";
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            {   // The trend view: no band, the pill after LIVE.
+                ui::MeterContext trend = qc;
+                trend.display = 2;
+                trend.qcVerdict = dmm::QcVerdict::Fail;
+                begin("dmm-qc-trend");
+                view.multimeter(part, false, DataStatus::Ok, trend);
+                shot(display);
+            }
+            {   // The analog dial: the pill after LIVE (or HOLD) says the check is on and its method, in the verdict's colours.
+                ui::MeterContext analog{&statistics, nullptr, nullptr, 3, true, 0, 0};
+                analog.qcActive = true;
+                analog.qcVerdict = dmm::QcVerdict::Pass;
+                analog.qcTag = "QC \xC2\xB1" "5%";
+                begin("dmm-qc-analog-pass");
+                view.multimeter(part, false, DataStatus::Ok, analog);
+                shot(display);
+                analog.qcVerdict = dmm::QcVerdict::Fail;
+                analog.qcTag = tr(TextId::QcLow) ? "QC Min-Max" : "";
+                begin("dmm-qc-analog-fail");
+                view.multimeter(part, false, DataStatus::Ok, analog);
+                shot(display);
+                analog.qcVerdict = dmm::QcVerdict::None;
+                begin("dmm-qc-analog-hold");
+                view.multimeter(part, true, DataStatus::Ok, analog);
+                shot(display);
+            }
+            dmm::QcSettings settings;
+            settings.enabled = true;
+            settings.function = dmm::Function::Resistance;
+            settings.nominal = 1000; settings.nominalSet = true;
+            ui::MeterQcProperties editor(settings);
+            editor.counts(12, 3);
+            ui::PropertyNavigator navigator;
+            begin("dmm-qc-menu");
+            view.properties(editor, navigator);
+            shot(display);
+            { // The cursor on Nominal: the hint how to take it from the probes.
+                ui::PropertyNavigator onNominal;
+                onNominal.reset(editor.index(ui::MeterQcProperties::Row::Nominal));
+                editor.focus(onNominal.row());
+                begin("dmm-qc-hint");
+                view.properties(editor, onNominal);
+                shot(display);
+                editor.focus(0);
+            }
+            ui::MeterQcProperties live(settings);
+            live.counts(12, 3).capture(ui::MeterQcProperties::Row::Nominal, true, 1003.5);
+            begin("dmm-qc-capture");
+            view.properties(live, navigator);
+            shot(display);
+            settings.mode = dmm::QcMode::Limits;
+            settings.low = 900; settings.lowSet = true;
+            ui::MeterQcProperties limits(settings);
+            begin("dmm-qc-menu-limits");
+            view.properties(limits, navigator);
+            shot(display);
+            settings.enabled = false;
+            ui::MeterQcProperties off(settings);
+            begin("dmm-qc-menu-off");
+            view.properties(off, navigator);
+            shot(display);
+            begin("dmm-qc-files");
+            ui::ImageList list;
+            static const char *names[] = {"QC00007.CSV", "QC00006.CSV", "QC00004.CSV"};
+            static const char *none[] = {"", "", ""};
+            for (unsigned i = 0; i < 3; ++i) { list.names[i] = names[i]; list.values[i] = none[i]; }
+            list.visible = 3; list.total = 3; list.location = "/openosc/LOGS";
+            view.sessions(list, tr(TextId::QcFilesTitle));
+            shot(display);
+            begin("dmm-qc-log");
+            static const char *checks[] = {"#0 \xC2\xB1" "5.0%", "#1 PASS", "#2 FAIL", "#3 PASS"}; // Line 0: the parameters.
+            static const char *values[] = {"950.0 \xCE\xA9..1.050 k\xCE\xA9", "1.003 k\xCE\xA9", "1.113 k\xCE\xA9", "998.0 \xCE\xA9"};
+            for (unsigned i = 0; i < 4; ++i) { list.names[i] = checks[i]; list.values[i] = values[i]; }
+            list.visible = 4; list.total = 14; list.first = 0; list.selected = 1; list.location = "";
+            view.sessions(list, "QC00007.CSV");
+            shot(display);
+        }
         begin("dmm-high-voltage-analog"); // The default: the sign only.
         warningContext.warningColor = MeterPreferences::DefaultWarningColor;
         warningContext.display = 3;
@@ -1371,7 +1846,51 @@ int main(int argc, char **argv) {
             begin("generator-preview-steps");
             view.generator(table);
             shot(display);
+            // Keep the selected waveform unchanged while navigating the list and replacing a table.
+            ui::GeneratorEditor picker;
+            picker.begin(output.requested, ui::GeneratorEditor::Page::Wave);
+            ui::PropertyNavigator nav;
+            nav.keys(Keypad::Menu, picker);
+            begin("generator-choice");
+            view.properties(picker, nav);
+            shot(display);
+            nav.keys(Keypad::Up, picker);
+            assert(nav.draft() == unsigned(generator::Shape::Arbitrary));
+            begin("generator-choice-empty");
+            view.properties(picker, nav);
+            shot(display);
+            picker.arbitrary({steps, stepCount, 2, "Steps.csv"});
+            begin("generator-choice-steps");
+            view.properties(picker, nav);
+            shot(display);
+            nav.keys(Keypad::F4, picker);
+            assert(picker.settings().same(output.requested));
+            begin("generator-choice-cancel");
+            view.properties(picker, nav);
+            shot(display);
+            ui::ImageList files; files.location = "/openosc/AWG/Signals";
+            files.total = files.visible = 3;
+            files.names[0] = "Sweep_8.192kSps.csv"; files.values[0] = "5 KiB";
+            files.names[1] = "Square.csv"; files.values[1] = "124 B";
+            files.names[2] = "Bad.csv"; files.values[2] = "32 B";
+            char note[96];
+            i18n::format<TextId::GeneratorPoints>(note, sizeof note, i18n::Integer(long(stepCount)));
+            files.waveform = {true, files.names[files.selected], steps, stepCount, note};
+            begin("generator-browser");
+            view.awgFiles(files);
+            shot(display);
+            files.selected = 2;
+            files.waveform = {true, files.names[files.selected], nullptr, 0, tr(TextId::MsgFileLargerThan64Kib)};
+            begin("generator-browser-invalid");
+            view.awgFiles(files);
+            shot(display);
+            view.measurement(state);
             if (generator::Capabilities::Levels) {
+                generator::Snapshot square = output;
+                square.requested.shape = generator::Shape::Square;
+                begin("generator-preview-pwm");
+                view.generator(square);
+                shot(display);
                 generator::Snapshot small = output;
                 small.requested.level = generator::Level::Custom;
                 small.requested.minimumCode = 1800; small.requested.maximumCode = 2300;
@@ -1386,6 +1905,11 @@ int main(int argc, char **argv) {
                 program.requested.program.mode = Program::Mode::Burst;
                 program.requested.program.cycles = 3; program.requested.program.idle = 5;
                 begin("generator-preview-burst");
+                view.generator(program);
+                shot(display);
+                program.requested.program.cycles = Program::MaximumCycles;
+                program.requested.program.idle = 0;
+                begin("generator-preview-full-burst");
                 view.generator(program);
                 shot(display);
                 program.requested.program.mode = Program::Mode::Log;
@@ -1405,10 +1929,53 @@ int main(int argc, char **argv) {
         wave.begin(output.requested, ui::GeneratorEditor::Page::Parameters);
         view.properties(wave, 0);
         shot(display);
-        begin("generator-output");
-        wave.begin(output.requested, ui::GeneratorEditor::Page::Output);
-        view.properties(wave, 0);
-        shot(display);
+        const auto optionList = [&](ui::GeneratorEditor::Row row, const char *name) {
+            ui::PropertyNavigator nav;
+            nav.reset(wave.index(row));
+            nav.keys(Keypad::Menu, wave);
+            assert(nav.mode() == ui::PropertyNavigator::Mode::Choice);
+            begin(name);
+            view.properties(wave, nav);
+            shot(display);
+        };
+        optionList(ui::GeneratorEditor::Row::Preset, "generator-choice-preset");
+        if (generator::Capabilities::Levels && !generator::PwmOnly) {
+            auto settings = output.requested;
+            optionList(ui::GeneratorEditor::Row::Level, "generator-choice-level");
+            settings.shape = generator::Shape::Square;
+            wave.begin(settings, ui::GeneratorEditor::Page::Parameters);
+            optionList(ui::GeneratorEditor::Row::Drive, "generator-choice-drive");
+            settings.shape = generator::Shape::Sine;
+            settings.level = generator::Level::Custom;
+            settings.program.mode = generator::Program::Mode::Linear;
+            wave.begin(settings, ui::GeneratorEditor::Page::Parameters);
+            constexpr const char *pages[] = {"generator-dac", "generator-limits", "generator-program", "generator-calibration"};
+            for (unsigned row = 0; row < wave.count(); row += 3) {
+                assert(row / 3 < sizeof pages / sizeof *pages);
+                begin(pages[row / 3]);
+                view.properties(wave, row);
+                shot(display);
+            }
+            wave.begin(settings, ui::GeneratorEditor::Page::Program, 200000000);
+            begin("generator-sweep");
+            view.properties(wave, 0);
+            shot(display);
+            for (unsigned i = 0; i < generator::Program::Bounds; ++i)
+                wave.adjust(wave.index(ui::GeneratorEditor::Row::SweepStop), 1);
+            begin("generator-sweep-limit");
+            view.properties(wave, wave.index(ui::GeneratorEditor::Row::SweepStop));
+            shot(display);
+            begin("generator-direction");
+            view.properties(wave, wave.index(ui::GeneratorEditor::Row::Direction));
+            shot(display);
+            optionList(ui::GeneratorEditor::Row::Sweep, "generator-choice-sweep");
+            optionList(ui::GeneratorEditor::Row::Direction, "generator-choice-direction");
+            settings.program.mode = generator::Program::Mode::Burst;
+            wave.begin(settings, ui::GeneratorEditor::Page::Program);
+            begin("generator-burst");
+            view.properties(wave, 1);
+            shot(display);
+        }
         // Bode: the plot, its results, its table.
         fresh();
         state.mode = MeasurementMode::Oscilloscope;

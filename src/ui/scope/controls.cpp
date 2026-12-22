@@ -81,12 +81,41 @@ void Controls::adjust(unsigned row, int direction, bool fine) {
     case View:
         options.mode = Mode((unsigned(options.mode) + choices(View) + direction) % choices(View));
         break;
+    case EyeChannel: case EyeClockSource: case EyeBitRate: case EyeThreshold: case EyeWindow: case EyeMask: case EyeFrame:
+    case EyeHistory: {
+        auto eye = options.eye();
+        const auto step = [&](unsigned value, unsigned count) { return (value + count + unsigned(direction + int(count))) % count; };
+        switch (row) {
+        case EyeChannel: eye.channel ^= 1U; break; // The other input.
+        case EyeClockSource: eye.clock = EyeClock(step(unsigned(eye.clock), unsigned(EyeClock::Count))); break;
+        case EyeBitRate: eye.bitRate = EyeOptions::Rates[step(EyeOptions::rateIndex(eye.bitRate) % EyeOptions::RateCount, EyeOptions::RateCount)]; break;
+        case EyeThreshold:
+            eye.threshold = EyeOptions::Thresholds[step(EyeOptions::thresholdIndex(eye.threshold) % EyeOptions::ThresholdCount, EyeOptions::ThresholdCount)];
+            break;
+        case EyeWindow: eye.window = uint8_t(step(eye.window - 1U, EyeOptions::MaximumWindow) + 1U); break;
+        case EyeMask: eye.mask = plot::EyeMask(step(unsigned(eye.mask), unsigned(plot::EyeMask::Count))); break;
+        case EyeFrame: {
+            constexpr unsigned frames = EyeOptions::MaximumFrameBits - EyeOptions::MinimumFrameBits + 1;
+            eye.frameBits = uint8_t(step(eye.frameBits - EyeOptions::MinimumFrameBits, frames) + EyeOptions::MinimumFrameBits);
+            break;
+        }
+        default: eye.history = uint8_t(step(eye.history, EyeOptions::Histories)); break;
+        }
+        options.eye(eye);
+        break;
+    }
     case FftWindow: options.spectrum.window=scope::SpectrumWindow((unsigned(options.spectrum.window)+4+direction)%4); break;
-    case FftScale: options.spectrum.scale=scope::SpectrumScale((unsigned(options.spectrum.scale)+1)%2); break;
+    case FftScale: options.spectrum.scale=scope::SpectrumScale((unsigned(options.spectrum.scale)+scope::SpectrumScales+direction)%scope::SpectrumScales); break;
     case FftDc: options.spectrum.removeDc=!options.spectrum.removeDc; break;
     case FftFullRate: options.spectrum.fullRate=!options.spectrum.fullRate; break;
     case FftAverages: cycle(options.spectrum.averages, direction, averages); break;
-    case FftThd: options.spectrum.thd = !options.spectrum.thd; break;
+    case FftThd: { // Off, THD, THD+N, SINAD.
+        constexpr unsigned n = 1 + scope::SpectrumDistortions;
+        const unsigned next = ((options.spectrum.thd ? 1U + options.spectrum.distortion : 0U) + n + direction) % n;
+        options.spectrum.thd = next != 0;
+        if (next) options.spectrum.distortion = uint8_t(next - 1);
+        break;
+    }
     case CounterSource: options.counter.source=uint8_t((options.counter.source+3+direction)%3); break;
     case CounterAverage: cycle(options.counter.average, direction, counterAverages); break;
     case CounterDecimals: cycle(options.counter.decimals, direction, counterDecimals); break;
@@ -160,9 +189,14 @@ void Controls::adjust(unsigned row, int direction, bool fine) {
     case CursorBY:
         step(cursor.yB, direction, fine ? 1 : 25, 0, 1000);
         break;
-    case MathTrace:
-        options.math = Math((unsigned(options.math) + 3 + direction) % 3);
+    case MathTrace: {
+        constexpr unsigned n = unsigned(Math::Count);
+        options.math = Math((unsigned(options.math) + n + (direction % int(n))) % n);
         break;
+    }
+    case MathInput: options.mathInput ^= 1U; break;
+    case MathCutoff: options.mathCutoff((options.mathCutoff() + MathFilter::CutoffCount + direction) % MathFilter::CutoffCount); break;
+    case MathPoints: options.mathPoints((options.mathPoints() + MathFilter::PointsCount + direction) % MathFilter::PointsCount); break;
     case MathCoupling:
         options.mathView.removeDc = !options.mathView.removeDc;
         break;

@@ -25,13 +25,17 @@ constexpr Token DisplayTokens[] = {
     {"CURSORCHANNEL", Controls::Channel}, {"TIMECURSORS", Controls::TimeCursors}, {"VOLTAGECURSORS", Controls::VoltageCursors},
     {"PAIREDCURSORS", Controls::PairedCursors},
     {"CURSORAX", Controls::CursorAX}, {"CURSORBX", Controls::CursorBX}, {"CURSORAY", Controls::CursorAY}, {"CURSORBY", Controls::CursorBY},
-    {"MATH", Controls::MathTrace}, {"MATHCOUPLING", Controls::MathCoupling}, {"REDUCTION", Controls::SampleReduction},
+    {"MATH", Controls::MathTrace}, {"MATHCOUPLING", Controls::MathCoupling}, {"MATHINPUT", Controls::MathInput},
+    {"MATHCUTOFF", Controls::MathCutoff}, {"MATHPOINTS", Controls::MathPoints}, {"REDUCTION", Controls::SampleReduction},
     {"INTERPOLATION", Controls::TraceInterpolation}, {"FFTSOURCE", Controls::FftSource}, {"FFTWINDOW", Controls::FftWindow},
     {"FFTSCALE", Controls::FftScale}, {"FFTDC", Controls::FftDc}, {"FFTFULLRATE", Controls::FftFullRate},
     {"FFTAVERAGE", Controls::FftAverages}, {"FFTTHD", Controls::FftThd},
     {"COUNTERSOURCE", Controls::CounterSource}, {"COUNTERAVERAGE", Controls::CounterAverage},
     {"COUNTERPPM", Controls::CounterPpm}, {"COUNTERESTIMATE", Controls::CounterEstimate}, {"COUNTERTIMED", Controls::CounterTimed},
-    {"COUNTERDECIMALS", Controls::CounterDecimals}};
+    {"COUNTERDECIMALS", Controls::CounterDecimals},
+    {"EYECHANNEL", Controls::EyeChannel}, {"EYECLOCK", Controls::EyeClockSource}, {"EYEBITRATE", Controls::EyeBitRate},
+    {"EYETHRESHOLD", Controls::EyeThreshold}, {"EYEWINDOW", Controls::EyeWindow}, {"EYEMASK", Controls::EyeMask},
+    {"EYEFRAME", Controls::EyeFrame}, {"EYEHISTORY", Controls::EyeHistory}};
 // A channel's own rows: the token and the input's number (VISIBLE2: CH2's input, also with Swap CH1/CH2).
 constexpr Token DisplayChannelTokens[] = {
     {"VISIBLE", Controls::Visible}, {"INVERT", Controls::Invert}, {"GAIN", Controls::Gain}, {"POSITION", Controls::Position},

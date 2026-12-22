@@ -1,6 +1,7 @@
 #include "openosc/ui/scope/controls.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
+#include "openosc/ui/scope/format.hpp"
 #include <algorithm>
 #include <cstdio>
 
@@ -17,7 +18,7 @@ template <class T, size_t N> unsigned indexOf(T value, const T (&choices)[N]) {
 Kind Controls::kind(unsigned row) const {
     switch (row) {
     case PeakHold: case Glow: case Visible: case Invert: case TimeCursors: case VoltageCursors: case PairedCursors:
-    case FftDc: case FftFullRate: case FftThd: case SquareGrid: case GeneratorDetails: return Kind::Toggle;
+    case FftDc: case FftFullRate: case SquareGrid: case GeneratorDetails: return Kind::Toggle;
     case Pan: case Gain: case Position: case CursorAX: case CursorBX: case CursorAY: case CursorBY: case CounterPpm: return Kind::Number;
     case CenterTrigger: case Reference: case Clear: case ResetPan: return Kind::Action;
     default: return Kind::Choice;
@@ -53,6 +54,9 @@ TextId Controls::nameId(unsigned row) const {
     case CursorAY: return T::ControlsCursorALevel;
     case CursorBY: return T::ControlsCursorBLevel;
     case MathCoupling: return T::ControlsMathCoupling;
+    case MathInput: return T::ControlsMathInput;
+    case MathCutoff: return T::ControlsMathCutoff;
+    case MathPoints: return T::ControlsMathPoints;
     case Clear: return T::ControlsClear;
     case SampleReduction: return T::ControlsSamples;
     case TraceInterpolation: return T::ControlsInterpolation;
@@ -68,6 +72,14 @@ TextId Controls::nameId(unsigned row) const {
     case CounterDecimals: return T::ControlsCounterDecimals;
     case CounterPpm: return T::ControlsClockCorrection;
     case CounterEstimate: return T::ControlsNoEdges;
+    case EyeChannel: return T::EyeData;
+    case EyeClockSource: return T::EyeClock;
+    case EyeBitRate: return T::EyeBitRate;
+    case EyeThreshold: return T::EyeThreshold;
+    case EyeWindow: return T::EyeWindow;
+    case EyeMask: return T::EyeMask;
+    case EyeFrame: return T::EyeFrame;
+    case EyeHistory: return T::ControlsHistory;
     default: return T::Count; // MATH and the channel's rows: name().
     }
 }
@@ -87,12 +99,26 @@ void Controls::name(unsigned row, char *text, size_t capacity) const {
 unsigned Controls::choices(unsigned row) const {
     switch (row) {
     case Section: return unsigned(Group::Count);
-    case Channel: case FftScale: case TriggerLines: case CounterEstimate: case CounterTimed: case MathCoupling: return 2;
+    case Channel: case TriggerLines: case CounterEstimate: case CounterTimed: case MathCoupling: return 2;
+    case FftScale: return scope::SpectrumScales;
+    case FftThd: return 1 + scope::SpectrumDistortions; // Off, then each readout.
     case FftSource: return 1U + enabled[0] + enabled[1];
-    case View: return unsigned(Mode::Waterfall) + 1;
+    case View: return unsigned(Mode::Eye) + 1;
+    case EyeChannel: return 2;
+    case EyeClockSource: return unsigned(EyeClock::Count);
+    case EyeBitRate: return EyeOptions::RateCount;
+    case EyeThreshold: return EyeOptions::ThresholdCount;
+    case EyeWindow: return EyeOptions::MaximumWindow;
+    case EyeMask: return unsigned(plot::EyeMask::Count);
+    case EyeFrame: return EyeOptions::MaximumFrameBits - EyeOptions::MinimumFrameBits + 1;
+    case EyeHistory: return EyeOptions::Histories;
     case DelayReadout: return unsigned(DelayLabel::Count);
     case GridStyle: case Average: case FftWindow: case FftAverages: return 4;
-    case TraceStyle: case MathTrace: case TraceInterpolation: case SampleReduction: case CounterSource: case CounterAverage: return 3;
+    case MathTrace: return unsigned(Math::Count);
+    case MathInput: return 2;
+    case MathCutoff: return MathFilter::CutoffCount;
+    case MathPoints: return MathFilter::PointsCount;
+    case TraceStyle: case TraceInterpolation: case SampleReduction: case CounterSource: case CounterAverage: return 3;
     case CounterDecimals: return 1 + CounterOptions::MaximumDecimals - CounterOptions::MinimumDecimals + 1; // Auto, 2..6.
     case Persistence: return sizeof Persistences / sizeof *Persistences;
     case GridBrightness: return Brightness::choices(Brightness::LowestGrid);
@@ -117,6 +143,9 @@ unsigned Controls::choice(unsigned row) const {
     case Average: return indexOf(o.averaging, Averages);
     case Zoom: return o.zoomOut > 1 ? choices(row) : indexOf(o.zoom, Zooms); // Below 1x: none of the list.
     case MathTrace: return unsigned(o.math);
+    case MathInput: return o.mathInput & 1U;
+    case MathCutoff: return o.mathCutoff();
+    case MathPoints: return o.mathPoints();
     case MathCoupling: return o.mathView.removeDc;
     case SampleReduction: return unsigned(o.reduction);
     case TraceInterpolation: return unsigned(o.interpolation);
@@ -136,12 +165,20 @@ unsigned Controls::choice(unsigned row) const {
     case FftDc: return o.spectrum.removeDc;
     case FftFullRate: return o.spectrum.fullRate;
     case FftAverages: return indexOf(o.spectrum.averages, Averages);
-    case FftThd: return o.spectrum.thd;
+    case FftThd: return o.spectrum.thd ? 1 + o.spectrum.distortion : 0;
     case CounterSource: return o.counter.source;
     case CounterAverage: return o.counter.average == 1 ? 0 : o.counter.average == 3 ? 1 : 2;
     case CounterEstimate: return o.counter.estimate;
     case CounterTimed: return o.counter.timed;
     case CounterDecimals: return o.counter.decimals ? 1 + o.counter.decimals - CounterOptions::MinimumDecimals : 0;
+    case EyeChannel: return view.number(o.eye().channel) - 1; // By its on-screen number.
+    case EyeClockSource: return unsigned(o.eye().clock);
+    case EyeBitRate: return EyeOptions::rateIndex(o.eye().bitRate);
+    case EyeThreshold: return EyeOptions::thresholdIndex(o.eye().threshold);
+    case EyeWindow: return o.eye().window - 1U;
+    case EyeMask: return unsigned(o.eye().mask);
+    case EyeFrame: return o.eye().frameBits - unsigned(EyeOptions::MinimumFrameBits);
+    case EyeHistory: return o.eye().history;
     default: return 0;
     }
 }
@@ -155,7 +192,7 @@ void Controls::choiceName(unsigned row, unsigned i, char *text, size_t capacity)
         grids[] = {T::ControlsGridFull, T::ControlsGridMajor, T::ControlsGridAxes, T::ControlsGridNone},
         reductions[] = {T::ControlsPeak, T::ControlsHdMean, T::ControlsAutoReduction},
         interpolations[] = {T::ControlsLinear, T::ControlsSinc, T::ControlsSpline},
-        scales[] = {T::ControlsLinear, T::ControlsDbfs}, estimates[] = {T::ControlsNoSignal, T::ControlsTraceFrequency},
+        scales[] = {T::ControlsLinear, T::ControlsDbfs, T::ControlsDbv, T::ControlsDbu}, estimates[] = {T::ControlsNoSignal, T::ControlsTraceFrequency},
         timings[] = {T::ControlsGate, T::ControlsTimedEdges};
     const auto pick = [&](const char *const *names, unsigned n) { std::snprintf(text, capacity, "%s", i < n ? names[i] : ""); };
     const auto take = [&](const T *names, unsigned n) { i18n::copy(text, capacity, i < n ? names[i] : T::Count); };
@@ -170,23 +207,78 @@ void Controls::choiceName(unsigned row, unsigned i, char *text, size_t capacity)
         if (i == 1 || i == 2) std::snprintf(text, capacity, "CH%u", view.number(i - 1));
         else i18n::copy(text, capacity, i ? T::Count : T::Off);
         break;
-    case View: // The waterfall's name is translated: the older views keep theirs in every language.
+    case View: // The waterfall's and the eye's names are translated: the older views keep theirs in every language.
         if (i == unsigned(Mode::Waterfall)) i18n::copy(text, capacity, T::ControlsWaterfall);
+        else if (i == unsigned(Mode::Eye)) i18n::copy(text, capacity, T::ControlsEye);
         else pick(views, 4);
+        break;
+    case EyeChannel: std::snprintf(text, capacity, "CH%u", i + 1); break; // On-screen numbers.
+    case EyeClockSource: { // The clock modes name the other input by its on-screen number.
+        const i18n::Integer other{long(view.number(options.eye().channel ^ 1U))};
+        if (i == unsigned(EyeClock::Recovered)) i18n::copy(text, capacity, T::EyeRecovered);
+        else if (i == unsigned(EyeClock::Uart)) std::snprintf(text, capacity, "UART");
+        else if (i == unsigned(EyeClock::Rising)) i18n::format<T::EyeClockRising>(text, capacity, other);
+        else if (i == unsigned(EyeClock::Falling)) i18n::format<T::EyeClockFalling>(text, capacity, other);
+        else if (i == unsigned(EyeClock::Both)) i18n::format<T::EyeClockBoth>(text, capacity, other);
+        else if (capacity) text[0] = 0;
+        break;
+    }
+    case EyeBitRate: {
+        const uint32_t rate = i < EyeOptions::RateCount ? EyeOptions::Rates[i] : options.eye().bitRate;
+        if (!rate) i18n::copy(text, capacity, T::Auto);
+        else Format::quantity(double(rate), "b/s", text, capacity, 5);
+        break;
+    }
+    case EyeThreshold:
+        if (i && i < EyeOptions::ThresholdCount) std::snprintf(text, capacity, "%u %%", EyeOptions::Thresholds[i]);
+        else i18n::copy(text, capacity, i ? T::Count : T::Auto);
+        break;
+    case EyeWindow: std::snprintf(text, capacity, "%u UI", i + 1); break;
+    case EyeMask: {
+        static constexpr T masks[] = {T::Off, T::EyeMaskSmall, T::EyeMaskMedium, T::EyeMaskLarge};
+        take(masks, 4);
+        break;
+    }
+    case EyeFrame:
+        i18n::format<T::EyeFrameBits>(text, capacity, i18n::Integer(long(i + EyeOptions::MinimumFrameBits)));
+        break;
+    case EyeHistory:
+        if (i == 0) i18n::copy(text, capacity, T::ControlsInfinite);
+        else std::snprintf(text, capacity, "%u s", EyeOptions::halfLifeMs(uint8_t(i)) / 1000U);
         break;
     case TraceStyle: take(styles, 3); break;
     case GridStyle: take(grids, 4); break;
     case TriggerLines: take(triggerLines, 2); break;
     case DelayReadout: take(delayLabels, choices(row)); break;
-    case MathTrace: // CH1 op CH2 by input, each named by its on-screen number.
-        if (i == 1 || i == 2) std::snprintf(text, capacity, "CH%u%cCH%u", view.number(0), i == 1 ? '+' : '-', view.number(1));
+    case MathTrace: { // CH1 op CH2 by input, each named by its on-screen number; the one-input operations by name.
+        static constexpr const char *signs[] = {"", "+", "-", "\xc3\x97", "\xc3\xb7"}; // + - × ÷
+        static constexpr T single[] = {T::ControlsMathIntegral, T::ControlsMathDerivative, T::ControlsMathLowPass, T::ControlsMathHighPass,
+                                       T::ControlsMathNotch50, T::ControlsMathNotch60, T::ControlsMathAverage};
+        if (i >= 1 && i <= 4) std::snprintf(text, capacity, "CH%u%sCH%u", view.number(0), signs[i], view.number(1));
+        else if (i >= unsigned(Math::Integral) && i < unsigned(Math::Count)) i18n::copy(text, capacity, single[i - unsigned(Math::Integral)]);
         else i18n::copy(text, capacity, i ? T::Count : T::Off);
         break;
+    }
+    case MathInput: std::snprintf(text, capacity, "CH%u", view.number(i & 1U)); break;
+    case MathCutoff: {
+        const uint32_t hz = i < MathFilter::CutoffCount ? MathFilter::CutoffsHz[i] : 0;
+        if (hz >= 1000000) std::snprintf(text, capacity, "%lu MHz", static_cast<unsigned long>(hz / 1000000));
+        else if (hz >= 1000) std::snprintf(text, capacity, "%lu kHz", static_cast<unsigned long>(hz / 1000));
+        else std::snprintf(text, capacity, "%lu Hz", static_cast<unsigned long>(hz));
+        break;
+    }
+    case MathPoints: std::snprintf(text, capacity, "%u", i < MathFilter::PointsCount ? unsigned(MathFilter::Points[i]) : 0U); break;
     case SampleReduction: take(reductions, 3); break;
     case MathCoupling: if (i) i18n::copy(text, capacity, T::ControlsRemoveDc); else std::snprintf(text, capacity, "DC"); break;
     case TraceInterpolation: take(interpolations, 3); break;
     case FftWindow: pick(windows, 4); break;
-    case FftScale: take(scales, 2); break;
+    case FftScale: take(scales, scope::SpectrumScales); break;
+    case FftThd: { // Off, then the readouts by their standard names.
+        static constexpr const char *readouts[] = {"THD", "THD+N", "SINAD"};
+        if (i) std::snprintf(text, capacity, "%s", i <= scope::SpectrumDistortions ? readouts[i - 1] : "");
+        else i18n::copy(text, capacity, T::Off);
+        break;
+    }
     case CounterAverage: pick(averaged, 3); break;
     case CounterDecimals: // Auto, then the digit counts.
         if (i) std::snprintf(text, capacity, "%u", i - 1 + CounterOptions::MinimumDecimals);

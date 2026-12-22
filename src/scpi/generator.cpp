@@ -7,7 +7,7 @@
 namespace openosc::scpi {
 static_assert(generator::ModuleLink::ExchangeMs < Engine::GeneratorMs, "A module exchange ends before the SCPI wait");
 bool Engine::generatorCommand(const Command &c) {
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     if (Header::matches(c.header, "SOURce:UART:SEND")) {
         if (c.query) error(-113, true);
         else if (!*c.argument) error(-109);

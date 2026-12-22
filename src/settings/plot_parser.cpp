@@ -1,5 +1,6 @@
 #include "openosc/settings/plot_json.hpp"
 #include "openosc/settings/color_value.hpp"
+#include "openosc/acquisition/spectrum_level.hpp"
 #include <cstring>
 #include <limits>
 
@@ -59,19 +60,19 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
     o.spectrum.fullRate = false; // An older plot without fft.full_rate uses whole-record decimation.
     o.spectrum.averages = 1;     // GitHub #335: written only when on; a plot without it has FFT averages Off.
     o.spectrum.thd = false;
+    o.spectrum.distortion = 0;
     o.showGeneratorDetails = true; // Older plots and the default omit this field.
     o.delayLabel = plot::DelayLabel::Auto;
     o.triggerLinesOnFocus = false; // Older themes always draw the trigger lines.
     o.squareGrid = false;        // GitHub #223: written only when on; a plot without it has the 10 x 8 grid.
     o.counter.decimals = plot::CounterOptions::AutoDecimals; // GitHub #229: written only when not Auto.
     for (auto &c : o.channels) c.densityDuration = 0; // Older plots use Auto.
-    static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall"}, *styles[] = {"vectors", "points", "envelope"};
-    static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Waterfall) + 1, "Every view has its name");
-    static constexpr const char *grids[] = {"full", "major", "axes", "none"},
-                                *math[] = {"off", "add", "subtract"};
+    static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall", "eye"}, *styles[] = {"vectors", "points", "envelope"};
+    static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Eye) + 1, "Every view has its name");
+    static constexpr const char *grids[] = {"full", "major", "axes", "none"};
     static constexpr const char *reductions[]={"peak","mean","auto"}, *interpolations[]={"linear","sinc","spline"};
     if (!choice(object, "mode", o.mode, modes) || !choice(object, "style", o.style, styles) ||
-        !choice(object, "grid", o.grid, grids) || !choice(object, "math", o.math, math) ||
+        !choice(object, "grid", o.grid, grids) || !choice(object, "math", o.math, MathNames) ||
         !choice(object,"reduction",o.reduction,reductions) || !choice(object,"interpolation",o.interpolation,interpolations) ||
         !integer(object, "zoom", o.zoom) || !integer(object, "zoom_out", o.zoomOut) || !pan(object, o.panPpb) ||
         !choice(object, "delay_label", o.delayLabel, DelayLabels) || !legacyTriggerPosition(object) ||
@@ -93,18 +94,60 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
             !integer(input, "scale_step", o.mathView.scaleStep))
             return false;
     }
+    o.mathInput = 0; o.mathFilter = plot::MathFilter::DefaultPacked; // Absent before advanced MATH.
+    if (object.containsKey("math_filter")) {
+        if (!object["math_filter"].is<JsonObjectConst>()) return false;
+        const auto input = object["math_filter"].as<JsonObjectConst>();
+        uint32_t cutoff = plot::MathFilter::CutoffsHz[plot::MathFilter::DefaultCutoff];
+        uint16_t points = plot::MathFilter::Points[plot::MathFilter::DefaultPoints];
+        if (!integer(input, "input", o.mathInput) || o.mathInput > 1 || !integer(input, "cutoff_hz", cutoff) || !integer(input, "points", points))
+            return false;
+        unsigned c = 0, p = 0;
+        while (c < plot::MathFilter::CutoffCount && plot::MathFilter::CutoffsHz[c] != cutoff) ++c;
+        while (p < plot::MathFilter::PointsCount && plot::MathFilter::Points[p] != points) ++p;
+        if (c == plot::MathFilter::CutoffCount || p == plot::MathFilter::PointsCount) return false;
+        o.mathCutoff(c); o.mathPoints(p);
+    }
     if (object.containsKey("fft")) {
         if (!object["fft"].is<JsonObjectConst>()) return false;
         const auto input=object["fft"].as<JsonObjectConst>();
-        constexpr const char *windows[]={"rectangular","hann","hamming","blackman"}, *scales[]={"linear","dbfs"};
+        constexpr const char *windows[]={"rectangular","hann","hamming","blackman"}, *scales[]={"linear","dbfs"},
+                              *exact[]={"linear","dbfs","dbv","dbu"};
         bool removeDc=o.spectrum.removeDc, fullRate=false, thd=false;
         if (!integer(input,"channel",o.spectrum.channel) || !choice(input,"window",o.spectrum.window,windows) ||
             !choice(input,"scale",o.spectrum.scale,scales) || !flag(input,"remove_dc",removeDc) ||
             !flag(input,"full_rate",fullRate) || !integer(input,"averages",o.spectrum.averages) || !flag(input,"thd",thd)) return false;
+        // scale_exact refines dBFS only: an older editor may have changed the scale and left it behind.
+        // A value this build does not know keeps dBFS.
+        if (o.spectrum.scale==scope::SpectrumScale::Dbfs && input.containsKey("scale_exact")) {
+            if (!input["scale_exact"].is<const char *>()) return false;
+            auto refined=o.spectrum.scale;
+            if (choice(input,"scale_exact",refined,exact) && scope::SpectrumLevel::absolute(refined)) o.spectrum.scale=refined;
+        }
+        // distortion refines thd only. A value this build does not know keeps THD.
+        constexpr const char *distortions[]={"thd","thdn","sinad"};
+        auto readout=scope::SpectrumDistortion::Thd;
+        if (thd && input.containsKey("distortion")) {
+            if (!input["distortion"].is<const char *>()) return false;
+            if (!choice(input,"distortion",readout,distortions)) readout=scope::SpectrumDistortion::Thd;
+        }
         o.spectrum.removeDc=removeDc;
         o.spectrum.fullRate=fullRate;
         o.spectrum.thd=thd;
+        o.spectrum.distortion=uint8_t(readout);
     }
+    plot::EyeOptions e; // Absent before the eye diagram, and while all its settings are their defaults.
+    if (object.containsKey("eye")) {
+        if (!object["eye"].is<JsonObjectConst>()) return false;
+        const auto input = object["eye"].as<JsonObjectConst>();
+        static constexpr const char *clocks[] = {"recovered", "rising", "falling", "both", "uart"}, *masks[] = {"off", "small", "medium", "large"};
+        if (!integer(input, "bit_rate", e.bitRate) || !integer(input, "channel", e.channel) || !choice(input, "clock", e.clock, clocks) ||
+            !integer(input, "threshold", e.threshold) || !integer(input, "window", e.window) || !choice(input, "mask", e.mask, masks) ||
+            !integer(input, "frame_bits", e.frameBits) || !integer(input, "history", e.history)) return false;
+        e.bitRate = plot::EyeOptions::nearestRate(e.bitRate);
+        if (!e.valid()) return false;
+    }
+    o.eye(e);
     if (object.containsKey("counter")) {
         if (!object["counter"].is<JsonObjectConst>()) return false;
         const auto input=object["counter"].as<JsonObjectConst>();

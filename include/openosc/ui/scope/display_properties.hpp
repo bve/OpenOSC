@@ -22,7 +22,7 @@ public:
     }
     static unsigned entry(plot::Controls::Group group) {
         for (unsigned i = 0; i < Entries; ++i) if (DisplayProperties::group(Entry(i)) == group) return i;
-        return 0; // Channel and Counter: no entry of their own.
+        return 0; // Channel, Counter and Eye have no row in Display.
     }
     const char *title() const override { return controls_.listing ? tr(TextId::PageDisplay) : controls_.section(); }
     bool listing() const { return controls_.listing; }

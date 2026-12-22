@@ -63,7 +63,7 @@ public:
     generator::Snapshot generator() const override;
     bool configureGenerator(const generator::Settings &) override;
     bool output(bool) override;
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     int16_t uartSend(const char *) override;
     const char *uartState() const override;
 #endif
@@ -129,6 +129,7 @@ public:
     const char *serial() const override { return serial_; }
     const char *version() const override;
     scpi::SpectrumReading spectrumReading() const override;
+    scpi::SpectrumDistortionReading spectrumDistortion() const override;
     scpi::BodeReading bodeReading() const override;
     scpi::InstrumentFeatures instrumentFeatures() const override;
     bool legacyIdentity() const override;

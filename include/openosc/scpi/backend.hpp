@@ -23,6 +23,16 @@ struct SpectrumReading {
     double binHz = 0, peakHz = 0, voltsPerCode = 0;
     bool hasPeak = false;
 };
+// WAV:SPEC:DIST?: the shown FFT's distortion and audio-band noise (SpectrumThd, SpectrumBand).
+struct SpectrumDistortionReading {
+    bool valid = false; // A usable FFT is shown.
+    uint32_t revision = 0; // As SpectrumReading's.
+    float thdPercent = 0, thdnPercent = 0; // 0 without a reading.
+    unsigned harmonic = 0; // THD's highest harmonic; 0 without a reading.
+    float noiseCodes = 0; // The band's RMS as a tone's amplitude, with no tone resolved; else 0.
+    double bandHz = 0, bandLowHz = 0; // Last and first included bin centers, in Hz.
+    double voltsPerCode = 0; // At the probe tip, 0 uncalibrated.
+};
 struct BodeReading {
     const scope::BodePoint *results = nullptr;
     const char *state = "IDLE";
@@ -134,8 +144,10 @@ public:
     virtual generator::Snapshot generator() const = 0;
     virtual bool configureGenerator(const generator::Settings &) = 0;
     virtual bool output(bool enabled) = 0;
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     virtual int16_t uartSend(const char *) { return -113; }
     virtual const char *uartState() const { return "OFF"; }
+#endif
     // SOURce:ARBitrary (ZT703S AWG, docs/AWG.md): a session's definite block of int16 DAC codes, staged
     // as it comes (`owner`: the session; one stage at a time on the instrument). begin: 0, BlockSink::
     // Wait (this session's earlier block is not taken yet) or the error (-200 another session's or
@@ -297,6 +309,7 @@ public:
     virtual const char *decodeSaved() const { return ""; }
     // The results stay valid during foreground dispatch. The engine copies them before returning.
     virtual SpectrumReading spectrumReading() const { return {}; }
+    virtual SpectrumDistortionReading spectrumDistortion() const { return {}; }
     virtual BodeReading bodeReading() const { return {}; }
     virtual InstrumentFeatures instrumentFeatures() const { return {}; }
     // usb.legacy_identity (GitHub #551): *IDN? names the session profile's legacy model (DS1052 or

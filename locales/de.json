@@ -321,12 +321,14 @@
     "level_dedicated": "Standard",
     "level_low": "Niedrig",
     "level_high": "Hoch",
-    "level_custom": "Benutzerdefiniert",
+    "level_custom": {
+      "full": "Benutzerdefiniert",
+      "short": "Benutzerdef."
+    },
     "drive_pwm": "PWM",
     "drive_pwm_always": "PWM immer",
     "drive_factory": "Werk: DAC <1 kHz",
     "preset_reference": "Referenz 1 kHz",
-    "dac_codes_range": "DAC-Codes 0–4095",
     "not_available": "Nicht verfügbar",
     "hold_notice_instant": "HOLD: Messwert beim Tastendruck",
     "voltage_warning_row": "Spannungswarnung",
@@ -591,6 +593,8 @@
     "controls_sinc": "Sinc",
     "controls_spline": "Spline",
     "controls_dbfs": "dBFS",
+    "controls_dbv": "dBV",
+    "controls_dbu": "dBu",
     "controls_no_signal": "Kein Signal",
     "controls_trace_frequency": "Kurvenfrequenz (~)",
     "controls_gate": "Torzeit",
@@ -1353,6 +1357,43 @@
     "analyze_center_channels": "Kanäle zentrieren",
     "analyze_reset_pan": "Verschiebung zurücksetzen",
     "analyze_trigger_midpoint": "Trigger 50 %",
+    "analyze_waveform_clone": "Wellenform klonen",
+    "clone_source": "Quelle",
+    "clone_part": "Bereich",
+    "clone_one_period": "Eine Periode",
+    "clone_screen": "Ganzer Bildschirm",
+    "clone_cursors": "Zwischen Cursorn",
+    "clone_level": "Pegel",
+    "clone_invert": "Invertieren",
+    "clone_result": {
+      "full": "{points} Punkte bei {frequency}",
+      "short": "{points} Pkt {frequency}"
+    },
+    "clone_send": "An Generator senden",
+    "clone_save": "Als AWG-Datei speichern",
+    "clone_no_record": "Keine Aufnahme: zuerst ein Signal erfassen",
+    "clone_no_period": {
+      "full": "Keine ganze Periode: Zeit/Div vergrößern",
+      "short": "Keine ganze Periode"
+    },
+    "clone_flat": "Flaches Signal: nichts zu klonen",
+    "clone_too_fast": {
+      "full": "Zu schnell für den Generator: Zeit/Div vergrößern",
+      "short": "Zu schnell für Generator"
+    },
+    "clone_too_slow": {
+      "full": "Zu langsam für den Generator: Zeit/Div verkleinern",
+      "short": "Zu langsam"
+    },
+    "clone_channel_off": "CH{channel} ist aus",
+    "clone_time_view": "Zu Y-T oder Y-T + FFT wechseln",
+    "clone_roll": "Nicht im Roll-Modus: Y-T verwenden",
+    "clone_need_cursors": "Zuerst die Zeitcursor einschalten (Analyse > Cursor)",
+    "clone_sent": "An den Generator gesendet: {points} Punkte bei {frequency}",
+    "clone_sent_off": "Gesendet: {points} Punkte bei {frequency}. Ausgang aus: in GEN einschalten",
+    "clone_saved": "{name} in /openosc/AWG gespeichert",
+    "clone_save_failed": "Speichern fehlgeschlagen: Datenträger nicht beschreibbar",
+    "clone_refresh": "Neueste Aufnahme nehmen",
     "analyze_bode": "Bode (FRA)",
     "cursor_time": "Zeit",
     "cursor_level": "Pegel",
@@ -1433,17 +1474,10 @@
     "frequency_clamped": "Frequenz auf Maximum der Signalform begrenzt",
     "amplitude_clamped": "Amplitude auf Grenzwert der Signalform begrenzt",
     "arbitrary_dac_codes": "DAC-Codes",
-    "arbitrary_dac_codes_detail": "AWG: DAC-Codes der Signalform 0–4095",
     "arbitrary_module_codes": "8-Bit-Codes",
     "arbitrary_module_codes_detail": "AWG: Codes 0–4095 als Modulbytes 0–255 gesendet",
     "level_module_nominal": "Amplitude {volts} V, Modul-Nennwert",
-    "level_custom_range": {
-      "full": "Eigener DAC-Bereich {low}–{high}"
-    },
     "level_pwm_label": "PWM-Logikpegel, Werksangabe {label}V",
-    "level_dac_label": {
-      "full": "DAC {low}–{high}, Werksangabe {label}V"
-    },
     "awg_not_text": "keine Textdatei",
     "awg_line_too_long": "Zeile zu lang",
     "awg_not_code": "kein Code 0–4095",
@@ -1513,6 +1547,37 @@
     "unknown": "Unbekannt",
     "generator_on": "GEN ein",
     "hold_title": "HOLD",
+    "qc_title": "QS-Prüfung",
+    "qc_limits": "Methode",
+    "qc_mode_tolerance": "Nennwert ± Toleranz",
+    "qc_mode_limits": "Min und Max",
+    "qc_nominal": "Nennwert",
+    "qc_tolerance": "Toleranz",
+    "qc_low": "Min",
+    "qc_high": "Max",
+    "qc_beep": "Signalton",
+    "qc_results": "Ergebnisse",
+    "qc_pass": "OK",
+    "qc_fail": "FEHLER",
+    "qc_notice": "MENU zeigt den Messwert live; Teil oder Quelle messen, erneut MENU zum Speichern.",
+    "qc_no_limits": "Keine Grenzen",
+    "qc_other_function": "Grenzen gelten für {function}",
+    "qc_reset": "Einstellungen zurücksetzen",
+    "qc_files": "Protokolldateien",
+    "qc_files_title": "QC-Protokolle",
+    "qc_notice_capture": "Live-Wert. MENU speichert ihn.",
+    "msg_qc_on": "QC an: {function}",
+    "msg_qc_off": "QC aus",
+    "msg_qc_off_saved": "QC aus. Protokoll gespeichert: {name}",
+    "msg_qc_not_here": "QC ist in diesem Modus nicht verfügbar",
+    "msg_qc_other_key": "Taste des aktiven Modus halten",
+    "msg_qc_reset": "QC-Einstellungen zurückgesetzt",
+    "msg_qc_value_saved": "Gespeichert: {value}",
+    "msg_no_qc_files": "Keine QC-Protokolle",
+    "msg_qc_files_cleared": "QC-Protokolle gelöscht",
+    "msg_qc_needs_reading": "Gültiger Messwert nötig",
+    "msg_qc_saved": "{name} gespeichert",
+    "msg_qc_save_failed": "Speichern fehlgeschlagen",
     "hold_delay": "Verzögerung",
     "hold_stable_time": "Stabilisierungszeit",
     "hold_stable_band": "Stabilitätsband",
@@ -1803,8 +1868,8 @@
     "bode_sampling": "Abtastung",
     "bode_drive_title": "BODE-ANSTEUERUNG",
     "bode_sampling_title": "BODE-ABTASTUNG",
-    "generator_output_settings": "Ausgangseinstellungen",
-    "generator_output_settings_title": "AUSGANGSEINSTELLUNGEN",
+    "generator_program": "Sweep / Burst",
+    "generator_full_scale": "Vollausschlag",
     "settings_keys_and_tips": "Tasten & Hinweise",
     "page_keys_and_tips": "TASTEN & HINWEISE",
     "settings_status_bar": "Statusleiste",
@@ -1864,6 +1929,75 @@
     "scope_analog_zero_hint": "Hardware-Nullpunkt des Eingangs. Verschiebt den ADC-Bereich für neue Erfassungen.",
     "scope_analog_zero_hint_held": "Hardware-Nullpunkt des Eingangs. Gilt nach RUN.",
     "scope_digital_offset_hint": "Verschiebt nur die gezeichnete Kurve. Aufzeichnung und Trigger bleiben.",
-    "msg_check_fat_recovery": "Nur Lesen. Check FAT in Recovery starten"
-  }
+    "msg_check_fat_recovery": "Nur Lesen. Check FAT in Recovery starten",
+        "controls_eye": "Auge",
+        "eye_settings": "Augendiagramm",
+        "eye_data": "Dateneingang",
+        "eye_clock": "Takt",
+        "eye_recovered": "Rückgewonnen",
+        "eye_clock_rising": "CH{channel} steigend",
+        "eye_clock_falling": "CH{channel} fallend",
+        "eye_clock_both": {
+            "full": "CH{channel} beide Flanken",
+            "short": "CH{channel} beide"
+        },
+        "eye_bit_rate": "Bitrate",
+        "eye_threshold": "Schwelle",
+        "eye_window": "Fenster",
+        "eye_mask": "Maske",
+        "eye_mask_small": "Klein",
+        "eye_mask_medium": "Mittel",
+        "eye_mask_large": "Groß",
+        "eye_frame": "UART-Rahmen",
+        "eye_frame_bits": "{bits} Bit",
+        "eye_waiting": "Warte auf Aufzeichnung",
+        "eye_no_signal": "Kein Signal an CH{channel}",
+        "eye_few_bits": {
+            "full": "Zu wenige Bits: mehr Zeit/div",
+            "short": "Zu wenige Bits"
+        },
+        "eye_no_clock": "Kein Takt an CH{channel}",
+        "eye_undersampled": {
+            "full": "Zu wenige Abtastwerte pro Bit: weniger Zeit/div",
+            "short": "Zu wenige Abtastwerte"
+        },
+        "eye_unstable": {
+            "full": "Kein Lock: Bitrate einstellen",
+            "short": "Kein Lock"
+        },
+        "eye_phase_gaps": {
+            "full": "Wenige Phasen abgetastet: Zeit/div ändern",
+            "short": "Wenige Phasen"
+        },
+        "eye_few_samples": "Wenige Abtastwerte pro Bit",
+        "eye_bandwidth": {
+            "full": "Über der Eingangsbandbreite",
+            "short": "Über Bandbreite"
+        },
+        "eye_pass": "OK",
+        "eye_fail": "FEHLER",
+        "analyze_protocol_decoder": "Protokolldecoder",
+        "eye_fast_edges": {
+            "full": "Flanken schneller als die Abtastung: weniger Zeit/div",
+            "short": "Flanken schneller als Abtastung"
+        },
+        "controls_math_input": "Eingang",
+        "controls_math_cutoff": "Grenzfrequenz",
+        "controls_math_points": "Punkte",
+        "controls_math_integral": "Integral",
+        "controls_math_derivative": "Ableitung",
+        "controls_math_low_pass": "Tiefpass",
+        "controls_math_high_pass": "Hochpass",
+        "controls_math_notch50": "Kerbfilter 50 Hz",
+        "controls_math_notch60": "Kerbfilter 60 Hz",
+        "controls_math_average": "Mittelwert",
+        "plot_math_cutoff": {
+            "full": "MATH: Grenzfrequenz über halber Abtastrate",
+            "short": "MATH: Grenzfrequenz zu hoch"
+        },
+        "plot_math_period": {
+            "full": "MATH: eine Netzperiode auf dem Schirm nötig",
+            "short": "MATH: Zeit/Div vergrößern"
+        }
+    }
 }

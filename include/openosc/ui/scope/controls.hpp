@@ -31,6 +31,10 @@ public:
         CursorBY,
         MathTrace,
         MathCoupling,
+        // MATH's one-input operations (docs/SCOPE_MATH.md): shown on its page only for the operation that uses them.
+        MathInput,
+        MathCutoff,
+        MathPoints,
         Reference,
         Clear,
         SampleReduction,
@@ -55,13 +59,24 @@ public:
         PairedCursors,
         TriggerLines,
         DelayReadout,
+        // The eye diagram (Mode::Eye, docs/EYE_DIAGRAM.md): its data input, clock, bit rate, threshold,
+        // window, mask, UART frame and history.
+        EyeChannel,
+        EyeClockSource,
+        EyeBitRate,
+        EyeThreshold,
+        EyeWindow,
+        EyeMask,
+        EyeFrame,
+        EyeHistory,
         Section,
         Count
     };
-    // Display's pages (GitHub #201 menu map), then Measurements > Frequency counter. Channel holds the
+
+    // Display's pages (GitHub #201 menu map), then Measurements > Frequency counter, then the eye diagram. Channel holds the
     // view and the per-channel rows a host reaches (DISP:CONT); the keys edit those in Display's first
     // row and in the Channel menu, so no list opens it.
-    enum class Group { Channel, Trace, Grid, Math, Zoom, Fft, Cursors, History, Counter, Count };
+    enum class Group { Channel, Trace, Grid, Math, Zoom, Fft, Cursors, History, Counter, Eye, Count };
     Group group = Group::Trace;
     bool listing = true; // Display's own list (DisplayProperties); false: the group's own rows.
     // The rows of the group (Section past the last).

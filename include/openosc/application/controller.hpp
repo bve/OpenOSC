@@ -28,6 +28,10 @@
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/meter_appearance_properties.hpp"
 #include "openosc/ui/editors/meter_hold_properties.hpp"
+#include "openosc/ui/editors/waveform_clone_properties.hpp"
+#include "openosc/application/qc_file_browser.hpp"
+#include "openosc/ui/editors/meter_qc_properties.hpp"
+#include "openosc/measurement/dmm/qc_check.hpp"
 #include "openosc/ui/editors/meter_log_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
@@ -40,6 +44,7 @@
 #include "openosc/decode/record_rate.hpp"
 #include "openosc/decode/table_text.hpp"
 #include "openosc/application/readout_scheduler.hpp"
+#include "openosc/application/trace_pacing.hpp"
 #include "openosc/application/run_mode_switch.hpp"
 #include "openosc/application/scope_auto_key.hpp"
 #include "openosc/ui/editors/measurement_editor.hpp"
@@ -73,6 +78,7 @@ public:
                           BatteryMonitor &battery, McuTemperature &mcuTemperature)
         : battery_(battery), mcuTemperature_(mcuTemperature), display_(display), nor_(nor), fs_(fs),
           preferences_(preferences), themes_(themes), shots_(shots), data_(data), images_(fs), imageReader_(fs) {}
+    ~ApplicationController() { if (qcProfiles_) lv_free(qcProfiles_); }
     // The 360 MHz guard and what the boot made of it (main.cpp, before run()).
     void bootGuard(BootGuard &guard, const BootGuard::Start &start) { guard_ = &guard; bootStart_ = start; }
     [[noreturn]] void run();
@@ -297,6 +303,7 @@ private:
     bool applyFound(const ScopeRequest &request, uint32_t now); // AUTO's result: its level is set (LevelIntent::Set).
     bool changePlotMode(plot::Options &options, plot::Mode before, uint32_t now);
     bool channelShown(unsigned channel);
+    bool mathInputsShown(); // MATH's inputs on screen (both, or the one-input operations' own).
     // Moves the scale/position selection off a channel that is not shown; true when it moved.
     bool followShownChannel();
     void panelKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated);
@@ -338,6 +345,7 @@ private:
     void openMeasurements();
     void openAcquisition(unsigned row);
     // A Display group alone (FFT, cursors, counter, MATH), on control row `row` (Count: its first): Back leaves it.
+    void eyeFromDecoder(plot::EyeOptions &eye) const; // Analyze > Eye diagram: a UART or SPI decoder's clock.
     void openDisplaySection(plot::Controls::Group group, unsigned row = plot::Controls::Count);
     void preparePlotControls(); // Display's drafts from the view in force, on the selected channel.
     void openScopeLooks(bool colors); // LAYOUT or COLORS.
@@ -517,6 +525,16 @@ private:
     ui::SoftKeys awgSoftKeys() const;
     class AwgBrowser;
     AwgBrowser *awgFiles_ = nullptr;
+    // Analyze > Waveform clone (clone_keys.cpp, docs/WAVEFORM_CLONE.md): its draft on the LVGL heap while open.
+    struct CloneWorkspace;
+    CloneWorkspace *clone_ = nullptr;
+    void openClone(uint32_t now);
+    void closeClone();
+    void serviceClone();
+    void computeClone(bool newest = false);
+    void cloneKeys(uint32_t keys, uint32_t now);
+    void sendClone(uint32_t now);
+    void saveClone(uint32_t now);
     [[gnu::noinline]] bool restoreAwgFile();
     [[gnu::noinline]] void finishAwgFile(uint32_t rate, uint32_t now);
     uint32_t logShownAt_ = 0;
@@ -555,7 +573,7 @@ private:
     void decoderSummary(); // Save CSV's and Detect baud's values in the panel.
     void recordResult(DataStatus status, char *text, size_t capacity); // Analyze -> Save RAW / CSV's toast.
     void baudAction(uint32_t now);                         // Detect baud: search the held record, or apply its hint.
-    bool baudHintReady() const;                            // A confirmed hint for the settings in force.
+    uint32_t baudHintRate() const;                         // A confirmed hint for the settings in force: its rate (0: none).
     void baudHintText(char *out, size_t capacity) const;
     void baudSearchOutcome(uint32_t now);                  // A search that ended without a sure rate: why, once.
     void applyDecoder(const decoding::Settings &settings, uint32_t now); // Saved, the job and the view follow.
@@ -563,6 +581,11 @@ private:
     bool remoteDecoder(const decoding::Settings &settings, uint32_t now);
     void configureDecoder(); // prefs_' decoder to the job; Off: no job, no revocation callback.
     bool scopeFrame(scope::FrameLease &frame); // The record the trace shows next (displayData).
+    // The plain running Y-T trace, alone on the screen: its records follow the drawing (TracePacing).
+    // HOLD, a finished Single, Roll, density and persistence, X-Y and FFT, the decoder, AutoSetup, a
+    // calibration and every menu keep the display interval.
+    bool liveTrace() const;
+    TracePacing tracePacing_;
     void feedDecoder();  // Without a trace: the newest record to the job.
     bool scopeDataPaused() const; // Settings or a panel that takes no live Scope data (displayData).
     void noteSkipped();  // A record not decoded while one runs: counted once (looked at, not taken).
@@ -593,7 +616,7 @@ private:
     // F1 WAVEFORM, F2 FREQUENCY, F3 PARAMETERS. Leaving a panel applies its field in progress first;
     // refused, the panel stays with its draft and says so. True when the keys were such a switch.
     void openGeneratorEditor(bool wave);
-    void openGeneratorPage(ui::GeneratorEditor::Page page, unsigned row); // WAVEFORM, PARAMETERS or OUTPUT SETTINGS.
+    void openGeneratorPage(ui::GeneratorEditor::Page page, ui::GeneratorEditor::Row row); // WAVEFORM, PARAMETERS or OUTPUT SETTINGS.
     bool generatorPageBack(); // Back from OUTPUT SETTINGS: PARAMETERS on its row (false: not open).
     void openFrequencyEditor();
     bool switchGeneratorPanel(uint32_t keys, uint32_t now);
@@ -611,7 +634,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterQc, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, QcFiles, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder, Clone };
     Panel panel_ = Panel::None;
     // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
     // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's
@@ -722,6 +745,49 @@ private:
     bool sessionsFromLogging_ = false, sessionsFromSettings_ = false;
     ui::MeterAppearanceProperties appearanceEditor_;
     ui::MeterHoldProperties holdEditor_;
+    // Measurement > QC check (meter_qc.cpp, docs/DMM_QC_CHECK.md): the check of the mode the user holds the
+    // key of, its limits, the verdict of the reading now and the counts of the session. Every settled
+    // check is appended to a working log file and Save log (or leaving QC) makes it a QCnnnnn.CSV, so
+    // nothing of the results is kept in RAM. The saved files' list is QcFileBrowser (LVGL heap, only
+    // while its panel is open).
+    ui::MeterQcProperties qcEditor_;
+    dmm::QcSettings qc_;
+    // Allocate only for an instrument with saved or edited limits. The controller lives on the main stack.
+    struct QcProfiles {
+        dmm::QcSettings byFunction[unsigned(dmm::Function::Unknown)]{};
+    };
+    QcProfiles *qcProfiles_ = nullptr;
+    bool ensureQcProfiles();
+    dmm::QcTracker qcTracker_;
+    dmm::QcVerdict qcVerdict_ = dmm::QcVerdict::None, lastQcVerdict_ = dmm::QcVerdict::None;
+    uint32_t qcPasses_ = 0, qcFails_ = 0, qcSequence_ = 0, qcChangedAt_ = 0, lastQcChecks_ = 0, qcLogRows_ = 0, qcLiveSequence_ = 0;
+    bool qcDirty_ = false, qcFromHold_ = false, confirmationQcFiles_ = false, qcSetupLogged_ = false;
+    bool qcLoaded_ = false, qcWorkChecked_ = false, qcSaveFailed_ = false, qcLogFailed_ = false;
+    uint32_t qcRetryAt_ = 0;
+    char qcLimits_[56] = "", qcCounts_[56] = "", qcTag_[48] = "";
+    QcFileBrowser *qcFiles_ = nullptr;
+    ui::MeterQcProperties meterQc() const;
+    void openMeterQc(bool fromHold, unsigned row = 0);
+    void meterQcKeys(uint32_t keys, uint32_t now);
+    bool meterQcHold(uint32_t holds, uint32_t now);
+    void applyMeterQc(const dmm::QcSettings &settings, uint32_t now);
+    void meterQcAction(ui::MeterQcProperties::Row row, uint32_t now);
+    bool qcLive(double &si) const;
+    void qcExit(uint32_t now);
+    bool commitQcLog(char *name, size_t size);
+    bool appendQcRow(uint32_t number, dmm::Function function, bool pass, double value, double low, double high);
+    void selectQcProfile(dmm::Function function);
+    bool loadQc();
+    bool storeQc();
+    void qcPrepare(const dmm::Result &reading);
+    [[gnu::noinline]] void serviceMeterQc(uint32_t now); // Settings loaded and saved; the reading's verdict; a settled part counted.
+    void openQcFiles(uint32_t now);
+    void closeQcFiles(bool toPanel);
+    void showQcFiles();
+    void qcFilesKeys(const KeyEvents &events, uint32_t keys, uint32_t now);
+    void deleteQcFile(uint32_t now);
+    void clearQcFiles(uint32_t now);
+    ui::SoftKeys qcFilesSoftKeys() const;
     ui::MeterVoltageWarningProperties warningEditor_;
     ui::MeterCurrentLoopProperties currentLoopEditor_;
     ui::MeterLogProperties logEditor_;
@@ -736,6 +802,7 @@ private:
     scope::TriggerFollow triggerFollow_;
     plot::Controls plotControls_;
     void render();
+    static void renderIdle(void *context, uint32_t now);
     void prepareColumns();
     scope::FrameLease ahead_; // The next frame, looked at during one refresh (prepareColumns).
     bool rendering_ = false;  // Inside render(): not lv_refr_now of a screenshot.
