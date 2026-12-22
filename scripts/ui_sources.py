@@ -38,9 +38,7 @@ def ui(root):
     root = Path(root)
     sources = []
     for folder in ("scope", "components", "screens", "editors", "settings", "images"):
-        # eye_stub.cpp is the ZT703S firmware's stand-in for eye.cpp / eye_drawing.cpp
-        # (env:firmware in platformio.ini); host builds link the real eye.
-        sources += sorted(p for p in (root / "src/ui" / folder).glob("*.cpp") if p.name != "eye_stub.cpp")
+        sources += sorted((root / "src/ui" / folder).glob("*.cpp"))
     sources += ["src/acquisition/auto_setup_vertical.cpp", "src/acquisition/auto_setup_timing.cpp"]
     sources += decoder(root)
     sources += ["src/calibration/zero_calibration.cpp", "src/calibration/zero_sampler.cpp", "src/calibration/zero_profile.cpp",

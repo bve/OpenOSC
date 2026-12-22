@@ -8,11 +8,11 @@
         {"code": "es", "complete": true},
         {"code": "uk", "complete": true, "default_build": false},
         {"code": "fr", "complete": true},
-        {"code": "sk", "complete": true},
+        {"code": "sk", "complete": true, "default_build": false},
         {"code": "it", "complete": true},
-        {"code": "ko", "complete": true},
-        {"code": "nl", "complete": true},
-        {"code": "pl", "complete": true},
+        {"code": "ko", "complete": true, "default_build": false},
+        {"code": "nl", "complete": true, "default_build": false},
+        {"code": "pl", "complete": true, "default_build": false},
         {"code": "fa", "complete": true, "default_build": false}
     ]
 }

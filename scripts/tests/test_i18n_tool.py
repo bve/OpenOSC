@@ -86,9 +86,10 @@ class Repository(unittest.TestCase):
         codes = [locale.code for locale in default]
         # The default image leaves out the languages marked "default_build": false (their own release
         # images carry them); every language stays validated.
-        excluded = {"ru", "uk", "fa"}
+        excluded = {"ru", "uk", "sk", "ko", "nl", "pl", "fa"}
         self.assertEqual([locale.code for locale in locales if locale.code not in excluded], codes)
-        self.assertIn("pl", codes)
+        self.assertNotIn("pl", codes)
+        self.assertIn("pl", [locale.code for locale in locales])
         self.assertIn("fa", [locale.code for locale in locales])
         self.assertEqual(list(i18n.render(default)[2]), [*codes, "en-XA"])
         self.assertEqual(["en", "fa"], [locale.code for locale in i18n.build_locales({"OPENOSC_RELEASE_LANGUAGE": "fa"})])
