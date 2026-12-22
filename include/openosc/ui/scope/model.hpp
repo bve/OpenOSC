@@ -80,6 +80,10 @@ public:
     }
     double mathPerDivision() const { return mathPerDivision_; }
     unsigned mathScaleStep() const { return mathScaleStep_; }
+    // MATH's unit on show ("V", "V²", "V/s", "V·s", "" for a ratio; "cnt" kin uncalibrated) and why it has no
+    // trace (Source::MathIssue: 0 none, 1 inputs, 2 a cutoff above half the rate, 3 under one mains period).
+    const char *mathUnit() const { return mathUnit_; }
+    uint8_t mathIssue() const { return mathIssue_; }
     bool captureReference(unsigned channel);
     void clearReference() { reference_ = false; }
     void clearHistory();
@@ -176,7 +180,8 @@ private:
     unsigned xyCount_ = 0;
     int16_t positionOffsets_[2]{};
     int16_t referenceOffset_ = 0;
-    uint8_t mathScaleStep_ = 0;
+    uint8_t mathScaleStep_ = 0, mathIssue_ = 0;
+    const char *mathUnit_ = "V";
     uint8_t projectedDivisions_ = PlotFrame::DefaultVerticalDivisions;
     bool spectrumDirty_ = true;
     bool spectrumRestart_ = true; // The FFT mean starts again with the next transform (GitHub #335).

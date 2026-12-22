@@ -22,6 +22,7 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
+#include "openosc/ui/scope/display_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
@@ -38,6 +39,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <random>
 
 using namespace openosc;
 
@@ -1234,6 +1236,46 @@ int main(int argc, char **argv) {
             eyeControls.options = view.waveform().options();
             eyeControls.open(plot::Controls::EyeClockSource);
             panel("display-eye", ui::DisplayProperties(eyeControls));
+        }
+        // Advanced MATH (docs/SCOPE_MATH.md): a noisy 1 kHz sine on CH1 cleaned by the low-pass; CH1 x CH2;
+        // the 50 Hz notch on a hummed tone; the MATH page for the low-pass (its input and cutoff rows).
+        {
+            static std::vector<uint16_t> noisy(Samples);
+            std::mt19937 rng(11);
+            std::normal_distribution<double> noise(0, 9);
+            for (unsigned i = 0; i < Samples; ++i) {
+                const double t = i / 1e6;
+                const int a = int(std::lround(std::clamp(45 * std::sin(2 * 3.14159265358979 * 1000 * t) + noise(rng), -128.0, 127.0)));
+                const int b = int(std::lround(std::clamp(30 * std::sin(2 * 3.14159265358979 * 2000 * t), -128.0, 127.0)));
+                noisy[i] = uint16_t(uint8_t(int8_t(a)) | uint16_t(uint8_t(int8_t(b))) << 8);
+            }
+            auto m = metadata;
+            m.samplesPerSecond = {1000000, 1};
+            m.layout = scope::Layout::Linear;
+            const uint16_t *lane[4] = {noisy.data()};
+            const auto mathShot = [&](const char *screen, plot::Math op, unsigned cutoff) {
+                fresh();
+                begin(screen);
+                view.measurement(state);
+                auto shown = view.waveform().options();
+                shown.mode = plot::Mode::Time;
+                shown.math = op;
+                shown.mathInput = 0;
+                shown.mathCutoff(cutoff);
+                view.waveform().configure(shown);
+                view.capture(scope::FrameView(m, lane, Samples), true, 0, DataStatus::Ok);
+                shot(display);
+            };
+            mathShot("scope-math-lowpass", plot::Math::LowPass, 7);
+            mathShot("scope-math-multiply", plot::Math::Multiply, 7);
+            mathShot("scope-math-notch-short", plot::Math::Notch50, 7); // 4 ms on screen: the hint.
+            plot::Controls mathControls;
+            mathControls.options = view.waveform().options();
+            mathControls.options.math = plot::Math::LowPass;
+            mathControls.open(plot::Controls::MathTrace);
+            panel("display-math-lowpass", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Average;
+            panel("display-math-average", ui::DisplayProperties(mathControls));
         }
         // The decoder over the record: its table and strip, then its panel.
         fresh();

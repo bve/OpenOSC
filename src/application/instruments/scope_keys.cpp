@@ -40,7 +40,8 @@ void stepTimebase(ScopeRequest &request, uint32_t keys) {
 }
 bool stepMathScale(plot::MathView &view, const plot::Model &model, int direction) {
     if (!direction || !model.hasFrame() || !model.storage().traces[plot::MathView::TraceIndex].enabled) return false;
-    if (model.metadata().channels[0].calibrated) {
+    const auto &o = model.options();
+    if (model.metadata().channels[plot::mathOfOne(o.math) ? o.mathInput & 1U : 0].calibrated && plot::mathInVolts(o.math)) {
         const int current = view.scaleStep ? view.scaleStep : int(model.mathScaleStep());
         const int next = std::clamp(current + direction, 1, int(plot::MathScale::Count));
         if (next == current) return false;
@@ -70,10 +71,15 @@ void ApplicationController::cycleScopeTrace(plot::Focus focus) {
     if (mathSelected_) {
         mathSelected_ = false;
         selectedChannel_ = channelView.input(0);
-    } else if (view_.waveform().options().showsMath() && channelShown(0) && channelShown(1) &&
-               channelView.slot(selectedChannel_) == 1) {
+    } else if (view_.waveform().options().showsMath() && mathInputsShown() &&
+               (channelView.slot(selectedChannel_) == 1 || !channelShown(selectedChannel_ ^ 1))) {
         mathSelected_ = true;
     } else if (channelShown(selectedChannel_ ^ 1)) selectedChannel_ ^= 1;
+}
+// MATH's inputs on screen: both for CH1 with CH2, the chosen one for the one-input operations.
+bool ApplicationController::mathInputsShown() {
+    const auto &o = view_.waveform().options();
+    return plot::mathOfOne(o.math) ? channelShown(o.mathInput & 1U) : channelShown(0) && channelShown(1);
 }
 void ApplicationController::openMath() { openDisplaySection(plot::Controls::Group::Math, plot::Controls::MathCoupling); }
 // The active line has to be one that is drawn: follow every change of the cursor mode or view.

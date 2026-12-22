@@ -34,6 +34,23 @@ public:
     // Inline in the projection's sample loop, with the limits compared directly (no call).
     __attribute__((always_inline)) int32_t combine(int32_t first, int32_t second) const { return combination_(first, second); }
     const Combination &combination() const { return combination_; }
+    // Advanced MATH (Math::Multiply onwards, docs/SCOPE_MATH.md): its value at a record index, in Q8 of its own unit
+    // (mathUnitPerQ8). The filters, the integral, the average and the notch keep a state that steps forward from a
+    // warm-up point before the span the projection reads (prepareMath, once per projection, with the samples a
+    // column covers); a few earlier outputs are kept for interpolation, which looks a little back.
+    enum class MathIssue : uint8_t { None, Inputs, Cutoff, Period };
+    bool advanced() const { return advanced_; }
+    // Out of line: the projection's loop calls them (on the GD32H737 that loop is in its fast RAM, which has no
+    // room for them).
+    [[gnu::noinline]] bool prepareMath(uint32_t first, uint32_t last, double columnSamples);
+    [[gnu::noinline]] int32_t mathAt(uint32_t index);
+    MathIssue mathIssue() const { return issue_; }
+    // What one Q8 of the MATH trace is worth, in its unit (calibrated: volts at the probe tip; else codes), and
+    // the unit's text ("V", "V\xc2\xb2", "V/s", "V\xc2\xb7s", "" for a ratio; "cnt" and its kin uncalibrated).
+    double mathUnitPerQ8() const { return unitPerQ8_; }
+    const char *mathUnit() const { return unit_; }
+    unsigned mathReference() const { return reference_; }
+    [[gnu::noinline]] static double niceStep(double wanted); // The 1-2-5 step at or above `wanted`. // The channel whose calibration MATH's volts follow.
 
 private:
     uint8_t byteAt(uint32_t index, unsigned channel) const;
@@ -52,5 +69,26 @@ private:
     Statistics &statistics_;
     bool enabled_[3]{}, read_[2]{};
     Combination combination_;
+    // Advanced MATH.
+    int32_t rawQ8(uint32_t index, unsigned channel) const; // One input's code in Q8, less its zero.
+    [[gnu::noinline]] int32_t step(uint32_t index);        // The stateful operations' next output.
+    [[gnu::noinline]] void restart(uint32_t index);
+    bool advanced_ = false;
+    MathIssue issue_ = MathIssue::None;
+    Math op_ = Math::Off;
+    unsigned input_ = 0, reference_ = 0;
+    int32_t zeroQ8_[2]{};
+    double unitPerQ8_ = 1.0 / 256;
+    const char *unit_ = "cnt";
+    uint32_t first_ = 0, last_ = 0, warmup_ = 0, half_ = 1, window_ = 16;
+    double scale_ = 1;           // Integral, derivative: the factor to the trace's Q8.
+    double b0_ = 1, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0; // The biquad.
+    double x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0, sum_ = 0;
+    double omega_ = 0, harmonic_[6]{};  // Notch: the mains' angle a sample, and its fitted sines and cosines.
+    double sin_ = 0, cos_ = 1;          // ... at next_.
+    uint32_t next_ = 0;                 // The index the state's next output is for (0 with none yet).
+    bool started_ = false;
+    static constexpr unsigned Kept = 8;
+    int32_t kept_[Kept]{};              // The outputs of next_ - Kept .. next_ - 1.
 };
 } // namespace openosc::plot

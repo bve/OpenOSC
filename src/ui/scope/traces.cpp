@@ -106,8 +106,11 @@ void Painter::traces() {
         if (densityShown(c)) density(c);
         else trace(s.traces[c], color, channel.opacity, channel.width, o.style, offset);
     }
-    if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled)
-        text(tr(TextId::PlotMathUnavailable), 8, 3 + counterHeight_, palette_.math, 120);
+    if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled) { // Why, for the advanced operations.
+        const auto issue = model_.mathIssue();
+        const TextId id = issue == 2 ? TextId::PlotMathCutoff : issue == 3 ? TextId::PlotMathPeriod : TextId::PlotMathUnavailable;
+        text(tr(id), 8, 3 + counterHeight_, palette_.math, issue >= 2 ? 240 : 120);
+    }
     if (model_.hasReference())
         text("REF", model_.viewport().width - 28, 3, palette_.reference, 28);
     if (o.averaging > 1)

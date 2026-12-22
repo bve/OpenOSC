@@ -5,6 +5,7 @@
 #include "phosphor.hpp"
 #include <algorithm>
 #include <optional>
+#include <cmath>
 
 namespace openosc::plot {
 namespace {
@@ -76,13 +77,26 @@ Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, cons
     Source source(frame, options_, statistics_);
     constexpr unsigned math = MathView::TraceIndex;
     constexpr int DcLimit = 4096, AcLimit = 16384;
+    // Advanced MATH: its span, a little wider for interpolation, and the samples a column covers.
+    if (source.enabled(math) && source.advanced()) {
+        const uint32_t samples = frame.metadata().samples;
+        const int64_t start = viewport_.startQ16 >> 16, end = (viewport_.startQ16 + int64_t(viewport_.spanQ16)) >> 16;
+        source.prepareMath(uint32_t(std::clamp<int64_t>(start - 3, 0, samples)), uint32_t(std::clamp<int64_t>(end + 4, 0, samples)),
+                           double(viewport_.spanQ16) / 65536 / std::max<int>(1, viewport_.width));
+    }
+    mathIssue_ = uint8_t(source.mathIssue());
+    mathUnit_ = source.mathUnit();
     const bool removeDc = source.enabled(math) && options_.mathView.removeDc;
     if (source.enabled(math)) {
         const int divisions = PlotFrame::verticalDivisions(options_.usesSquareGrid());
         const auto &view = options_.mathView;
-        const auto &input = frame.metadata().channels[0];
+        const auto &input = frame.metadata().channels[source.mathReference()];
         double divisionQ8 = source.mathDivisionQ8(divisions) * 100 / view.gainPercent;
-        if (input.calibrated) {
+        if (!mathInVolts(options_.math)) { // A unit of its own: 1-2-5 steps of it, the gain stepping them.
+            mathScaleStep_ = 0;
+            mathPerDivision_ = Source::niceStep(divisionQ8 * source.mathUnitPerQ8());
+            divisionQ8 = mathPerDivision_ / source.mathUnitPerQ8();
+        } else if (input.calibrated) {
             const double voltsPerQ8 = input.voltsPerCode / 256;
             mathScaleStep_ = view.scaleStep ? view.scaleStep : MathScale::atLeast(divisionQ8 * voltsPerQ8);
             const double inputVolts = MathScale::volts(mathScaleStep_);
@@ -108,7 +122,8 @@ Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, cons
         trace.adcClipped = false;
         trace.zero = axes_[c].origin;
     }
-    const bool pairsMath = source.enabled(math) && frame.pairs();
+    const bool advanced = source.enabled(math) && source.advanced(); // Its own reader (Source::mathAt), sample by sample.
+    const bool pairsMath = source.enabled(math) && frame.pairs() && !advanced;
     const bool showFirst = source.enabled(0), showSecond = source.enabled(1);
     // A Roll record keeps its envelope: Adaptive decides from the whole screen's noise, so a change of
     // that decision would redraw all of the history in the other form.
@@ -153,7 +168,7 @@ Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, cons
                 if (light->active(c))
                     light->shade(c, x, int16_t(b.low / 256), int16_t(b.high / 256), int16_t(b.last / 256), b.count);
             }
-        } else if (options_.math == Math::Off || light) {
+        } else if (options_.math == Math::Off || advanced || light) {
             if (showFirst && showSecond && frame.pairs()) {
                 scope::ColumnStats columns[2];
                 if (x < ready) cache->columns(x, columns);
@@ -185,6 +200,10 @@ Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, cons
             if (!source.sample(i, values)) return false;
             for (unsigned c = 0; c < 3; ++c)
                 if (source.enabled(c)) bucket[c].push(values[c]);
+        }
+        if (advanced) { // The channels took their columns above; MATH's own values, in order.
+            bucket[math] = {};
+            for (uint32_t i = first; i < last; ++i) bucket[math].push(source.mathAt(i));
         }
         return true;
     };

@@ -79,7 +79,7 @@ void ApplicationController::dismissDisabledAdjustment() {
     if (channel == plot::MathView::TraceIndex) {
         if (model.hasFrame() && model.mathPerDivision() > 0) {
             const double shift = (500 - options.mathView.positionPermille) * divisions / 1000;
-            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.metadata().channels[0].calibrated ? "V" : "cnt", now);
+            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.mathUnit(), now);
         }
         return;
     }

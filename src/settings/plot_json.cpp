@@ -6,7 +6,9 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall", "eye"}, *styles[] = {"vectors", "points", "envelope"};
     static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Eye) + 1, "Every view has its name");
     static constexpr const char *grids[] = {"full", "major", "axes", "none"},
-                                *math[] = {"off", "add", "subtract"};
+                                *math[] = {"off", "add", "subtract", "multiply", "divide", "integral", "derivative", "lowpass", "highpass",
+                                           "notch50", "notch60", "average"};
+    static_assert(sizeof math / sizeof *math == unsigned(plot::Math::Count), "Every MATH operation has its name");
     root["mode"] = modes[unsigned(o.mode)];
     root["style"] = styles[unsigned(o.style)];
     root["grid"] = grids[unsigned(o.grid)];
@@ -17,6 +19,13 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
         mathView["gain_percent"] = o.mathView.gainPercent;
         mathView["remove_dc"] = o.mathView.removeDc;
         if (o.mathView.scaleStep) mathView["scale_step"] = o.mathView.scaleStep;
+    }
+    // The one-input operations' settings (docs/SCOPE_MATH.md): written only when not their defaults.
+    if (o.mathInput || o.mathFilter != plot::MathFilter::DefaultPacked) {
+        auto advanced = root.createNestedObject("math_filter");
+        advanced["input"] = o.mathInput;
+        advanced["cutoff_hz"] = plot::MathFilter::CutoffsHz[o.mathCutoff()];
+        advanced["points"] = plot::MathFilter::Points[o.mathPoints()];
     }
     static constexpr const char *reductions[]={"peak","mean","auto"};
     root["reduction"]=reductions[unsigned(o.reduction)];
