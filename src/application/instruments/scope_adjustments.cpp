@@ -118,8 +118,12 @@ void ApplicationController::dismissDisabledAdjustment() {
 }
 
 [[gnu::noinline]] void ApplicationController::scopeMathScaleAdjustment(const plot::MathView &math, uint32_t now) {
-    const auto &input = view_.waveform().model().metadata().channels[0];
-    if (input.calibrated) {
+    const auto &model = view_.waveform().model();
+    const auto &options = model.options();
+    const auto &input = model.metadata().channels[options.mathReference()];
+    if (!plot::mathInVolts(options.math)) {
+        scopeAdjustment("MATH", model.mathScaleAtGain(math.gainPercent), model.mathUnit(), now, "/div");
+    } else if (input.calibrated) {
         const double scale = plot::MathScale::volts(math.scaleStep) * input.probeNumerator / input.probeDenominator;
         scopeAdjustment("MATH", scale, "V", now, "/div");
     } else scopeAdjustment("MATH", math.gainPercent, "%", now);

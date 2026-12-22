@@ -1238,7 +1238,7 @@ int main(int argc, char **argv) {
             panel("display-eye", ui::DisplayProperties(eyeControls));
         }
         // Advanced MATH (docs/SCOPE_MATH.md): a noisy 1 kHz sine on CH1 cleaned by the low-pass; CH1 x CH2;
-        // the 50 Hz notch on a hummed tone; the MATH page for the low-pass (its input and cutoff rows).
+        // units on the scale card, unavailable filters, and operation-specific rows.
         {
             static std::vector<uint16_t> noisy(Samples);
             std::mt19937 rng(11);
@@ -1263,19 +1263,31 @@ int main(int argc, char **argv) {
                 shown.mathInput = 0;
                 shown.mathCutoff(cutoff);
                 view.waveform().configure(shown);
+                view.scopeContext(0, plot::Focus::Scale, false, true);
                 view.capture(scope::FrameView(m, lane, Samples), true, 0, DataStatus::Ok);
                 shot(display);
             };
             mathShot("scope-math-lowpass", plot::Math::LowPass, 7);
             mathShot("scope-math-multiply", plot::Math::Multiply, 7);
-            mathShot("scope-math-notch-short", plot::Math::Notch50, 7); // 4 ms on screen: the hint.
+            mathShot("scope-math-integral", plot::Math::Integral, 7);
+            mathShot("scope-math-derivative", plot::Math::Derivative, 7);
+            mathShot("scope-math-notch-short", plot::Math::Notch50, 7);
+            mathShot("scope-math-cutoff", plot::Math::HighPass, plot::MathFilter::CutoffCount - 1);
+            view.scopeContext(0, plot::Focus::Scale);
             plot::Controls mathControls;
             mathControls.options = view.waveform().options();
             mathControls.options.math = plot::Math::LowPass;
             mathControls.open(plot::Controls::MathTrace);
+            if (mathControls.count() != 4 || mathControls.row(1) != plot::Controls::MathInput ||
+                mathControls.row(2) != plot::Controls::MathCutoff || mathControls.row(3) != plot::Controls::MathCoupling) return 1;
             panel("display-math-lowpass", ui::DisplayProperties(mathControls));
             mathControls.options.math = plot::Math::Average;
+            if (mathControls.count() != 4 || mathControls.row(2) != plot::Controls::MathPoints) return 1;
             panel("display-math-average", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Integral;
+            if (mathControls.count() != 3 || mathControls.row(1) != plot::Controls::MathInput) return 1;
+            mathControls.options.math = plot::Math::Multiply;
+            if (mathControls.count() != 2 || mathControls.row(1) != plot::Controls::MathCoupling) return 1;
         }
         // The decoder over the record: its table and strip, then its panel.
         fresh();

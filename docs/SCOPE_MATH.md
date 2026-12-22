@@ -1,60 +1,68 @@
-# Advanced MATH
+# Scope MATH
 
-Made by Nikonist. The MATH trace (Analyze > Display > MATH) adds operations on top of CH1 + CH2 and CH1 − CH2.
+Open **Analyze → Display → MATH** to add a calculated trace. Select one operation at a time.
+The advanced operations were contributed by Nikonist.
 
 ## Operations
 
-| MATH | What it shows | Unit |
+| MATH | Result | Unit |
 |---|---|---|
-| CH1+CH2, CH1−CH2 | The sum or difference, as before. | V |
-| CH1×CH2 | The product, point by point (for example voltage × a current probe's voltage). | V² |
-| CH1÷CH2 | The ratio, point by point. Where CH2 is within half a code of zero, the trace leaves the screen. | none |
-| Integral | The input's area from the left edge of the screen (zero there). | V·s |
-| Derivative | The input's slope, taken across one column of the screen, so its noise follows the zoom. | V/s |
-| Low-pass | A second-order Butterworth low-pass filter at the **Cutoff**. Removes noise above it. | V |
-| High-pass | The same, high-pass: removes DC and slow drift below the cutoff. | V |
-| Notch 50 Hz, Notch 60 Hz | Removes mains hum: the 50 or 60 Hz part and its 2nd and 3rd harmonics, fitted on the screen and subtracted. | V |
-| Average | The mean of **Points** points centred on each point (a moving average): smooths without delay. | V |
+| CH1 + CH2, CH1 − CH2 | Sum or difference of the two inputs | V |
+| CH1 × CH2 | Point-by-point product of the two voltages | V² |
+| CH1 ÷ CH2 | Point-by-point ratio. A nonzero numerator divided by less than half a CH2 code in magnitude goes off scale. | Dimensionless |
+| Integral | Signed area under the input from the left edge of the screen | V·s |
+| Derivative | Slope estimated over roughly one screen column | V/s |
+| Low-pass | Second-order Butterworth filter that attenuates frequencies above **Cutoff** | V |
+| High-pass | Second-order Butterworth filter that attenuates DC and frequencies below **Cutoff** | V |
+| Notch 50 Hz, Notch 60 Hz | Estimated mains hum and its second and third harmonics subtracted from the input | V |
+| Average | Moving average over **Points** samples | V |
 
-The one-input operations (Integral to Average) work on the **Input** chosen on the page, CH1 or CH2; only that
-channel has to be on. The page shows only the rows the operation uses: **Input**, **Cutoff** (10 Hz to 1 MHz,
-the filters), **Points** (2 to 1024, the average), then **MATH coupling** (DC or AC: the visible mean removed).
+For the first four operations, enable both channels and disable interleaving. For the others,
+choose **Input** and enable that channel. Interleaved acquisition supports CH1 alone.
 
-## Scale
+Only the relevant controls appear. **Cutoff** runs from 10 Hz to 1 MHz and must be below half the
+sample rate. **Points** runs from 2 to 1024 in powers of two. Use **MATH coupling** to keep the
+DC component or subtract the mean of the visible result.
 
-The filters, the notch and the average keep their input's volts: the MATH V/div steps as before. The product,
-the ratio, the integral and the derivative have units of their own: the scale is a 1-2-5 step of that unit
-chosen to fit, and the scale keys (MATH selected) step its gain. The card shows the unit (V², V/s, V·s).
+## Reading the trace
 
-## Messages on the plot
+Select MATH and use the scale keys to change its vertical scale. The card shows volts per division
+for voltage traces. Product, ratio, integral and derivative use 1–2–5 steps in their own units.
 
-* **MATH: cutoff above half the sample rate**: the filter cannot work at this rate. Choose a lower cutoff or a
-  shorter time/div.
-* **MATH: needs one mains period on screen**: the notch fits the hum on what the screen shows; it needs 20 ms
-  (50 Hz) or 16.7 ms (60 Hz). Lengthen the time/div.
-* **MATH N/A**: an input is off (both for CH1 with CH2, the chosen one otherwise), or the two inputs cannot be
-  combined (as before).
+* Panning changes the integral's starting point. Zooming in can make noise more apparent in the derivative.
+* Low-pass and high-pass filters introduce phase delay. They use up to eight time constants of preceding
+  data, limited to 262,144 samples. Near the start of a record the filter may still be settling.
+* The moving average uses an even window centred half a sample before the displayed point.
+  At a record boundary it repeats the nearest available sample.
+* The notch filter estimates hum over the visible interval. Harmonics at or above 45% of the sample
+  rate are excluded. A mains frequency that drifts from 50 or 60 Hz may leave residual hum.
 
-## Limits
+## If the trace is missing
 
-* Like an analog filter, the low-pass and high-pass delay the signal a little (most near the cutoff). The
-  average and the notch do not.
-* The filters start before the screen's left edge (up to eight time constants, within the record) so the trace
-  is settled when it appears; at the very start of a record they may still settle.
-* The derivative of an 8-bit record is noisy at short time/div; zoom out, or low-pass first (not chained: one
-  operation at a time).
-* The integral starts at zero on the left edge of the screen: panning moves its start.
-* The 50/60 Hz notch assumes the mains frequency is exact; a few tenths of a hertz off leaves a little hum.
+| Plot message | What to do |
+|---|---|
+| MATH N/A | Enable the required input or inputs and check that their calibration is compatible. |
+| MATH: cutoff too high | Lower the cutoff or increase the sample rate by shortening the time per division. |
+| MATH: lengthen the time/div | Show at least one mains period, 20 ms at 50 Hz or 16.7 ms at 60 Hz. |
 
-## For developers
+## Remote control and settings
 
-* `include/openosc/ui/scope/options.hpp`: `Math` (12 operations), `MathFilter` (cutoffs, points). Their two
-  settings are in the padding before `panPpb` (`Options::mathInput`, `mathFilter`): `Options` stays 104 bytes, so
-  the theme slots in SRAM4 and the preferences keep their size. JSON: `"math"` names, `"math_filter": {"input",
-  "cutoff_hz", "points"}` written only when not the defaults.
-* `src/ui/scope/source.cpp`: `Source::prepareMath` (once per projection: warm-up, divisors, the notch's least-squares
-  fit on at most 65536 points) and `Source::mathAt` (stateless for ×, ÷ and d/dt; a state stepped forward for the
-  others, with the last 8 outputs kept for interpolation). `projection.cpp` reads MATH sample by sample with it.
-  No new static RAM: the state lives in the projection's `Source`.
-* Tests: `test/test_math_advanced` (units, ramps, filters' pass and stop bands, notch, average, inputs) and
-  `test/ui_screens` (`scope-math-*`, `display-math-*`). SCPI: `DISP:CONT MATHINPUT | MATHCUTOFF | MATHPOINTS`.
+Use zero-based menu indices with `DISP:CONT`. To apply the 1 kHz low-pass filter to CH1, enable CH1
+and send the following commands.
+
+```text
+DISP:CONT MATH,7
+DISP:CONT MATHINPUT,0
+DISP:CONT MATHCUTOFF,6
+DISP:CONT? MATH
+```
+
+`MATHPOINTS,3` selects 16 samples for Average. The settings file stores the operation name in
+`math` and any non-default filter settings in `math_filter` with `input`, `cutoff_hz` and `points`.
+Older settings use CH1, 1 kHz and 16 samples by default.
+
+The [options](../include/openosc/ui/scope/options.hpp) keep the original storage size.
+[Source](../src/ui/scope/source.cpp) prepares each projection and caches eight outputs for interpolation.
+The notch fit uses every visible sample and computes the basis inner products once per projection.
+See [signal tests](../test/test_math_advanced/test_math_advanced.cpp) and
+[screen tests](../test/ui_screens/main.cpp).

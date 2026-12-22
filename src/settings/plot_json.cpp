@@ -5,14 +5,11 @@ namespace openosc {
 void PlotJson::encode(JsonObject root, const plot::Options &o) {
     static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall", "eye"}, *styles[] = {"vectors", "points", "envelope"};
     static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Eye) + 1, "Every view has its name");
-    static constexpr const char *grids[] = {"full", "major", "axes", "none"},
-                                *math[] = {"off", "add", "subtract", "multiply", "divide", "integral", "derivative", "lowpass", "highpass",
-                                           "notch50", "notch60", "average"};
-    static_assert(sizeof math / sizeof *math == unsigned(plot::Math::Count), "Every MATH operation has its name");
+    static constexpr const char *grids[] = {"full", "major", "axes", "none"};
     root["mode"] = modes[unsigned(o.mode)];
     root["style"] = styles[unsigned(o.style)];
     root["grid"] = grids[unsigned(o.grid)];
-    root["math"] = math[unsigned(o.math)];
+    root["math"] = MathNames[unsigned(o.math)];
     if (!(o.mathView == plot::MathView{})) {
         auto mathView = root.createNestedObject("math_view");
         mathView["position_permille"] = o.mathView.positionPermille;

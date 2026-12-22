@@ -7,7 +7,9 @@
 
 namespace openosc::plot {
 bool Options::valid() const {
-    if (unsigned(mode) > unsigned(Mode::Eye) || !eyeValid() || unsigned(style) > 2 || unsigned(grid) > 3 || math >= Math::Count || mathInput > 1 || mathCutoff() >= MathFilter::CutoffCount || mathPoints() >= MathFilter::PointsCount || !spectrum.valid() || !counter.valid() ||
+    if (unsigned(mode) > unsigned(Mode::Eye) || !eyeValid() || unsigned(style) > 2 || unsigned(grid) > 3 ||
+        math >= Math::Count || mathInput > 1 || mathCutoff() >= MathFilter::CutoffCount || mathPoints() >= MathFilter::PointsCount ||
+        !spectrum.valid() || !counter.valid() ||
         unsigned(reduction)>2 || unsigned(interpolation)>2 || delayLabel >= DelayLabel::Count || !zoom || !zoomOut ||
         zoom > MaximumZoom || panPpb < -PanFull || panPpb > PanFull ||
         (persistenceMs > 10000 && persistenceMs!=InfinitePersistence) ||
@@ -61,8 +63,7 @@ bool Options::sameTransform(const Options &b) const {
         lockTrigger != b.lockTrigger || centerHeldTrigger != b.centerHeldTrigger || usesSquareGrid() != b.usesSquareGrid() ||
         averaging != b.averaging || math != b.math || !(mathView == b.mathView) ||
         (mathOfOne(math) && (mathInput != b.mathInput || mathFilter != b.mathFilter)) ||
-        reduction != b.reduction || interpolation != b.interpolation || !spectrum.same(b.spectrum) ||
-        (mode == Mode::Eye && !eye().sameFold(b.eye())))
+        reduction != b.reduction || interpolation != b.interpolation || !spectrum.same(b.spectrum))
         return false;
     for (unsigned i = 0; i < 2; ++i) {
         const auto &x = channels[i];

@@ -1,6 +1,7 @@
 #include "openosc/ui/scope/painter.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/render_idle.hpp"
+#include "openosc/ui/components/elements.hpp"
 #include "trace_geometry.hpp"
 #include "src/draw/lv_draw_private.h"
 
@@ -108,8 +109,12 @@ void Painter::traces() {
     }
     if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled) { // Why, for the advanced operations.
         const auto issue = model_.mathIssue();
-        const TextId id = issue == 2 ? TextId::PlotMathCutoff : issue == 3 ? TextId::PlotMathPeriod : TextId::PlotMathUnavailable;
-        text(tr(id), 8, 3 + counterHeight_, palette_.math, issue >= 2 ? 240 : 120);
+        const TextId id = issue == MathIssue::Cutoff ? TextId::PlotMathCutoff :
+                          issue == MathIssue::Period ? TextId::PlotMathPeriod : TextId::PlotMathUnavailable;
+        const int width = model_.viewport().width - 16;
+        const char *hint = tr(id);
+        if (ui::Elements::textWidth(hint, 12) > width) hint = tr(id, i18n::Variant::Short);
+        text(hint, 8, 3 + counterHeight_, palette_.math, width);
     }
     if (model_.hasReference())
         text("REF", model_.viewport().width - 28, 3, palette_.reference, 28);

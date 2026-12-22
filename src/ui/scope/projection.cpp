@@ -72,29 +72,33 @@ __attribute__((noinline)) bool pairedMath(scope::FrameView::PairCursor &reader, 
 // Storage: the AXI SRAM that shares the capture arena has no room left.
 int16_t means[3][MaximumWidth];
 } // namespace
-OPENOSC_GD32_HOT_CODE("main") bool
-Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache, Phosphor *light) {
-    Source source(frame, options_, statistics_);
+double Model::mathScaleAtGain(unsigned percent) const {
+    return Source::niceStep(mathAtUnity_ * 100 / percent);
+}
+
+// Keep setup out of the RAM-resident column loop. Interpolation can read
+// neighbouring samples, but the integral and mains fit use the visible span.
+[[gnu::noinline]] void Model::prepareMath(Source &source, const scope::FrameMetadata &metadata) {
     constexpr unsigned math = MathView::TraceIndex;
-    constexpr int DcLimit = 4096, AcLimit = 16384;
-    // Advanced MATH: its span, a little wider for interpolation, and the samples a column covers.
     if (source.enabled(math) && source.advanced()) {
-        const uint32_t samples = frame.metadata().samples;
-        const int64_t start = viewport_.startQ16 >> 16, end = (viewport_.startQ16 + int64_t(viewport_.spanQ16)) >> 16;
-        source.prepareMath(uint32_t(std::clamp<int64_t>(start - 3, 0, samples)), uint32_t(std::clamp<int64_t>(end + 4, 0, samples)),
-                           double(viewport_.spanQ16) / 65536 / std::max<int>(1, viewport_.width));
+        const auto clip = [&](int64_t point) { return uint32_t(std::clamp<int64_t>(point, 0, metadata.samples)); };
+        const uint32_t first = clip(Viewport::floorSample(viewport_.startQ16));
+        const uint32_t last = clip(Viewport::floorSample(viewport_.startQ16 + int64_t(viewport_.spanQ16)) + 1);
+        const double column = double(viewport_.spanQ16) / 65536 / std::max<int>(1, viewport_.width - 1);
+        source.prepareMath(first, last, std::min<double>(column, metadata.samples), std::max<int64_t>(0, viewport_.startQ16) / 65536.);
     }
-    mathIssue_ = uint8_t(source.mathIssue());
+    mathIssue_ = source.mathIssue();
     mathUnit_ = source.mathUnit();
-    const bool removeDc = source.enabled(math) && options_.mathView.removeDc;
+    mathPerDivision_ = 0; mathScaleStep_ = 0;
     if (source.enabled(math)) {
         const int divisions = PlotFrame::verticalDivisions(options_.usesSquareGrid());
         const auto &view = options_.mathView;
-        const auto &input = frame.metadata().channels[source.mathReference()];
-        double divisionQ8 = source.mathDivisionQ8(divisions) * 100 / view.gainPercent;
+        const auto &input = metadata.channels[source.mathReference()];
+        const double base = source.mathDivisionQ8(divisions);
+        double divisionQ8 = base * 100 / view.gainPercent;
         if (!mathInVolts(options_.math)) { // A unit of its own: 1-2-5 steps of it, the gain stepping them.
-            mathScaleStep_ = 0;
-            mathPerDivision_ = Source::niceStep(divisionQ8 * source.mathUnitPerQ8());
+            mathAtUnity_ = base * source.mathUnitPerQ8();
+            mathPerDivision_ = mathScaleAtGain(view.gainPercent);
             divisionQ8 = mathPerDivision_ / source.mathUnitPerQ8();
         } else if (input.calibrated) {
             const double voltsPerQ8 = input.voltsPerCode / 256;
@@ -103,11 +107,19 @@ Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, cons
             mathPerDivision_ = inputVolts * input.probeNumerator / input.probeDenominator;
             divisionQ8 = inputVolts / voltsPerQ8;
         } else {
-            mathScaleStep_ = 0;
             mathPerDivision_ = divisionQ8 / 256;
         }
         axes_[math].configureMath(divisionQ8, view.positionPermille, viewport_.height, divisions);
     }
+}
+
+OPENOSC_GD32_HOT_CODE("main") bool
+Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache, Phosphor *light) {
+    Source source(frame, options_, statistics_);
+    constexpr unsigned math = MathView::TraceIndex;
+    constexpr int DcLimit = 4096, AcLimit = 16384;
+    prepareMath(source, frame.metadata());
+    const bool removeDc = source.enabled(math) && options_.mathView.removeDc;
     int64_t mathSum = 0;
     uint32_t mathPoints = 0;
     // Columns reduced ahead (ColumnCache, while the display waited) for this frame and window.

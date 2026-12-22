@@ -67,13 +67,10 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
     for (auto &c : o.channels) c.densityDuration = 0; // Older plots use Auto.
     static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall", "eye"}, *styles[] = {"vectors", "points", "envelope"};
     static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Eye) + 1, "Every view has its name");
-    static constexpr const char *grids[] = {"full", "major", "axes", "none"},
-                                *math[] = {"off", "add", "subtract", "multiply", "divide", "integral", "derivative", "lowpass", "highpass",
-                                           "notch50", "notch60", "average"};
-    static_assert(sizeof math / sizeof *math == unsigned(plot::Math::Count), "Every MATH operation has its name");
+    static constexpr const char *grids[] = {"full", "major", "axes", "none"};
     static constexpr const char *reductions[]={"peak","mean","auto"}, *interpolations[]={"linear","sinc","spline"};
     if (!choice(object, "mode", o.mode, modes) || !choice(object, "style", o.style, styles) ||
-        !choice(object, "grid", o.grid, grids) || !choice(object, "math", o.math, math) ||
+        !choice(object, "grid", o.grid, grids) || !choice(object, "math", o.math, MathNames) ||
         !choice(object,"reduction",o.reduction,reductions) || !choice(object,"interpolation",o.interpolation,interpolations) ||
         !integer(object, "zoom", o.zoom) || !integer(object, "zoom_out", o.zoomOut) || !pan(object, o.panPpb) ||
         !choice(object, "delay_label", o.delayLabel, DelayLabels) || !legacyTriggerPosition(object) ||

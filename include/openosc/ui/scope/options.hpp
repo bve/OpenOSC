@@ -16,6 +16,7 @@ enum class DelayLabel : uint8_t { Off, Auto, Always, Count };
 // integrated, differentiated, filtered (low-pass, high-pass at Options::mathCutoff), cleared of mains hum
 // (50 or 60 Hz and two harmonics) or averaged over Options::mathPoints points.
 enum class Math : uint8_t { Off, Add, Subtract, Multiply, Divide, Integral, Derivative, LowPass, HighPass, Notch50, Notch60, Average, Count };
+enum class MathIssue : uint8_t { None, Inputs, Cutoff, Period };
 inline constexpr bool mathOfBoth(Math m) { return m == Math::Add || m == Math::Subtract || m == Math::Multiply || m == Math::Divide; }
 inline constexpr bool mathOfOne(Math m) { return m >= Math::Integral && m < Math::Count; }
 // Its trace in its input's volts (filters, notch, average), or in a unit of its own (V², ratio, V·s, V/s).
@@ -25,6 +26,7 @@ struct MathFilter {
     static constexpr uint32_t CutoffsHz[] = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000};
     static constexpr uint16_t Points[] = {2, 4, 8, 16, 32, 64, 128, 256, 512, 1024};
     static constexpr unsigned CutoffCount = sizeof CutoffsHz / sizeof *CutoffsHz, PointsCount = sizeof Points / sizeof *Points;
+    static_assert(CutoffCount <= 16 && PointsCount <= 16, "Both MATH indices must fit four bits");
     static constexpr unsigned DefaultCutoff = 6, DefaultPoints = 3; // 1 kHz, 16 points.
     static constexpr uint8_t DefaultPacked = uint8_t(DefaultCutoff | DefaultPoints << 4);
 };
@@ -223,6 +225,7 @@ struct Options {
     // nibble, the average's points index in the high one (MathFilter).
     uint8_t mathInput = 0;
     uint8_t mathFilter = MathFilter::DefaultPacked;
+    unsigned mathReference() const { return mathOfOne(math) ? mathInput : 0; }
     unsigned mathCutoff() const { return mathFilter & 15U; }
     void mathCutoff(unsigned i) { mathFilter = uint8_t((mathFilter & 0xf0) | (i & 15U)); }
     unsigned mathPoints() const { return mathFilter >> 4; }

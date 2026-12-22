@@ -5030,8 +5030,8 @@
         "controls_math_derivative": "مشتق",
         "controls_math_low_pass": "پایین‌گذر",
         "controls_math_high_pass": "بالاگذر",
-        "controls_math_notch50": "حذف ۵۰ هرتز",
-        "controls_math_notch60": "حذف ۶۰ هرتز",
+        "controls_math_notch50": "حذف 50 هرتز",
+        "controls_math_notch60": "حذف 60 هرتز",
         "controls_math_average": "میانگین",
         "plot_math_cutoff": {
             "full": "MATH: فرکانس قطع خیلی بالا",
