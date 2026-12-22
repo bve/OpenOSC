@@ -1272,6 +1272,12 @@ int main(int argc, char **argv) {
             mathShot("scope-math-integral", plot::Math::Integral, 7);
             mathShot("scope-math-derivative", plot::Math::Derivative, 7);
             mathShot("scope-math-notch-short", plot::Math::Notch50, 7);
+            view.waveform().held(true);
+            begin("scope-math-notch-gen");
+            view.scopeGenerator(fftOutput, true);
+            shot(display);
+            if (!*view.waveform().note() || view.waveform().model().mathIssue() != plot::MathIssue::Period) return 1;
+            view.waveform().held(false);
             mathShot("scope-math-cutoff", plot::Math::HighPass, plot::MathFilter::CutoffCount - 1);
             view.scopeContext(0, plot::Focus::Scale);
             plot::Controls mathControls;

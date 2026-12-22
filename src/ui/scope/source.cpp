@@ -57,6 +57,7 @@ Source::Source(const scope::FrameView &frame, const Options &options, Statistics
     const double u = volts ? r.voltsPerCode / 256 * r.probeNumerator / r.probeDenominator : 1.0 / 256;
     unitPerQ8_ = u;
     unit_ = volts ? "V" : "cnt";
+    if (op_ == Math::Multiply || op_ == Math::Divide) scale_ = double(combination_.ratioQ24) / 16777216;
     if (op_ == Math::Multiply) { unitPerQ8_ = 32768 * u * u; unit_ = volts ? "V\xc2\xb2" : "cnt\xc2\xb2"; }
     else if (op_ == Math::Divide) { unitPerQ8_ = 1.0 / 4096; unit_ = ""; }
 }
@@ -84,10 +85,11 @@ bool solve(double (&a)[NotchTerms][NotchTerms], double (&b)[NotchTerms], unsigne
     }
     return true;
 }
-// The sines and cosines of the fundamental and its 2nd and 3rd harmonics (six values) from the fundamental's.
-void harmonics(double s, double c, double *out) {
-    out[0] = s; out[1] = c; out[2] = 2 * s * c; out[3] = c * c - s * s;
-    out[4] = s * (3 - 4 * s * s); out[5] = c * (4 * c * c - 3);
+// Round directly to a trace code. A 64-bit library conversion for each sample is expensive on M7.
+inline int32_t roundedQ8(double value) {
+    if (value >= Source::MathLimitQ8) return Source::MathLimitQ8;
+    if (value <= -Source::MathLimitQ8) return -Source::MathLimitQ8;
+    return int32_t(value + (value < 0 ? -0.5 : 0.5));
 }
 } // namespace
 double Source::niceStep(double wanted) {
@@ -106,16 +108,6 @@ int32_t Source::rawQ8(uint32_t index, unsigned channel) const {
 }
 double Source::span(unsigned channel) const {
     return std::max(std::abs(-32768.0 - zeroQ8_[channel]), std::abs(32512.0 - zeroQ8_[channel]));
-}
-void Source::advanceNotch(uint32_t index) {
-    const double next = sin_ * turnCos_ + cos_ * turnSin_;
-    cos_ = cos_ * turnCos_ - sin_ * turnSin_;
-    sin_ = next;
-    if (!(index & 4095)) {
-        const double length = std::sqrt(sin_ * sin_ + cos_ * cos_);
-        sin_ /= length;
-        cos_ /= length;
-    }
 }
 // The span the projection reads ([first, last) points, `columnSamples` of them a column): the filters' warm-up,
 // the integral's start and divisor, the derivative's step, the notch's fit. False: no trace (mathIssue()).
@@ -155,52 +147,90 @@ bool Source::prepareMath(uint32_t first, uint32_t last, double columnSamples, do
         warmup_ = uint32_t(std::min(262144.0, std::ceil(8 * fs / (2 * Pi * fc)))); // Eight time constants.
         break;
     }
-    case Math::Notch50: case Math::Notch60: { // Mains hum and its 2nd and 3rd harmonics, fitted on screen.
-        const double f0 = op_ == Math::Notch50 ? 50 : 60;
-        omega_ = 2 * Pi * f0 / fs;
-        turnSin_ = std::sin(omega_); turnCos_ = std::cos(omega_);
-        if (last_ - first_ < fs / f0) { enabled_[2] = false; issue_ = MathIssue::Period; return false; }
-        // Keep the harmonics clear of Nyquist. Fit every sample so that a high-frequency input
-        // cannot alias to the mains frequency on long records.
-        unsigned orders = 0;
-        while (orders < 3 && (orders + 1) * f0 < 0.45 * fs) ++orders;
-        if (!orders) { enabled_[2] = false; issue_ = MathIssue::Cutoff; return false; }
-        const unsigned n = 1 + 2 * orders;
-        double a[NotchTerms][NotchTerms]{}, b[NotchTerms]{}, basis[NotchTerms]{1};
-        // At the centre of the interval the sine and cosine columns are orthogonal. Compute the
-        // remaining inner products once from finite cosine sums instead of a matrix per sample.
-        double sums[NotchTerms]{double(last_ - first_)};
-        for (unsigned k = 1; k <= 2 * orders; ++k) {
-            const double half = k * omega_ / 2;
-            sums[k] = std::sin(half * sums[0]) / std::sin(half);
-        }
-        a[0][0] = sums[0];
-        for (unsigned j = 1; j <= orders; ++j) {
-            a[0][2 * j] = a[2 * j][0] = sums[j];
-            for (unsigned k = 1; k <= orders; ++k) {
-                const double diff = sums[j > k ? j - k : k - j];
-                a[2 * j - 1][2 * k - 1] = (diff - sums[j + k]) / 2;
-                a[2 * j][2 * k] = (diff + sums[j + k]) / 2;
-            }
-        }
-        const double angle = notchAngle(first_);
-        sin_ = std::sin(angle); cos_ = std::cos(angle);
-        for (uint32_t i = first_; i < last_; ++i) {
-            harmonics(sin_, cos_, basis + 1);
-            const double x = rawQ8(i, input_);
-            for (unsigned r = 0; r < n; ++r) b[r] += basis[r] * x;
-            advanceNotch(i);
-        }
-        if (!solve(a, b, n)) { enabled_[2] = false; issue_ = MathIssue::Period; return false; }
-        for (unsigned k = 0; k < 6; ++k) harmonic_[k] = k + 1 < n ? b[k + 1] : 0;
-        break;
-    }
+    case Math::Notch50: case Math::Notch60: return prepareNotch(fs);
     case Math::Average:
         window_ = MathFilter::Points[std::min<unsigned>(options_.mathPoints(), MathFilter::PointsCount - 1)];
         break;
     default: break;
     }
     return true;
+}
+bool Source::prepareNotch(double fs) {
+    const double f0 = op_ == Math::Notch50 ? 50 : 60;
+    omega_ = 2 * Pi * f0 / fs;
+    if (last_ - first_ < fs / f0) { enabled_[2] = false; issue_ = MathIssue::Period; return false; }
+    // Keep the harmonics clear of Nyquist. Fit every sample so that a high-frequency input
+    // cannot alias to the mains frequency on long records.
+    unsigned orders = 0;
+    while (orders < 3 && (orders + 1) * f0 < 0.45 * fs) ++orders;
+    if (!orders) { enabled_[2] = false; issue_ = MathIssue::Cutoff; return false; }
+    const unsigned n = 1 + 2 * orders;
+    double a[NotchTerms][NotchTerms]{}, b[NotchTerms]{};
+    // At the centre of the interval the sine and cosine columns are orthogonal. Compute the
+    // remaining inner products once from finite cosine sums instead of a matrix per sample.
+    double sums[NotchTerms]{double(last_ - first_)};
+    for (unsigned k = 1; k <= 2 * orders; ++k) {
+        const double half = k * omega_ / 2;
+        sums[k] = std::sin(half * sums[0]) / std::sin(half);
+    }
+    a[0][0] = sums[0];
+    for (unsigned j = 1; j <= orders; ++j) {
+        a[0][2 * j] = a[2 * j][0] = sums[j];
+        for (unsigned k = 1; k <= orders; ++k) {
+            const double diff = sums[j > k ? j - k : k - j];
+            a[2 * j - 1][2 * k - 1] = (diff - sums[j + k]) / 2;
+            a[2 * j][2 * k] = (diff + sums[j + k]) / 2;
+        }
+    }
+    // Use differences for the Goertzel recurrence. 4 sin²(w/2) retains precision even
+    // when the window contains just one cycle across hundreds of thousands of samples.
+    for (unsigned k = 0; k < 3; ++k) {
+        const double half = std::sin((k + 1) * omega_ / 2);
+        hum_[k] = {4 * half * half};
+    }
+    double dc = 0;
+    const auto accumulate = [&](int32_t code) {
+        const double x = code;
+        dc += x;
+        hum_[0].advance(x);
+        hum_[1].advance(x);
+        hum_[2].advance(x);
+    };
+    if (layout_ == scope::Layout::InterleavedCh1) {
+        // The ordinary cursor would discard the fractional interleave correction.
+        for (uint32_t i = first_; i < last_; ++i) accumulate(rawQ8(i, input_));
+    } else {
+        auto cursor = frame_.cursor(scope::Channel(input_), first_);
+        cursor.run(last_ - first_, [&](int16_t code) { accumulate(code * 256 - zeroQ8_[input_]); });
+    }
+    b[0] = dc;
+    for (unsigned k = 0; k < orders; ++k) {
+        // The final resonator state references the last sample. Rotate it to the same
+        // centre as the normal matrix, keeping the sign of the sine column.
+        const auto &h = hum_[k];
+        const double previous = h.value - h.delta;
+        const double real = h.delta + 0.5 * h.factor * previous;
+        const double imag = std::sin((k + 1) * omega_) * previous;
+        const double angle = (k + 1) * notchAngle(last_ - 1);
+        const double c = std::cos(angle), s = std::sin(angle);
+        b[2 * k + 1] = s * real - c * imag;
+        b[2 * k + 2] = c * real + s * imag;
+    }
+    if (!solve(a, b, n)) { enabled_[2] = false; issue_ = MathIssue::Period; return false; }
+    for (unsigned k = 0; k < orders; ++k) {
+        hum_[k].sine = b[2 * k + 1];
+        hum_[k].cosine = b[2 * k + 2];
+    }
+    return true;
+}
+void Source::seedNotch(uint32_t index) {
+    for (unsigned k = 0; k < 3; ++k) {
+        auto &h = hum_[k];
+        const auto signal = [&](double a) { return h.sine * std::sin(a) + h.cosine * std::cos(a); };
+        const double angle = (k + 1) * notchAngle(index);
+        h.value = signal(angle);
+        h.delta = h.value - signal(angle - (k + 1) * omega_);
+    }
 }
 // The state again from Kept - 1 points before `index`, so every output kept_ holds afterwards is valid
 // (interpolation reads a few points back).
@@ -219,7 +249,7 @@ void Source::restart(uint32_t index) {
             for (uint32_t k = e0; k > start; --k) area -= (double(rawQ8(k - 1, input_)) + rawQ8(k, input_)) / 2;
         }
         sum_ = area; x1_ = rawQ8(start, input_);
-        kept_[start % Kept] = Combination::clamp(std::llround(std::clamp(area * scale_, -2e9, 2e9)));
+        kept_[start % Kept] = roundedQ8(area * scale_);
         next_ = start + 1; started_ = true;
         return;
     }
@@ -229,7 +259,7 @@ void Source::restart(uint32_t index) {
         x1_ = x2_ = x; y1_ = y2_ = op_ == Math::LowPass ? x : 0; // Settled on the first point.
         break;
     }
-    case Math::Notch50: case Math::Notch60: sin_ = std::sin(notchAngle(start)); cos_ = std::cos(notchAngle(start)); break;
+    case Math::Notch50: case Math::Notch60: seedNotch(start); break;
     case Math::Average: {
         sum_ = 0;
         const int64_t from = int64_t(start) - window_ / 2;
@@ -252,12 +282,9 @@ int32_t Source::step(uint32_t n) {
         break;
     }
     case Math::Notch50: case Math::Notch60: {
-        double h[6];
-        harmonics(sin_, cos_, h);
-        double hum = 0;
-        for (unsigned k = 0; k < 6; ++k) hum += harmonic_[k] * h[k];
-        y = rawQ8(n, input_) - hum;
-        advanceNotch(n);
+        if (!(n & 4095)) seedNotch(n); // Bound round-off across long runs.
+        y = rawQ8(n, input_) - (hum_[0].value + hum_[1].value + hum_[2].value);
+        for (auto &h : hum_) h.advance(0);
         break;
     }
     case Math::Average: {
@@ -268,25 +295,25 @@ int32_t Source::step(uint32_t n) {
     }
     default: break;
     }
-    return Combination::clamp(std::llround(std::clamp(y, -2e9, 2e9)));
+    return roundedQ8(y);
 }
 int32_t Source::mathAt(uint32_t index) {
     switch (op_) {
     case Math::Multiply: { // CH2 in CH1's codes without rounding it first: a coarser CH2 keeps its exact steps.
-        const double a = rawQ8(index, 0), b = double(rawQ8(index, 1)) * double(combination_.ratioQ24) / 16777216;
-        return Combination::clamp(std::llround(std::clamp(a * b / 32768, -2e9, 2e9)));
+        const double a = rawQ8(index, 0), b = rawQ8(index, 1) * scale_;
+        return roundedQ8(a * b / 32768);
     }
     case Math::Divide: {
         // The divisor within half of its own code of zero (on its own range, before the ratio): saturated.
-        const int64_t a = rawQ8(index, 0), second = rawQ8(index, 1);
-        if (std::llabs(second) < 128) return a == 0 ? 0 : a > 0 ? MathLimitQ8 : -MathLimitQ8;
-        const double ratio = double(a) * 4096 * 16777216 / (double(second) * double(combination_.ratioQ24));
-        return Combination::clamp(std::llround(std::clamp(ratio, -2e9, 2e9)));
+        const int32_t a = rawQ8(index, 0), second = rawQ8(index, 1);
+        if (std::abs(second) < 128) return a == 0 ? 0 : a > 0 ? MathLimitQ8 : -MathLimitQ8;
+        const double ratio = double(a) * 4096 / (second * scale_);
+        return roundedQ8(ratio);
     }
     case Math::Derivative: {
         const uint32_t lo = index >= half_ ? index - half_ : 0, hi = std::min(index + half_, count_ - 1);
         if (hi <= lo) return 0;
-        return Combination::clamp(std::llround(double(rawQ8(hi, input_) - rawQ8(lo, input_)) * (2.0 * half_ / (hi - lo)) * scale_));
+        return roundedQ8(double(rawQ8(hi, input_) - rawQ8(lo, input_)) * (2.0 * half_ / (hi - lo)) * scale_);
     }
     default: break;
     }

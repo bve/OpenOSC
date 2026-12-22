@@ -4,6 +4,7 @@
 #include "openosc/ui/components/elements.hpp"
 #include "trace_geometry.hpp"
 #include "src/draw/lv_draw_private.h"
+#include <algorithm>
 
 namespace openosc::plot {
 namespace {
@@ -111,10 +112,11 @@ void Painter::traces() {
         const auto issue = model_.mathIssue();
         const TextId id = issue == MathIssue::Cutoff ? TextId::PlotMathCutoff :
                           issue == MathIssue::Period ? TextId::PlotMathPeriod : TextId::PlotMathUnavailable;
-        const int width = model_.viewport().width - 16;
+        const int top = std::max(counterHeight_, noteHeight_);
+        const int width = model_.viewport().width - 16 - (model_.hasReference() && !top ? 28 : 0);
         const char *hint = tr(id);
         if (ui::Elements::textWidth(hint, 12) > width) hint = tr(id, i18n::Variant::Short);
-        text(hint, 8, 3 + counterHeight_, palette_.math, width);
+        text(hint, 8, 3 + top, palette_.math, width);
     }
     if (model_.hasReference())
         text("REF", model_.viewport().width - 28, 3, palette_.reference, 28);

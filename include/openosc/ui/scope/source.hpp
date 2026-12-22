@@ -73,7 +73,8 @@ private:
     int32_t rawQ8(uint32_t index, unsigned channel) const; // One input's code in Q8, less its zero.
     [[gnu::noinline]] int32_t step(uint32_t index);        // The stateful operations' next output.
     [[gnu::noinline]] void restart(uint32_t index);
-    void advanceNotch(uint32_t index);
+    [[gnu::noinline]] bool prepareNotch(double fs);
+    void seedNotch(uint32_t index);
     double notchAngle(uint32_t index) const { return omega_ * (index - (double(first_) + last_ - 1) * 0.5); }
     double span(unsigned channel) const; // The largest |rawQ8| of an input: its ADC span less its zero.
     bool advanced_ = false;
@@ -88,9 +89,17 @@ private:
     double edge_ = 0;            // Integral: the left edge's record position.
     double b0_ = 1, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0; // The biquad.
     double x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0, sum_ = 0;
-    double omega_ = 0, harmonic_[6]{};  // Notch: the mains' angle a sample, and its fitted sines and cosines.
-    double sin_ = 0, cos_ = 1;          // ... at next_.
-    double turnSin_ = 0, turnCos_ = 1;  // ... and their rotation by one sample.
+    // A second-order resonator per mains harmonic. With an input it evaluates a Goertzel
+    // sum. Without one it generates the fitted sinusoid for subtraction.
+    struct Harmonic {
+        double factor = 0, value = 0, delta = 0, sine = 0, cosine = 0;
+        void advance(double input) {
+            delta += input - factor * value;
+            value += delta;
+        }
+    };
+    double omega_ = 0;
+    Harmonic hum_[3]{};
     uint32_t next_ = 0;                 // The index the state's next output is for (0 with none yet).
     bool started_ = false;
     static constexpr unsigned Kept = 8;

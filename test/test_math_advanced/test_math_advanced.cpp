@@ -270,6 +270,25 @@ void test_long_notch_does_not_alias_high_frequencies_into_mains() {
     TEST_ASSERT_TRUE(worst < 2.5);
 }
 
+void test_single_mains_cycle_at_maximum_depth() {
+    constexpr uint32_t count = 524288;
+    const Record r(count, 50 * count, [](uint32_t) { return 0.0; }, [](uint32_t i) {
+        const double a = 2 * Pi * i / count;
+        return -27 + 45 * std::sin(a) - 11 * std::cos(2 * a) + 14 * std::sin(3 * a + 0.8);
+    });
+    Statistics st;
+    auto frame = r.view();
+    auto o = with(Math::Notch50, 1);
+    Source source(frame, o, st);
+    TEST_ASSERT_TRUE(source.prepareMath(0, count, 1748));
+    double worst = 0;
+    for (uint32_t i = 0; i < count; ++i)
+        worst = std::max(worst, std::fabs(source.mathAt(i) / 256.0 + 27));
+    TEST_ASSERT_TRUE(worst < 1.0);
+    TEST_ASSERT_INT_WITHIN(256, -27 * 256, source.mathAt(17));
+    TEST_ASSERT_INT_WITHIN(256, -27 * 256, source.mathAt(count - 1));
+}
+
 void test_interleaved_math_at_interpolated_positions() {
     scope::FrameMetadata m;
     m.samples = m.ring = 64;
@@ -311,6 +330,7 @@ int main(int, char **) {
     RUN_TEST(test_notch_keeps_what_its_aliases_would_remove);
     RUN_TEST(test_notch60_preserves_dc_over_a_fractional_period_window);
     RUN_TEST(test_long_notch_does_not_alias_high_frequencies_into_mains);
+    RUN_TEST(test_single_mains_cycle_at_maximum_depth);
     RUN_TEST(test_interleaved_math_at_interpolated_positions);
     return UNITY_END();
 }
