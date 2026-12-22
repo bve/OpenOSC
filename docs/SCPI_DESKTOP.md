@@ -172,9 +172,10 @@ without them shows THD. The readout follows the FFT window and averaging
 settings. With the Rectangular window, the fundamental must fall on an FFT bin.
 THD+N and SINAD need the Hann, Blackman or Rectangular window, and a fundamental
 inside the band. Hamming's sidelobes would add the fundamental's leakage to the
-noise. The 8-bit ADC's quantization noise limits SINAD to about 50 dB for a
-full-scale tone and 6 dB less for each halving of its amplitude. Decimation
-lowers that floor somewhat. Fill the screen with the tone, but keep it from clipping:
+noise. The 8-bit ADC's own distortion limits SINAD to about 50 dB for a tone
+that fills the screen and about 6 dB less for each halving of its amplitude.
+Its harmonics stay at a fixed size in codes, so a timebase with more decimation
+barely helps. Fill the screen with the tone, but keep it from clipping:
 a vertical offset moves the trace toward one edge, and even slight clipping raises
 THD+N tenfold. A tone that reaches full scale shows `--`.
 
