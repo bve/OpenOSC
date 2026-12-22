@@ -7,7 +7,7 @@ namespace {
 // The triangle rasterizer centers a tip between columns. This alpha mask centers it on the guide's pixel.
 constexpr int PositionHalfWidth = 4;
 constexpr int PositionWidth = 2 * PositionHalfWidth + 1;
-constexpr int PositionHeight = 7;
+constexpr int PositionHeight = PlotFrame::TriggerHeight;
 constexpr uint8_t PositionAlpha[] = {
     128, 255, 255, 255, 255, 255, 255, 255, 128,
       0, 232, 255, 255, 255, 255, 255, 232,   0,
@@ -80,8 +80,8 @@ void Painter::markers() {
         if (traces[math].clippedBottom) text("v", w - 36, h - 13 - bottomInset_, palette_.math, 12);
     }
     const unsigned source = unsigned(model_.triggerChannel());
-    if (model_.metadata().rolling || !o.showTrigger || !model_.metadata().channels[source].enabled || !o.channels[source].visible)
-        return;
+    if (!model_.triggerMarkersVisible()) return;
+    const bool guides = model_.triggerLinesEnabled();
     const auto color = palette_.triggerColor(source); // The Trigger role, else the source channel's colour.
     // Trigger level: right margin, pointing at the plot edge.
     const int right = w + 1, outer = w + PlotFrame::Right;
@@ -90,7 +90,7 @@ void Painter::markers() {
     if (y < 0) triangle({int16_t(right), int16_t(offPlotHeight)}, {int16_t(outer), int16_t(offPlotHeight)}, {int16_t((right + outer) / 2), 0}, color);
     else if (y > h) triangle({int16_t(right), int16_t(h - offPlotHeight)}, {int16_t(outer), int16_t(h - offPlotHeight)}, {int16_t((right + outer) / 2), int16_t(h)}, color);
     else {
-        line(0, y, w, y, color, 65, true);
+        if (guides) line(0, y, w, y, color, 65, true);
         const int half = trigger_.pulse ? 7 : 4; // A press against a limit: taller, still only in the margin.
         triangle({int16_t(outer), int16_t(y - half)}, {int16_t(right), int16_t(y)}, {int16_t(outer), int16_t(y + half)}, color);
     }
@@ -103,7 +103,7 @@ void Painter::markers() {
     if (x < 0) triangle({6, 0}, {6, PositionHeight}, {0, PositionHeight / 2}, markerColor);
     else if (x > w) triangle({int16_t(w - 6), 0}, {int16_t(w - 6), PositionHeight}, {int16_t(w), PositionHeight / 2}, markerColor);
     else {
-        line(x, 0, x, h, color, 55, true);
+        if (guides) line(x, 0, x, h, color, 55, true);
         lv_draw_image_dsc_t marker;
         lv_draw_image_dsc_init(&marker);
         marker.src = &PositionImage;
@@ -139,9 +139,22 @@ void Painter::zeroTag(unsigned c, int zero, int centre, int h) {
     const int left = -PlotFrame::Left, half = PlotFrame::TagHeight / 2, tip = left + PlotFrame::TagWidth;
     fill({area_.x1 + left, area_.y1 + centre - half, area_.x1 + tip - 1, area_.y1 + centre + half}, color);
     // The digit: TagDigits' raster, centred (two tag pixels on each side), one fill per run.
-    static constexpr uint8_t plus[] = {0b1010000, 0b1110010, 0b1110111, 0b1010010, 0b1010000};
-    static constexpr uint8_t minus[] = {0b1010000, 0b1110000, 0b1110111, 0b1010000, 0b1010000};
-    const auto &glyph = model_.options().math == Math::Add ? plus : minus;
+    // "M" and the operation's sign (docs/SCOPE_MATH.md): + - x / integral d L H N A.
+    static constexpr uint8_t glyphs[][5] = {
+        {0b1010000, 0b1110000, 0b1110111, 0b1010000, 0b1010000},  // Off (unused)
+        {0b1010000, 0b1110010, 0b1110111, 0b1010010, 0b1010000},  // +
+        {0b1010000, 0b1110000, 0b1110111, 0b1010000, 0b1010000},  // -
+        {0b1010000, 0b1110101, 0b1110010, 0b1010101, 0b1010000},  // x
+        {0b1010010, 0b1110000, 0b1110111, 0b1010000, 0b1010010},  // ÷
+        {0b1010011, 0b1110010, 0b1110010, 0b1010010, 0b1010110},  // integral
+        {0b1010001, 0b1110001, 0b1110111, 0b1010101, 0b1010111},  // d
+        {0b1010100, 0b1110100, 0b1110100, 0b1010100, 0b1010111},  // L (low-pass)
+        {0b1010101, 0b1110101, 0b1110111, 0b1010101, 0b1010101},  // H (high-pass)
+        {0b1010000, 0b1110110, 0b1110101, 0b1010101, 0b1010101},  // n (notch 50)
+        {0b1010000, 0b1110110, 0b1110101, 0b1010101, 0b1010101},  // n (notch 60)
+        {0b1010010, 0b1110101, 0b1110111, 0b1010101, 0b1010101}}; // A (average)
+    static_assert(sizeof glyphs / sizeof *glyphs == unsigned(Math::Count));
+    const auto &glyph = glyphs[unsigned(model_.options().math) < unsigned(Math::Count) ? unsigned(model_.options().math) : 2];
     const int width = math ? 7 : TagDigits::Width, height = math ? 5 : TagDigits::Height;
     const int x0 = left + (PlotFrame::TagWidth - width) / 2, y0 = centre - height / 2;
     const uint32_t ink = palette_.tagInk(color);

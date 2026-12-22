@@ -3,6 +3,12 @@
 #include <cmath>
 
 namespace openosc::plot {
+namespace {
+int64_t panOffset(int64_t record, int64_t pan) {
+    // Split the product so a full record times the pan in parts per billion fits in int64.
+    return record / Options::PanFull * pan + record % Options::PanFull * pan / Options::PanFull;
+}
+}
 bool Viewport::calculate(const scope::FrameMetadata &m, const Options &o, unsigned w, unsigned h, uint32_t phase) {
     if (w < 2 || h < 2 || w > MaximumWidth || h > MaximumHeight) return false;
     const uint64_t requested = requestedSpanQ16(m, o);
@@ -22,8 +28,7 @@ bool Viewport::calculate(const scope::FrameMetadata &m, const Options &o, unsign
     const bool centered = o.centerHeldTrigger && o.lockTrigger && (o.mode == Mode::Time || o.mode == Mode::SpectrumOverlay) &&
                           !m.rolling && (m.triggered || m.pretriggerKnown);
     const int64_t origin = anchored ? int64_t(m.triggerShift) * 65536 : 0;
-    const int64_t full = int64_t(record), pan = o.panPpb; // record < 2^37: both products fit int64.
-    startQ16 = origin + full / Options::PanFull * pan + full % Options::PanFull * pan / Options::PanFull;
+    startQ16 = origin + panOffset(int64_t(record), o.panPpb);
     if (m.rolling) startQ16+=int64_t(m.samples-1)*65536-int64_t(spanQ16);
     phaseQ16 = 0;
     if (o.lockTrigger && m.triggered) {
@@ -63,15 +68,25 @@ void Viewport::rollGrid(const scope::FrameMetadata &m) {
     gridRemainder = int16_t(boundary % width);
     startQ16 += int64_t(boundary / width - past);
 }
-uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
-    if (!m.valid() || !o.valid()) return 0;
+namespace {
+constexpr uint64_t OneIntervalQ16 = 1ULL << 16;
+// Both the projection and the Scale card use the same rounding, including the zoom ratio.
+uint64_t rawSpanQ16(const scope::FrameMetadata &m, const Options &o) {
     // A held record may be shown at the next capture's time/div (Options::heldTimebaseNs); the
     // record's own timebase and sample rate stay what they are.
     const uint64_t timebase = m.timebaseNs && o.heldTimebaseNs ? o.heldTimebaseNs : m.timebaseNs;
     const uint64_t fullSpan = timebase
         ? uint64_t(std::llround(timebase/100000000.0*m.samplesPerSecond.value()*65536))
         : uint64_t(m.samples-1)<<16;
-    return std::max<uint64_t>(65536, fullSpan * o.zoomOut / o.zoom);
+    return fullSpan * o.zoomOut / o.zoom;
+}
+} // namespace
+uint64_t Viewport::requestedSpanQ16(const scope::FrameMetadata &m, const Options &o) {
+    if (!m.valid() || !o.valid()) return 0;
+    return std::max(OneIntervalQ16, rawSpanQ16(m, o));
+}
+bool Viewport::sampleLimited(const scope::FrameMetadata &m, const Options &o) const {
+    return spanQ16 == OneIntervalQ16 && o.zoom && rawSpanQ16(m, o) < OneIntervalQ16;
 }
 bool Viewport::phased(const scope::FrameMetadata &m, const Options &o) const {
     return o.lockTrigger && m.triggered && (o.mode == Mode::Time || o.mode == Mode::SpectrumOverlay) && !aggregates();
@@ -86,6 +101,14 @@ uint64_t Viewport::place(const scope::FrameMetadata &m, uint32_t point) const {
     if (m.samples < 2) return 0;
     const uint64_t last = m.samples - 1, index = std::min<uint64_t>(point, last);
     return spanQ16 / last * index + spanQ16 % last * index / last;
+}
+int Viewport::pretriggerX(const scope::FrameMetadata &m, const Options &o, uint32_t point) const {
+    if (!o.lockTrigger) return sampleX(point);
+    const int64_t record = int64_t(m.samples - 1) << 16;
+    Viewport next = *this;
+    next.startQ16 = panOffset(record, o.panPpb) + (int64_t(point) << 16) - int64_t(place(m, point));
+    if (o.zoomOut > 1) next.startQ16 = std::clamp<int64_t>(next.startQ16, 0, record - int64_t(spanQ16));
+    return next.sampleX(point);
 }
 void Viewport::column(unsigned x, uint32_t samples, uint32_t &first, uint32_t &last) const {
     const uint64_t length = spanQ16 + 65536;

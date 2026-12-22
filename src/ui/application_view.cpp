@@ -21,9 +21,11 @@ constexpr uint32_t AdjustmentDuration = 1250;
 void ApplicationView::build(const Theme &theme) {
     const auto shell = host_.shell(); // A rebuild: the screen in front, restored below.
     host_.clear(); battery_.clear();
-    if (menu_) lv_obj_delete(menu_);
+    if (menu_) {
+        clearMenuContent();
+        lv_obj_delete(menu_);
+    }
     previewMenuIndex_ = -1;
-    menuContent_.reset(); menuRetained_=false; draftPreviewObject_=nullptr; menuUptime_=nullptr; sessionTrendLive_=false;
     if (toast_) lv_obj_delete(toast_);
     if (adjustment_) lv_obj_delete(adjustment_);
     adjustment_ = adjustmentTitle_ = adjustmentValue_ = nullptr;
@@ -230,8 +232,8 @@ void ApplicationView::decoderResults(const ui::DecodeTable::Content &table, cons
     if (strip.visible()) strip.show(traced, table.sets, table.revision, host_.waveform().model().viewport(),
                                     table.settings && table.settings->uart.ascii);
 }
-void ApplicationView::batteryDisplay(uint32_t mode) {
-    battery_.display(mode);
+void ApplicationView::batteryDisplay(uint8_t mode, uint8_t color) {
+    battery_.display(mode, color);
     refreshIndicators();
 }
 void ApplicationView::drawChannelTag(lv_event_t *event) {

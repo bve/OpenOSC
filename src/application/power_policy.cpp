@@ -36,7 +36,7 @@ bool ApplicationController::measurementActivity() {
 }
 bool ApplicationController::servicePower(uint32_t keys,uint32_t now,bool measured) {
     battery_.poll(now);
-    if (uiReady_) { view_.batteryDisplay(prefs_.batteryDisplay); view_.battery(battery_.state()); }
+    if (uiReady_) { view_.batteryDisplay(prefs_.batteryDisplay, prefs_.batteryColor); view_.battery(battery_.state()); }
     // The idle level the key was pressed under, before its activity restores the working brightness.
     const bool wake=keys && prefs_.idle.wakeTakesKey(dimmed_,prefs_.brightness);
     if (keys) idle_.activity(now);
@@ -51,7 +51,7 @@ bool ApplicationController::servicePower(uint32_t keys,uint32_t now,bool measure
     // recordings, AUTO, calibrations, screenshots and image files. External power (PC9,
     // BatteryState::external) does not keep it on. PC9 is not proven VBUS: on a ZT703S it stayed HIGH on
     // battery after the cable was pulled (GitHub #23), and it then held the idle timer forever (#104).
-    const bool inhibited=remote_ || (usb_ && usb_->connected()) || data_.generator().enabled() ||
+    const bool inhibited=recorderBusy() || remote_ || (usb_ && usb_->connected()) || data_.generator().enabled() ||
         autoBusy() || data_.zeroBusy() || shots_.busy() || imageReader_.busy() || images_.clearing() || data_.scopeRecording() || data_.meterLogger().active() || data_.meterSession().active() ||
         (captures_ && captures_->clearing()) || logsClearing() || data_.meterSerial().enabled();
     const auto state=idle_.poll(now,inhibited);

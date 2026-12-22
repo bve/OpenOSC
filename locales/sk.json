@@ -6,6 +6,12 @@
         "english": "Slovak"
     },
     "strings": {
+        "recorder_release_hold": "Stlačte F4 a vypnite HOLD",
+        "recorder_hold_to_record": "Držte F3 pre spustenie záznamu",
+        "recorder_memory": "Nedostatok pamäte pre záznamník",
+        "recorder": "Záznamník",
+        "controls_delay_label": "Posun času (D)",
+        "controls_generator_details": "Podrobnosti generátora",
         "back": "Späť",
         "on": "Zap.",
         "off": "Vyp.",
@@ -139,6 +145,7 @@
         "settings_brightness": "Jas",
         "settings_top_bar_counter": "Počítadlo v hornej lište",
         "settings_battery": "Batéria",
+        "settings_battery_color": "Farba batérie",
         "settings_clock_indicator": "Indikátor hodinového signálu",
         "settings_pan_direction": "Smer posunu",
         "settings_left_key_in_menus": "Ľavé tlačidlo v ponukách",
@@ -163,7 +170,10 @@
         "settings_f2_hold": "F2 podržanie",
         "settings_f4_hold": "F4 podržanie",
         "settings_keep_scope_zoom": "Ponechať priblíženie",
+        "settings_channel_menu_cycle": "MENU mení nastavenia kanála",
         "settings_invert_scale_keys": "Obrátiť klávesy stupnice",
+        "settings_scale_steps": "Kroky V/dielik",
+        "scale_steps_all": "Všetky",
         "settings_usage_tips": "Tipy na používanie",
         "settings_action_unavailable": "Akcia nedostupná",
         "settings_progress": "Priebeh",
@@ -255,7 +265,10 @@
         "battery_volts": "Napätie (V)",
         "battery_percent": "Percentá",
         "counter_fps": "FPS",
-        "counter_sample_rate": "Vzork.frekvencia",
+        "counter_sample_rate": {
+            "full": "Vzork.frekvencia",
+            "short": "Vzork. frek."
+        },
         "pan_move_waveform": "Posun priebehu",
         "pan_move_view": "Posun pohľadu",
         "reading_large": "Veľké",
@@ -318,7 +331,7 @@
         "header_calibration": "Nula: uzemniť vstupy. Zisk: DC referencia",
         "header_gain": "Volty na hrote sondy, pomer raz",
         "header_interleave": "Ofset HIGH ADC, nové záznamy CH1",
-        "header_scope_keys": "Podržanie AUTO a F2/F4 na obrazovke Osciloskopu",
+        "header_scope_keys": "Podržanie AUTO a F1-F4 na obrazovke Osciloskopu",
         "storage_nor": "Externá NOR: {size} MiB",
         "storage_nor_unavailable": "Externá NOR nedostupná",
         "storage_fat_mounted": "FAT: Pripojené",
@@ -873,6 +886,43 @@
         "analyze_center_channels": "Vycentrovať kanály",
         "analyze_reset_pan": "Resetovať posun",
         "analyze_trigger_midpoint": "Trigger 50 %",
+        "analyze_waveform_clone": "Klonovať priebeh",
+        "clone_source": "Zdroj",
+        "clone_part": "Úsek",
+        "clone_one_period": "Jedna perióda",
+        "clone_screen": "Celá obrazovka",
+        "clone_cursors": "Medzi kurzormi",
+        "clone_level": "Úroveň",
+        "clone_invert": "Invertovať",
+        "clone_result": {
+            "full": "{points} bodov pri {frequency}",
+            "short": "{points} b. {frequency}"
+        },
+        "clone_send": "Odoslať do generátora",
+        "clone_save": "Uložiť ako súbor AWG",
+        "clone_no_record": "Žiadny záznam: najprv zachyťte signál",
+        "clone_no_period": {
+            "full": "Žiadna celá perióda: zväčšite čas/dielik",
+            "short": "Žiadna celá perióda"
+        },
+        "clone_flat": "Plochý signál: nie je čo klonovať",
+        "clone_too_fast": {
+            "full": "Príliš rýchle pre generátor: zväčšite čas/dielik",
+            "short": "Príliš rýchle"
+        },
+        "clone_too_slow": {
+            "full": "Príliš pomalé pre generátor: zmenšite čas/dielik",
+            "short": "Príliš pomalé"
+        },
+        "clone_channel_off": "CH{channel} je vypnutý",
+        "clone_time_view": "Prepnite na Y-T alebo Y-T + FFT",
+        "clone_roll": "Nie v režime Roll: použite Y-T",
+        "clone_need_cursors": "Najprv zapnite časové kurzory (Analýza > Kurzory)",
+        "clone_sent": "Odoslané do generátora: {points} bodov pri {frequency}",
+        "clone_sent_off": "Odoslané: {points} bodov pri {frequency}. Výstup vypnutý: zapnite v GEN",
+        "clone_saved": "{name} uložený v /openosc/AWG",
+        "clone_save_failed": "Nepodarilo sa uložiť: disk nie je zapisovateľný",
+        "clone_refresh": "Vziať najnovší záznam",
         "analyze_bode": "Bode (FRA)",
         "cursor_time": "Čas",
         "cursor_level": "Úroveň",
@@ -935,7 +985,10 @@
             "short": "Strieda",
             "compact": "DUTY"
         },
-        "amplitude": "Amplitúda (VPP)",
+        "amplitude": {
+            "full": "Amplitúda (VPP)",
+            "short": "Amplitúda"
+        },
         "dac_minimum": "DAC min",
         "dac_maximum": "DAC max",
         "preset": "Prednastavenie",
@@ -960,7 +1013,6 @@
             "full": "{drive}, teraz {path}"
         },
         "preset_reference": "Referencia 1kHz",
-        "dac_codes_range": "Kódy DAC 0-4095",
         "not_available": "Nie je k dispozícii",
         "codes_as_bytes": "Kódy 0-4095 ako 8-bit",
         "amplitude_nominal": {
@@ -971,23 +1023,20 @@
             "full": "{file}, {points} bod."
         },
         "awg_usb_points": "USB dáta, {points} bod.",
+        "awg_switch_live": "Zmeniť aktívny výstup?",
+        "awg_keep_rate": "Ponechať aktuálnu frekvenciu",
+        "awg_use_rate": "Použiť {rate} S/s",
+        "awg_restore_failed": "AWG súbor nie je načítaný: {file}",
         "frequency_maximum": {
             "full": "{frequency} (max {maximum})"
         },
         "frequency_clamped": "Frekvencia obmedzená na maximum priebehu",
         "amplitude_clamped": "Amplitúda obmedzená na limit priebehu",
         "arbitrary_dac_codes": "Kódy DAC",
-        "arbitrary_dac_codes_detail": "AWG: kódy DAC priebehu 0-4095",
         "arbitrary_module_codes": "Kódy 8-bit",
         "arbitrary_module_codes_detail": "AWG: kódy 0-4095 odoslané ako bajty modulu 0-255",
         "level_module_nominal": "Amplitúda {volts} V, nominálna hodnota modulu",
-        "level_custom_range": {
-            "full": "Vlastný DAC {low}-{high}"
-        },
         "level_pwm_label": "Logická úroveň PWM, výrobný štítok {label}V",
-        "level_dac_label": {
-            "full": "DAC {low}-{high}, výrobný štítok {label}V"
-        },
         "awg_not_text": "nie je textový súbor",
         "awg_line_too_long": "príliš dlhý riadok",
         "awg_not_code": "nie je kód 0-4095",
@@ -1002,6 +1051,18 @@
         "awg_line_error": {
             "full": "Riadok {line}: {reason}"
         },
+        "generator_sweep": "Rozmietanie",
+        "generator_sweep_start": "Štart rozm.",
+        "generator_sweep_stop": "Koniec rozm.",
+        "generator_sweep_time": "Čas rozmietania",
+        "generator_sweep_direction": "Smer",
+        "generator_sweep_up": "Hore",
+        "generator_sweep_down": "Dole",
+        "generator_sweep_updown": "Hore-dole",
+        "generator_sweep_log": "Log",
+        "generator_burst_cycles": "Cykly dávky",
+        "generator_burst_idle": "Pauza dávky",
+        "generator_group_burst": "Burst",
         "awg_loading": "Načítava sa {file}...",
         "awg_loaded": {
             "full": "Načítané {file}: {points} bodov"
@@ -1045,6 +1106,37 @@
         "unknown": "Neznáme",
         "generator_on": "GEN zap.",
         "hold_title": "PODRŽANIE",
+        "qc_title": "Kontrola kvality",
+        "qc_limits": "Metóda",
+        "qc_mode_tolerance": "Nominál ± tolerancia",
+        "qc_mode_limits": "Min a Max",
+        "qc_nominal": "Nominál",
+        "qc_tolerance": "Tolerancia",
+        "qc_low": "Min",
+        "qc_high": "Max",
+        "qc_beep": "Pípnutie",
+        "qc_results": "Výsledky",
+        "qc_pass": "OK",
+        "qc_fail": "CHYBA",
+        "qc_notice": "MENU ukáže živú hodnotu; zmerajte súčiastku alebo zdroj a znova stlačte MENU na uloženie.",
+        "qc_no_limits": "Bez hraníc",
+        "qc_other_function": "Hranice pre {function}",
+        "qc_reset": "Obnoviť nastavenia",
+        "qc_files": "Súbory záznamu",
+        "qc_files_title": "Záznamy QC",
+        "qc_notice_capture": "Živá hodnota. MENU ju uloží.",
+        "msg_qc_on": "QC zapnuté: {function}",
+        "msg_qc_off": "QC vypnuté",
+        "msg_qc_off_saved": "QC vypnuté. Záznam: {name}",
+        "msg_qc_not_here": "QC nie je v tomto režime dostupné",
+        "msg_qc_other_key": "Podržte kláves aktuálneho režimu",
+        "msg_qc_reset": "Nastavenia QC obnovené",
+        "msg_qc_value_saved": "Uložené: {value}",
+        "msg_no_qc_files": "Žiadne záznamy QC",
+        "msg_qc_files_cleared": "Záznamy QC zmazané",
+        "msg_qc_needs_reading": "Treba platná hodnota",
+        "msg_qc_saved": "Uložené {name}",
+        "msg_qc_save_failed": "Uloženie zlyhalo",
         "hold_delay": "Oneskorenie",
         "hold_stable_time": "Čas stability",
         "hold_stable_band": "Pásmo stability",
@@ -1455,6 +1547,8 @@
         "controls_trace": "Stopa",
         "controls_grid": "Mriežka",
         "controls_grid_brightness": "Jas mriežky",
+        "controls_trigger_lines": "Čiary spúšte",
+        "controls_only_f3": "Iba F3",
         "controls_square_grid": "Štvorcová mriežka",
         "controls_persistence": "Perzistencia",
         "controls_average": "Priemer",
@@ -1466,6 +1560,7 @@
         "controls_invert": "CH{channel} inverzia",
         "controls_digital_gain": "CH{channel} digitálny zisk",
         "controls_digital_offset": "CH{channel} digitálny ofset",
+        "controls_paired_cursors": "F4 páry A/B",
         "controls_time_cursors": "Časové kurzory",
         "controls_frequency_cursors": "Frekvenčné kurzory",
         "controls_voltage_cursors": "Napäťové kurzory",
@@ -1508,6 +1603,8 @@
         "controls_sinc": "Sinc",
         "controls_spline": "Spline",
         "controls_dbfs": "dBFS",
+        "controls_dbv": "dBV",
+        "controls_dbu": "dBu",
         "controls_no_signal": "Žiadny signál",
         "controls_trace_frequency": "Frekvencia stopy (~)",
         "controls_gate": "Hradlo",
@@ -1847,6 +1944,8 @@
         "meter_function_keys": "Funkčné klávesy",
         "meter_function_keys_title": "FUNKČNÉ KLÁVESY",
         "meter_remember_function": "Zapamätať funkciu",
+        "meter_f4_temperature": "F4 Teplota",
+        "meter_f4_loop": "F4 4-20 mA",
         "meter_f2_priority": "Priorita F2",
         "meter_key_log": "Záznam",
         "meter_key_digits": "Číslice",
@@ -1858,8 +1957,8 @@
         "bode_sampling": "Vzorkovanie",
         "bode_drive_title": "BUDENIE BODE",
         "bode_sampling_title": "VZORKOVANIE BODE",
-        "generator_output_settings": "Nastavenia výstupu",
-        "generator_output_settings_title": "NASTAVENIA VÝSTUPU",
+        "generator_program": "Rozmietanie / Burst",
+        "generator_full_scale": "Plný rozsah",
         "settings_keys_and_tips": "Klávesy a tipy",
         "page_keys_and_tips": "KLÁVESY A TIPY",
         "settings_status_bar": "Stavová lišta",
@@ -1914,10 +2013,77 @@
         "key_guide_dmm_low": "mV, teplota alebo mA",
         "clear_screenshots_notice": "Snímky PNG/BMP v {directory}: {count}",
         "clear_waveforms_notice": "Priebehy CSV/RAW v {directory}: {count}; ostatné súbory zostanú",
+        "scope_card_next_pair": "Ďalší pár",
         "scope_card_next_line": "Ďalšia čiara",
         "scope_analog_zero_hint": "Hardvérová nula vstupu. Posúva rozsah ADC pre nové zachytenia.",
         "scope_analog_zero_hint_held": "Hardvérová nula vstupu. Uplatní sa po RUN.",
         "scope_digital_offset_hint": "Posúva iba vykreslenú stopu. Záznam a trigger sa nemenia.",
-        "msg_check_fat_recovery": "Iba na čítanie. Check FAT v Recovery"
+        "msg_check_fat_recovery": "Iba na čítanie. Check FAT v Recovery",
+        "controls_eye": "Oko",
+        "eye_settings": "Diagram oka",
+        "eye_data": "Dátový vstup",
+        "eye_clock": "Hodiny",
+        "eye_recovered": "Obnovené",
+        "eye_clock_rising": "CH{channel} nábežná",
+        "eye_clock_falling": "CH{channel} dobežná",
+        "eye_clock_both": "CH{channel} obe hrany",
+        "eye_bit_rate": "Bitová rýchlosť",
+        "eye_threshold": "Prah",
+        "eye_window": "Okno",
+        "eye_mask": "Maska",
+        "eye_mask_small": "Malá",
+        "eye_mask_medium": "Stredná",
+        "eye_mask_large": "Veľká",
+        "eye_frame": "Rámec UART",
+        "eye_frame_bits": "{bits} bitov",
+        "eye_waiting": "Čaká sa na záznam",
+        "eye_no_signal": "Žiadny signál na CH{channel}",
+        "eye_few_bits": {
+            "full": "Málo bitov: dlhší čas/dielik",
+            "short": "Málo bitov"
+        },
+        "eye_no_clock": "Žiadne hodiny na CH{channel}",
+        "eye_undersampled": {
+            "full": "Málo vzoriek na bit: kratší čas/dielik",
+            "short": "Málo vzoriek na bit"
+        },
+        "eye_unstable": {
+            "full": "Bez zámku: nastavte bitovú rýchlosť",
+            "short": "Bez zámku"
+        },
+        "eye_phase_gaps": {
+            "full": "Málo fáz: zmeňte čas/dielik",
+            "short": "Málo fáz"
+        },
+        "eye_few_samples": "Málo vzoriek na bit",
+        "eye_bandwidth": {
+            "full": "Nad šírkou pásma vstupu",
+            "short": "Nad šírkou pásma"
+        },
+        "eye_pass": "OK",
+        "eye_fail": "CHYBA",
+        "analyze_protocol_decoder": "Dekodér protokolov",
+        "eye_fast_edges": {
+            "full": "Hrany rýchlejšie ako vzorkovanie: kratší čas/dielik",
+            "short": "Hrany príliš rýchle"
+        },
+        "controls_math_input": "Vstup",
+        "controls_math_cutoff": "Medzná frekv.",
+        "controls_math_points": "Body",
+        "controls_math_integral": "Integrál",
+        "controls_math_derivative": "Derivácia",
+        "controls_math_low_pass": "Dolná priepusť",
+        "controls_math_high_pass": "Horná priepusť",
+        "controls_math_notch50": "Notch 50 Hz",
+        "controls_math_notch60": "Notch 60 Hz",
+        "controls_math_average": "Priemer",
+        "plot_math_cutoff": {
+            "full": "MATH: medzná nad polovicou vzorkovania",
+            "short": "MATH: medzná príliš vysoko"
+        },
+        "plot_math_period": {
+            "full": "MATH: treba periódu siete na obrazovke",
+            "short": "MATH: zväčšite čas/dielik"
+        }
     }
 }

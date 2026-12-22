@@ -1,3 +1,4 @@
+#include "openosc/gd32h737/hot_code.h"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "openosc/application/boot_timing.hpp"
 #include <utility>
@@ -46,7 +47,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 // The boot's first notice, the most important one. Its own frame: the texts are not on run()'s
 // stack under the main loop's deepest calls.
 [[gnu::noinline]] void ApplicationController::bootNotice(const PreferencesResult &applied) {
-    char result[112]; applied.text(result,sizeof result);
+    char result[128]; applied.text(result, sizeof result); // A translated AWG error and a 71-byte path.
     if (bootStart_.notice != TextId::Count) view_.notify(Tooltip::Critical, tr(bootStart_.notice), Board::milliseconds());
     else if (fs_.readOnly()) view_.notify(Tooltip::Critical, tr(TextId::MsgCheckFatRecovery), Board::milliseconds());
     else if (!applied.ok()) view_.notify(Tooltip::Critical, result,Board::milliseconds());
@@ -54,6 +55,10 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     else if (preferences_.repaired() && preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedBackupCopyRestored), Board::milliseconds());
     else if (preferences_.repaired()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedDefaultsWritten), Board::milliseconds());
     else if (preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgSettingsRestoredFromABackupCopy), Board::milliseconds());
+    else if (*preferences_.awgFile() && !data_.generator().arbitrarySamples()) {
+        i18n::format<TextId::AwgRestoreFailed>(result, sizeof result, preferences_.awgFile());
+        view_.notify(Tooltip::Critical, result, Board::milliseconds());
+    }
     else if (fontsNotice_) view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), Board::milliseconds());
     else if (const char *theme = ThemeNotice::text(themes_)) view_.notify(Tooltip::Critical, theme, Board::milliseconds());
     else if (themes_.error()) view_.notify(Tooltip::Critical, themes_.error(), Board::milliseconds());
@@ -74,7 +79,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     }
     else if (boot_diagnostics.error==4) view_.notify(Tooltip::Critical, tr(TextId::MsgHighUnavailableNormalActive),Board::milliseconds());
 }
-[[noreturn]] void ApplicationController::run() {
+[[noreturn]] OPENOSC_GD32_HOT_CODE("main") void ApplicationController::run() {
     prefs_ = preferences_.values();
     applyPreferences();
     // The factory record's reading is the settings' choice at boot only (Reload settings keeps it).
@@ -115,13 +120,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     Watchdog::progress();
     // While a refresh waits on DMA2D: the watchdog, queued USB transfers and the acquisition
     // streams go on (no LVGL, FAT or UI state there; see RenderIdle).
-    RenderIdle::install([](void *context, uint32_t now) {
-        Board::service();
-        CooperativeService::poll(now);
-        auto &self = *static_cast<ApplicationController *>(context);
-        self.data_.serviceBackground(now);
-        self.prepareColumns();
-    }, this);
+    RenderIdle::install(renderIdle, this);
     view_.waveform().columnCache(&plot::applicationColumns());
     boot_diagnostics.stage = 10;
     if (uiReady_) {
@@ -195,11 +194,13 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         serviceImages(now);
         serviceCaptures(now);
         serviceMeterLog(now);
+        if (recorder_) serviceRecorder(now);
         serviceAwgFiles(now);
+        serviceClone();
         // Step the decoder before displayData() so a newly published ResultSet is handed to
         // DecodeTable/DecodeStrip with its matching revision before render() draws (avoids a
         // one-frame stale-revision flash where DecodeTable::draw() resets c.set to nullptr).
-        if (prefs_.scope.decoder.enabled && !shots_.busy()) serviceDecoder(now);
+        if (!recorder_ && prefs_.scope.decoder.enabled && !shots_.busy()) serviceDecoder(now);
         if (uiReady_ && !shots_.busy()) {
             const uint32_t start = DWT->CYCCNT;
             displayData(now);
@@ -274,12 +275,38 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 }
 // One refresh; its waits on DMA2D reduce the next frame ahead (prepareColumns). The look at that
 // frame ends with the refresh: no lease stays held between loops (clock changes, SCPI).
-void ApplicationController::render() {
+OPENOSC_GD32_HOT_CODE("main") void ApplicationController::render() {
+    // A stream can finish in USB service during an LVGL draw. Change buffers
+    // only here, between refreshes, including on cancellation or an idle host.
+    if (display_.borrowedBuffer() && !shots_.busy() && !imageReader_.busy() && !imageShowing_ &&
+        !screenLease_.busy(Board::milliseconds())) {
+        screenLease_.revoke();
+        display_.returnBackBuffer();
+    }
     rendering_ = true;
+#if defined(OPENOSC_GD32H737) && !defined(OPENOSC_GD32H737_FPS_TRIALS)
+    const auto &request = data_.scopeRequest();
+    const auto &options = view_.waveform().options();
+    RenderIdle::setLowRateScope(state_.mode == MeasurementMode::Oscilloscope &&
+        panel_ == Panel::None && !state_.settingsOpen && !shots_.busy() &&
+        options.mode == plot::Mode::Time && !options.graded() && !request.rolling() &&
+        request.channels() == 1 && !data_.fullRateCapture() &&
+        data_.scopeMetadata().layout != scope::Layout::InterleavedCh1);
+#endif
     display_.render();
+#if defined(OPENOSC_GD32H737) && !defined(OPENOSC_GD32H737_FPS_TRIALS)
+    RenderIdle::setLowRateScope(false);
+#endif
     BootTiming::mark(BootTiming::Frame);
     rendering_ = false;
     ahead_.release();
+}
+OPENOSC_GD32_HOT_CODE("service") void ApplicationController::renderIdle(void *context, uint32_t now) {
+    Board::service();
+    CooperativeService::poll(now);
+    auto &self = *static_cast<ApplicationController *>(context);
+    self.data_.serviceBackground(now);
+    self.prepareColumns();
 }
 // One slice of the record being decoded (plan §5.2): the budget is checked after each 128-point
 // block, so a slice ends at most one block past it. DWT counts core cycles at any clock profile.
@@ -379,6 +406,12 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
     // every screen, menu, dialog, Remote or headless; it saves settings and files and stops the
     // instruments, and says why when it cannot.
     if (events.longPress & Keypad::Relative) { powerOff(now); return; }
+    if (events.shortPress & KeyEvents::HoldMode) { openRecorder(now); return; }
+    if (recorder_) {
+        if (events.longPress & Keypad::HoldSave) startScreenshot(now);
+        else recorderKeys(events, keys, now);
+        return;
+    }
     if (panel_==Panel::Zero) { zeroKeys(keys,now); return; }
     if (panel_ == Panel::GainMatch) { gainMatchKeys(keys, now); return; }
 #if OPENOSC_BOARD == 703
@@ -415,6 +448,10 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
         // F4 explicitly stops a clear and reports its progress. Never silently abandon a partial clear.
         if (logsClearing() || !leave) { sessionKeys(events, keys, now); return; }
     }
+    if (panel_ == Panel::QcFiles) { // The saved QC logs: every key but MODE, the MENU hold and the HOLD hold.
+        const bool leave = ((events.shortPress | events.longPress) & Keypad::Mode) || (events.longPress & (Keypad::Menu | Keypad::HoldSave));
+        if (!leave) { qcFilesKeys(events, keys, now); return; }
+    }
     if ((events.shortPress | events.longPress) & Keypad::Mode) {
         const auto target = events.shortPress & Keypad::Mode ? nextMode(state_.mode) : heldMode(state_.mode);
         if (selectMode(target, now) == ModeChange::Refused) view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware),now);
@@ -425,6 +462,8 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
         openSettings();
     } else if (events.longPress & Keypad::HoldSave) {
         startScreenshot(now);
+    } else if (meterQcHold(events.longPress, now)) {
+        // F1-F4 held on the DMM screen: QC check on or off for the mode in use.
     } else if (scopeHoldKeys(events.longPress, now)) {
         // F1-F4 held on the Scope waveform screen; a hold never also gives its tap (KeyGestures).
     } else if (state_.settingsOpen) settingsKeys(keys, now);
@@ -440,12 +479,14 @@ void ApplicationController::restoreCompanion() {
     companionRestore_ = true; // serviceCompanion raises the power once the link is ready.
     companionRestoreMode_ = prefs_.companionWifiMode(); // 0 Off, 1 Station, 2 AccessPoint.
 }
-// The guarded profile confirmed after its stable time (BootConfirmation); no NOR write while a host is
-// active (STORE-02) or a shutdown or the Recovery handoff runs.
+// Confirm the guarded profile after its stable time (BootConfirmation).
 void ApplicationController::serviceBootGuard(uint32_t now) {
-    // Also not while HOLD waits for its record (scopeHoldPending): the confirmation is not consumed, the next pass writes it.
-    if (!guard_ || shutdownSequence_.active() || recoveryPending_ || (usb_ && usb_->hostActive(now)) || data_.scopeHoldPending()) return;
-    if (!guardConfirmation_.due(now, ClockControl::activeMode() == OverclockedRunMode, started_)) return;
+    if (!guard_ || shutdownSequence_.active() || recoveryPending_ || data_.scopeHoldPending()) return;
+#ifndef OPENOSC_GD32H737
+    // STORE-02: STM32 detaches USB before entering the guarded profile.
+    if (usb_ && usb_->hostActive(now)) return;
+#endif
+    if (!guardConfirmation_.due(now, ClockControl::activeMode() == GuardedRunMode, started_)) return;
     stalls_.mark(StallLog::Guard);
     guardConfirmation_.written(guard_->confirm(), now);
     Watchdog::progress();

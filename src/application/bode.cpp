@@ -168,6 +168,7 @@ struct Drives {
     static constexpr bool NeedsClock = Levels;
     static generator::Settings excitation(const generator::Settings &gen, Drive drive, uint16_t low, uint16_t high) {
         auto s = gen;
+        s.continuous();
         s.shape = generator::Shape::Sine;
         if (!Levels) return s;
         if (drive == Drive::Dedicated) s.level = generator::Level::Dedicated;
@@ -502,6 +503,7 @@ bool ApplicationController::bodeRunning() const { return built && panel_ == Pane
 bool ApplicationController::bodeOwns() const { return built && (session().touched || session().sweep.running()); }
 bool ApplicationController::bodeRestoring() const { return bodeOwns() && !session().sweep.running(); }
 void ApplicationController::openBode(uint32_t now) {
+    if (generator::PwmOnly) { view_.notify(Tooltip::Unavailable, tr(TextId::SettingsActionUnavailable), now); return; } // No sine.
     const auto &request = data_.scopeRequest();
     const TextId why = state_.mode != MeasurementMode::Oscilloscope || remote_ ? TextId::MsgBodeNeedsScope
         : data_.scopeHeld() ? TextId::MsgBodeNeedsRun
@@ -780,12 +782,13 @@ int16_t ApplicationController::remoteBodeAction(const char *name, const MenuRequ
                                                  {"RESULTS", Results}, {"SAVECSV", SaveCsv}, {"EXIT", Exit}};
     const auto *token = MenuRows::find(name, Tokens);
     if (!token) return -224;
+    if (generator::PwmOnly) return -241; // Hardware missing: the jack has no sine for a sweep.
     const bool busy = shutdown_ != Shutdown::None || data_.zeroBusy() || autoBusy() || data_.interleaveMeasurement().active();
     if (token->row == Open) {
         if (panel_ == Panel::Bode) return 0;
         // Over a property panel as from Analyze; never over Settings, a list of files, a confirmation or a wizard.
         const bool modal = state_.settingsOpen || panel_ == Panel::Confirmation || panel_ == Panel::Images || panel_ == Panel::Captures ||
-                           panel_ == Panel::Sessions || panel_ == Panel::AwgFiles || panel_ == Panel::Zero ||
+                           panel_ == Panel::Sessions || panel_ == Panel::QcFiles || panel_ == Panel::AwgFiles || panel_ == Panel::Zero ||
                            panel_ == Panel::InterleaveMatch || panel_ == Panel::GainMatch || panel_ == Panel::Companion;
         if (busy || modal) return -221;
         openBode(now); // Or a notice why not (RUN, both channels, no interleave, the last restore whole).

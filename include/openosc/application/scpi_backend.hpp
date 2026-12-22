@@ -125,8 +125,10 @@ public:
     const char *serial() const override { return serial_; }
     const char *version() const override;
     scpi::SpectrumReading spectrumReading() const override;
+    scpi::SpectrumDistortionReading spectrumDistortion() const override;
     scpi::BodeReading bodeReading() const override;
     scpi::InstrumentFeatures instrumentFeatures() const override;
+    bool legacyIdentity() const override;
 private:
     bool configure(const ScopeRequest &request, bool level); // configureScope and setTrigger: LevelIntent.
     bool leaveForRecovery(const char *install); // SYST:REC (nullptr) and SYST:REC:INST (the image's name).

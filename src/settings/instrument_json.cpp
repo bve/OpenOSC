@@ -49,11 +49,14 @@ unsigned trendSpanIndex(uint32_t seconds, unsigned from, unsigned to) {
     return from;
 }
 constexpr const char *presets[] = {"custom", "hybrid"}; // meter.appearance_preset (MeterPreferences::preset).
-// scope.keys (ScopeKeys): AUTO and the F2/F4 holds, in the order of their enums.
-constexpr const char *autoKeys[] = {"quick", "classic"}, *resetHolds[] = {"home_view", "reset_zoom_pan"};
-constexpr const char *shortcuts[] = {"cursor_settings", "measurements", "acquisition", "record_memory", "interleave_ch1"};
+// Keep the original F2 and F4 names so existing settings files retain their assignments.
+constexpr const char *autoKeys[] = {"quick", "classic"};
+constexpr const char *holdNames[] = {"f1_hold", "f2_hold", "f3_hold", "f4_hold"};
+constexpr const char *shortcuts[] = {"probe", "coupling", "home_view", "reset_zoom_pan", "trigger_midpoint",
+                                     "cursor_settings", "measurements", "acquisition", "record_memory", "recorder",
+                                     "interleave_ch1"};
 static_assert(sizeof autoKeys / sizeof *autoKeys == unsigned(ScopeKeys::Auto::Count) &&
-              sizeof resetHolds / sizeof *resetHolds == unsigned(ScopeKeys::Reset::Count) &&
+              sizeof holdNames / sizeof *holdNames == ScopeKeys::FunctionCount &&
               sizeof shortcuts / sizeof *shortcuts == unsigned(ScopeKeys::Shortcut::Count));
 // Each field stands alone: an unknown name or type, or a destination this board does not offer,
 // keeps that field's default, never the reason to drop the rest of the file.
@@ -63,13 +66,16 @@ template<class E, size_t N> void option(JsonObjectConst object, const char *name
 }
 void keys(JsonObjectConst object, ScopeKeys &output) {
     option(object, "auto", output.automatic, autoKeys);
-    option(object, "f2_hold", output.reset, resetHolds);
-    auto shortcut = output.shortcut;
-    option(object, "f4_hold", shortcut, shortcuts);
-    if (ScopeKeys::available(shortcut)) output.shortcut = shortcut;
-    boolean(object, "keep_zoom", output.keepZoom);
-    boolean(object, "invert_scale", output.invertScale);
-    boolean(object, "keep_offset", output.keepOffset);
+    for (unsigned key = 0; key < ScopeKeys::FunctionCount; ++key) {
+        auto shortcut = output.holds[key];
+        option(object, holdNames[key], shortcut, shortcuts);
+        if (ScopeKeys::available(shortcut)) output.holds[key] = shortcut;
+    }
+    output.keepZoom = object["keep_zoom"] | bool(output.keepZoom);
+    output.invertScale = object["invert_scale"] | bool(output.invertScale);
+    output.keepOffset = object["keep_offset"] | bool(output.keepOffset);
+    output.channelMenuCycle = object["channel_menu_cycle"] | bool(output.channelMenuCycle);
+    output.allScaleSteps = object["all_scale_steps"] | bool(output.allScaleSteps);
 }
 static_assert(sizeof displays / sizeof *displays == MeterPreferences::Displays && sizeof faces / sizeof *faces == MeterPreferences::Faces &&
               sizeof palettes / sizeof *palettes == MeterPreferences::Palettes && sizeof presets / sizeof *presets == MeterPreferences::Presets);
@@ -279,6 +285,9 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
     const auto part = [&](const char *name) { return object[name].as<JsonObjectConst>(); };
     for (const char *name : {"uart", "i2c", "spi", "lin", "can"})
         if (object.containsKey(name) && !object[name].is<JsonObjectConst>()) return false;
+    uint32_t crsfBaud = d.crsfBaud(); // GitHub #704: kept to its step; out of range fails Settings::valid.
+    if (!number(object, "crsf_baud", crsfBaud)) return false;
+    d.crsfBaud(crsfBaud);
     auto uart = part("uart"), i2c = part("i2c"), spi = part("spi"), lin = part("lin"), can = part("can");
     return number(uart, "baud", d.uart.baud) && small(uart, "bits", d.uart.dataBits) && named(uart, "parity", d.uart.parity, parities) &&
            named(uart, "stop", d.uart.stopHalfBits, stops, 2) && flag(uart, "msb_first", d.uart.msbFirst) &&
@@ -303,7 +312,7 @@ void decoder(JsonObjectConst object, decoding::Settings &output) {
     uint32_t protocol = uint32_t(d.protocol), view = uint32_t(d.view), update = uint32_t(d.update);
     // A file from before the Auto hysteresis with its hysteresis_mv: that value stays in force (Manual).
     uint32_t hysteresis = uint32_t(object.containsKey("hysteresis_mv") ? decoding::Hysteresis::Manual : d.hysteresis);
-    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot", "dcf77", "sdi12", "smbus", "swd"};
+    static constexpr const char *protocols[] = {"off", "uart", "i2c", "spi", "lin", "can", "rs232", "rs485", "dmx512", "onewire", "modbus", "ws2812", "ir", "mdio", "mavlink", "sbus", "crsf", "dshot", "dcf77", "sdi12", "smbus", "swd", "cjtag", "i3c"};
     static constexpr const char *views[] = {"annotations", "split", "table"}, *updates[] = {"complete", "live"};
     static constexpr const char *hysteresisModes[] = {"auto", "manual"};
     static_assert(sizeof hysteresisModes / sizeof *hysteresisModes == unsigned(decoding::Hysteresis::Count));
@@ -353,6 +362,7 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     can["source"] = canSources[unsigned(d.can.source)]; can["difference_mv"] = d.can.differenceMv;
     can["data_bitrate"] = d.can.dataBitrate; can["data_sample_point"] = d.can.dataSamplePointPermille;
     if (d.sbusNormal) object["sbus_normal"] = true;
+    if (d.crsfBaudUnits != decoding::Settings().crsfBaudUnits) object["crsf_baud"] = d.crsfBaud();
     if (d.dshotBidirectional) object["dshot_bidirectional"] = true;
     if (d.dcf77Inverted) object["dcf77_inverted"] = true;
     if (d.dcf77Carrier) object["dcf77_carrier"] = true;
@@ -429,7 +439,15 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     // boolean was ignored), the ZT703S the old boolean (Off or On).
     s.interleave = board::Current::Features.adcInterleave ? 2 : legacyInterleave;
     if (!number(scope, "interleave_mode", s.interleave)) return false;
-    if (!(scope.containsKey("run_mode") ? number(scope,"run_mode",s.runMode) : boolean(scope,"high_performance",s.runMode)) || !boolean(scope,"roll_auto",s.rollAuto) ||
+#ifdef OPENOSC_GD32H737
+    // A replacement MCU inherits the external disk. STM32 profile IDs have different meanings here.
+    s.runMode = 0;
+    if (!number(scope, "run_mode_gd32", s.runMode)) return false;
+    if (s.recordPoints == 262144 || s.recordPoints == 524288) s.recordPoints = scope::RecordBudget::Maximum;
+#else
+    if (!(scope.containsKey("run_mode") ? number(scope,"run_mode",s.runMode) : boolean(scope,"high_performance",s.runMode))) return false;
+#endif
+    if (!boolean(scope,"roll_auto",s.rollAuto) ||
         !boolean(scope, "longer_record", s.longerRecord) ||
         !choice(scope, "factory_record_format", s.factoryRecordFormat, factoryRecordFormats) ||
         !choice(meter, "display", output.meter.display, displays) ||
@@ -440,6 +458,9 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !boolean(meter, "bar_scale_unit", output.meter.barUnit) || !boolean(meter,"auto",output.meter.automatic) ||
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
         !choice(meter, "palette", output.meter.palette, palettes) || !choice(meter, "appearance_preset", output.meter.preset, presets)) return false;
+    // Old files and unrecognised values keep both F4 functions available.
+    output.meter.f4.temperature = meter["f4_temperature"] | true;
+    output.meter.f4.currentLoop = meter["f4_current_loop"] | true;
     // A Statistics display saved with the statistics on (no longer offered) opens as Primary.
     if (!MeterPreferences::displayOffered(output.meter.display, output.meter.statistics)) output.meter.display = 0;
     if (meter["appearance"].is<JsonObjectConst>()) appearance(meter["appearance"].as<JsonObjectConst>(), output.meter.appearance);
@@ -570,7 +591,11 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
 void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preferences &values) {
     const auto &s = values.scope;
     scope["record_points"] = s.recordPoints;
+#ifdef OPENOSC_GD32H737
+    scope["run_mode_gd32"] = s.runMode;
+#else
     scope["run_mode"] = s.runMode;
+#endif
     scope["roll_auto"]=bool(s.rollAuto);
     if (!s.longerRecord) scope["longer_record"] = false;
     scope["interleave"]=s.interleave == 1;
@@ -607,14 +632,23 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     ScopeAppearanceJson::encode(scope, s.appearance);
     encodeDecoder(scope, s.decoder);
     auto keys = scope.createNestedObject("keys");
-    keys["auto"] = autoKeys[unsigned(s.keys.automatic)]; keys["f2_hold"] = resetHolds[unsigned(s.keys.reset)];
-    keys["f4_hold"] = shortcuts[unsigned(s.keys.destination())];
+    keys["auto"] = autoKeys[unsigned(s.keys.automatic)];
+    for (unsigned key = 0; key < ScopeKeys::FunctionCount; ++key) {
+        const auto shortcut = s.keys.destination(key);
+        // Keep the original file layout until a new binding is actually used.
+        if ((key == ScopeKeys::F1 || key == ScopeKeys::F3) && shortcut == ScopeKeys::Defaults[key]) continue;
+        keys[holdNames[key]] = shortcuts[unsigned(shortcut)];
+    }
     if (s.keys.keepZoom) keys["keep_zoom"] = true;
     if (s.keys.invertScale) keys["invert_scale"] = true;
     if (s.keys.keepOffset) keys["keep_offset"] = true;
+    if (s.keys.channelMenuCycle) keys["channel_menu_cycle"] = true;
+    if (s.keys.allScaleSteps) keys["all_scale_steps"] = true; // GitHub #649: absent while off.
     encodeBode(scope, values.bode);
     meter["display"] = displays[values.meter.display]; meter["statistics"] = bool(values.meter.statistics); meter["bar_graph"] = bool(values.meter.bar);
     meter["large_reading"] = values.meter.largeReading;
+    if (!values.meter.f4.temperature) meter["f4_temperature"] = false;
+    if (!values.meter.f4.currentLoop) meter["f4_current_loop"] = false;
     if (values.meterRememberFunction) meter["remember_function"] = true; // Older builds never see the key while it is off.
     if (values.meter.f2Priority && values.meter.f2Priority < MeterPreferences::F2Priorities)
         meter["f2_priority"] = f2Priorities[values.meter.f2Priority]; // Only a chosen function: Default is the key absent.

@@ -39,6 +39,7 @@ public:
     // after it.
     bool prepare() override {
         a_.imageReader_.cancel(); a_.images_.cancelClear(); a_.upload_.cancel();
+        a_.leaveRecorder(0, MeasurementMode::Count);
         a_.closeCaptures();
         a_.closeSessions(false);
         a_.closeAwgFiles(false);
@@ -50,7 +51,12 @@ public:
 #endif
     }
     bool screenshotBusy() override { return a_.shots_.busy(); }
-    void cancelScreenshot() override { a_.shots_.cancel(); }
+    void cancelScreenshot() override {
+        a_.shots_.cancel();
+#ifdef OPENOSC_GD32H737
+        a_.data_.pauseForScreenshot(false);
+#endif
+    }
     bool saveTheme() override { SettingsStore files(a_); return a_.saves_.flushTheme(files); }
     // The user's last confirmed output first (a confirmed OUTP ON in the same batch); the stop that follows
     // (stopInstruments) is the instrument's own and changes nothing kept.
@@ -58,7 +64,7 @@ public:
         a_.followGeneratorOutput(Board::milliseconds());
         SettingsStore files(a_); return a_.saves_.flushSettings(files);
     }
-    // USB first: the unconfirmed 360 MHz guard's "stopped" (one attempt) is written without a host, while
+    // USB first: the unconfirmed profile's "stopped" (one attempt) is written without a host, while
     // the volume is still mounted (BootGuard).
     void stopInstruments() override { if (a_.usb_) a_.usb_->stop(); a_.stopBootGuard(); a_.data_.beginShutdown(); }
     bool instrumentsStopped() override {
@@ -68,9 +74,10 @@ public:
         if (a_.shutdownSequence_.action() != ShutdownAction::PowerOff &&
             (link.active() || link.state() == companion::Link::State::Stopping)) return false;
 #endif
-        return a_.data_.shutdownReady();
+        return !a_.recorder_ && a_.data_.shutdownReady();
     }
     void cancelRecorders() override {
+        a_.closeRecorder();
         a_.data_.scopeRecorder().cancel(true); a_.data_.meterLogger().cancel(true); // Out of time: the .TMPs stay.
         a_.data_.meterSession().cancel(true);
         cancelCsvFiles(); // Already ended in prepare(): idempotent.
@@ -117,7 +124,7 @@ public:
         if (mounted && fonts::ExternalFonts::needs(i18n::language())) fonts::ExternalFonts::activate(a_.fs_);
         return mounted;
     }
-    bool guardedRuns() override { return ClockControl::activeMode() == OverclockedRunMode; }
+    bool guardedRuns() override { return ClockControl::activeMode() == GuardedRunMode; }
     bool arm() override { const bool armed = a_.guard_ && a_.guard_->arm(); Watchdog::progress(); return armed; }
     bool retimeSafe() override {
         const bool locked = ClockControl::selectPerformance(0);

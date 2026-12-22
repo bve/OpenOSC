@@ -29,11 +29,11 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
         view_.properties(list, navigator_);
         return;
     }
-    if (list.listing()) { // Display's list: View taken at once, a page opens, F2 the cursor settings, Back goes up.
+    if (list.listing()) { // Display's list: fields applied at once, a page opens, F2 the cursor settings, Back goes up.
         if (scopeMenuKeys(keys, now)) return;
         const auto key = fieldKeys(keys, list, now);
         if (key == FieldKey::Committed) {
-            applyDisplay(plot::Controls::View, now);
+            applyDisplay(list.row(navigator_.row()), now);
             view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
             return;
         }
@@ -107,6 +107,11 @@ bool ApplicationController::applyDisplay(unsigned row, uint32_t now, const MenuR
     if (plotControls_.options.showsSpectrum() && !plotControls_.enabled[plotControls_.options.spectrum.channel] &&
         plotControls_.enabled[plotControls_.options.spectrum.channel ^ 1])
         plotControls_.options.spectrum.channel ^= 1;
+    if (auto eye = plotControls_.options.eye(); plotControls_.options.mode == plot::Mode::Eye && !plotControls_.enabled[eye.channel] &&
+        plotControls_.enabled[eye.channel ^ 1]) {
+        eye.channel ^= 1; // The data on an input that is on (a clock mode then reports the other off).
+        plotControls_.options.eye(eye);
+    }
     if (remote && plot::XyMode::crossed(widget.options().mode, plotControls_.options.mode)) remote->releaseCapture();
     if (!changePlotMode(plotControls_.options,widget.options().mode,now)) return refuse(tr(TextId::MsgFinishDataTransferFirst));
     if (row == plot::Controls::FftSource && plotControls_.options.spectrumOnly()) {

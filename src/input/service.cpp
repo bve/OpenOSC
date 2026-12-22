@@ -3,13 +3,27 @@
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/critical_section.hpp"
 
+#ifdef OPENOSC_GD32H737
+#include "openosc/platform/dma_memory.hpp"
+#endif
+
 namespace openosc {
 namespace {
-KeyInput input; volatile bool enabled=false;
+#ifdef OPENOSC_GD32H737
+// Exclusive accesses fault in shareable GD32 AXI SRAM. Only the event
+// payload lives there. Keep the producer and consumer atomics in DTCM.
+KeyInput::Queue events OPENOSC_DMA_DATA;
+KeyInput input(events);
+#else
+KeyInput input;
+#endif
+volatile bool enabled=false;
 // Sampling runs in one interrupt context. Foreground changes mask that interrupt.
 #if OPENOSC_BOARD == 152
 volatile uint32_t physicalKeys = 0;
 #endif
+// The injected key (InputService::inject): set under a CriticalSection, released when its time is up by
+// the SysTick tick, the only caller that is not in a CriticalSection.
 volatile uint32_t injectedKeys=0, injectedUntil=0;
 volatile bool injectedOwed=false; // The injection's events are not all taken yet; written by the foreground only.
 void release(uint32_t now) { if (injectedKeys && int32_t(now-injectedUntil)>=0) injectedKeys=0; }

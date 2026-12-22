@@ -32,7 +32,6 @@ namespace openosc {
         Board::service();
         usb_.service();
         usb_.state();
-        usb_.hostReleased();
         const uint32_t key = Keypad::pressed();
         if (key) onKey(key);
         serviceFormat();
@@ -95,13 +94,14 @@ bool RecoveryController::openVolume(const char* branch) {
     return false;
 }
 bool RecoveryController::releaseHost() {
-    if (!usb_.hostReleased()) {
+    const auto result = usb_.stop();
+    if (result == UsbMassStorage::Stop::Confirm) {
         state_ = State::Disconnect;
         yes_ = false;
         views_.disconnect(yes_);
         return false;
     }
-    if (!usb_.stop()) {
+    if (result == UsbMassStorage::Stop::Failed) {
         message("USB ERROR", "CANNOT RELEASE THE DISK");
         return false;
     }
@@ -110,6 +110,12 @@ bool RecoveryController::releaseHost() {
 void RecoveryController::begin(Action action) {
     action_ = action;
     updated_ = false;
+#ifdef OPENOSC_GD32H737
+    if (action == Action::Backup) {
+        message("GD32H737 BOOT", "RECOVERY AT 0x08000000");
+        return;
+    }
+#endif
     if (action == Action::Calibration) {
         state_ = State::Calibration;
         views_.calibration(channel_, hex_);

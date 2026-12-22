@@ -1,9 +1,11 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/acquisition/spectrum_level.hpp"
 #include "openosc/acquisition/trigger_level.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/ui/scope/math_scale.hpp"
+#include "openosc/ui/scope/view_zoom.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -21,16 +23,12 @@ void ApplicationController::dismissDisabledAdjustment() {
                                             const char *suffix, unsigned channel) {
     char number[32];
     char text[40];
-    if (!std::strcmp(unit, "dBFS")) {
+    if (!std::strcmp(unit, "dBFS") || !std::strcmp(unit, "dBV") || !std::strcmp(unit, "dBu")) {
         if (!Decimal::fixed(value, 2, number, sizeof number)) return false;
-        std::snprintf(text, sizeof text, "%s dBFS", number);
+        std::snprintf(text, sizeof text, "%s %s", number, unit);
     } else {
-        if (!plot::Format::quantity(value, unit, number, sizeof number, 5)) return false;
-        const size_t length = std::strlen(number), unitLength = std::strlen(unit);
-        // Use the SI glyph for micro in this label. The shared formatter emits ASCII for other consumers.
-        if (length > unitLength && number[length - unitLength - 1] == 'u')
-            std::snprintf(text, sizeof text, "%.*sµ%s%s", int(length - unitLength - 1), number, unit, suffix);
-        else std::snprintf(text, sizeof text, "%s%s", number, suffix);
+        if (!plot::Format::adjustment(value, unit, number, sizeof number)) return false;
+        std::snprintf(text, sizeof text, "%s%s", number, suffix);
     }
     return channel < 2 ? scopeChannelAdjustment(channel, title, text, now) : view_.showAdjustment(title, text, now);
 }
@@ -57,7 +55,16 @@ void ApplicationController::dismissDisabledAdjustment() {
     constexpr unsigned row = ui::ChannelEditor::Coupling;
     char value[8];
     channelEditor_.optionName(row, channelEditor_.option(row), value, sizeof value);
-    scopeChoiceAdjustment(tr(TextId::Coupling), value, now, true, channel);
+    if (prefs_.scopeAdjustmentPopups) {
+        scopeChoiceAdjustment(tr(TextId::Coupling), value, now, panel_ == Panel::Channel, channel);
+    } else {
+        // Confirm a direct shortcut even without the large adjustment pop-up.
+        char label[16], message[80];
+        std::snprintf(label, sizeof label, "CH%u %s", view_.channelView().number(channel), value);
+        const bool held = data_.scopeHeld();
+        if (held) i18n::format<TextId::AdjustmentForRun>(message, sizeof message, label);
+        view_.notify(Tooltip::Done, held ? message : label, now);
+    }
 }
 
 [[gnu::noinline]] void ApplicationController::scopeTriggerChoiceAdjustment(unsigned row, uint32_t now) {
@@ -73,7 +80,7 @@ void ApplicationController::dismissDisabledAdjustment() {
     if (channel == plot::MathView::TraceIndex) {
         if (model.hasFrame() && model.mathPerDivision() > 0) {
             const double shift = (500 - options.mathView.positionPermille) * divisions / 1000;
-            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.metadata().channels[0].calibrated ? "V" : "cnt", now);
+            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.mathUnit(), now);
         }
         return;
     }
@@ -91,8 +98,7 @@ void ApplicationController::dismissDisabledAdjustment() {
     const auto &model = view_.waveform().model();
     const auto &frame = model.metadata();
     if (!model.hasFrame() || frame.samples < 2 || !frame.samplesPerSecond.valid()) return;
-    const double seconds = double(pan) / plot::Options::PanFull * (frame.samples - 1) / frame.samplesPerSecond.value();
-    scopeAdjustment(tr(TextId::ControlsPan), seconds, "s", now);
+    scopeAdjustment(tr(TextId::ControlsPan), plot::ViewZoom::panSeconds(frame, pan), "s", now);
 }
 
 [[gnu::noinline]] bool ApplicationController::scopePretriggerAdjustment(unsigned position, uint32_t now) {
@@ -113,19 +119,22 @@ void ApplicationController::dismissDisabledAdjustment() {
 }
 
 [[gnu::noinline]] void ApplicationController::scopeMathScaleAdjustment(const plot::MathView &math, uint32_t now) {
-    const auto &input = view_.waveform().model().metadata().channels[0];
-    if (input.calibrated) {
+    const auto &model = view_.waveform().model();
+    const auto &options = model.options();
+    const auto &input = model.metadata().channels[options.mathReference()];
+    if (!plot::mathInVolts(options.math)) {
+        scopeAdjustment("MATH", model.mathScaleAtGain(math.gainPercent), model.mathUnit(), now, "/div");
+    } else if (input.calibrated) {
         const double scale = plot::MathScale::volts(math.scaleStep) * input.probeNumerator / input.probeDenominator;
         scopeAdjustment("MATH", scale, "V", now, "/div");
     } else scopeAdjustment("MATH", math.gainPercent, "%", now);
 }
 
-[[gnu::noinline]] void ApplicationController::scopeCursorAdjustment(uint32_t now) {
+[[gnu::noinline]] void ApplicationController::scopeCursorAdjustment(plot::CursorLine line, uint32_t now) {
     const auto &model = view_.waveform().model();
     const auto &options = model.options();
     const auto &frame = model.metadata();
     const auto &area = model.viewport();
-    const auto line = cursors_.line();
     if (!model.hasFrame() || line == plot::CursorLine::None) return;
     const auto &cursor = options.cursors;
     const bool time = line == plot::CursorLine::TimeA || line == plot::CursorLine::TimeB;
@@ -147,8 +156,12 @@ void ApplicationController::dismissDisabledAdjustment() {
     const unsigned position = line == plot::CursorLine::LevelA ? cursor.yA : cursor.yB;
     const unsigned channel = spectrum ? options.spectrum.channel : cursor.channel;
     const auto &input = frame.channels[channel];
-    if (spectrum && options.spectrum.scale == scope::SpectrumScale::Dbfs) {
-        scopeAdjustment(title, -80.0 * position / 1000, "dBFS", now);
+    if (spectrum && scope::logarithmic(options.spectrum.scale)) {
+        // dBV and dBu: the dBFS line's level at the probe tip (SpectrumLevel), dBFS without calibration.
+        const double voltsPerCode = scope::SpectrumLevel::tipVoltsPerCode(input);
+        const auto scale = scope::SpectrumLevel::shown(options.spectrum.scale, voltsPerCode);
+        scopeAdjustment(title, -80.0 * position / 1000 + scope::SpectrumLevel::offset(scale, voltsPerCode),
+                        scope::SpectrumLevel::unit(scale), now);
         return;
     }
     if (!spectrum && (area.height < 2 || !input.enabled || !model.axis(channel).factor)) return;

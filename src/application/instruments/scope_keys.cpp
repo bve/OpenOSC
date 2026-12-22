@@ -40,21 +40,27 @@ void stepTimebase(ScopeRequest &request, uint32_t keys) {
 }
 bool stepMathScale(plot::MathView &view, const plot::Model &model, int direction) {
     if (!direction || !model.hasFrame() || !model.storage().traces[plot::MathView::TraceIndex].enabled) return false;
-    if (model.metadata().channels[0].calibrated) {
+    const auto &o = model.options();
+    if (model.metadata().channels[o.mathReference()].calibrated && plot::mathInVolts(o.math)) {
         const int current = view.scaleStep ? view.scaleStep : int(model.mathScaleStep());
         const int next = std::clamp(current + direction, 1, int(plot::MathScale::Count));
         if (next == current) return false;
         view.scaleStep = uint8_t(next);
         return true;
     }
-    // An uncalibrated record still displays raw counts and adjusts their digital gain.
-    static constexpr uint16_t Gains[] = {1, 2, 3, 6, 12, 25, 50, 100, 200, 400, 800, 1600, 3200, 6400};
-    const auto before = view.gainPercent;
-    if (direction > 0 && before > Gains[0])
-        view.gainPercent = *std::prev(std::lower_bound(std::begin(Gains), std::end(Gains), before));
-    if (direction < 0 && before < Gains[std::size(Gains) - 1])
-        view.gainPercent = *std::upper_bound(std::begin(Gains), std::end(Gains), before);
-    return view.gainPercent != before;
+    // Two adjacent gain settings can round to the same 1-2-5 division.
+    // Skip that duplicate so each key press visibly changes the scale.
+    static constexpr uint16_t gains[] = {1, 2, 3, 6, 12, 25, 50, 100, 200, 400, 800, 1600, 3200, 6400};
+    auto gain = view.gainPercent;
+    do {
+        if (direction > 0 && gain > gains[0])
+            gain = *std::prev(std::lower_bound(std::begin(gains), std::end(gains), gain));
+        else if (direction < 0 && gain < gains[std::size(gains) - 1])
+            gain = *std::upper_bound(std::begin(gains), std::end(gains), gain);
+        else return false;
+    } while (!plot::mathInVolts(o.math) && model.mathScaleAtGain(gain) == model.mathPerDivision());
+    view.gainPercent = gain;
+    return true;
 }
 }
 void ApplicationController::setScopeFocus(plot::Focus focus) {
@@ -69,11 +75,16 @@ void ApplicationController::cycleScopeTrace(plot::Focus focus) {
     const auto &channelView = view_.channelView();
     if (mathSelected_) {
         mathSelected_ = false;
-        selectedChannel_ = channelView.input(0);
-    } else if (view_.waveform().options().showsMath() && channelShown(0) && channelShown(1) &&
-               channelView.slot(selectedChannel_) == 1) {
+        selectedChannel_ = channelView.input(channelShown(channelView.input(0)) ? 0 : 1);
+    } else if (view_.waveform().options().showsMath() && mathInputsShown() &&
+               (channelView.slot(selectedChannel_) == 1 || !channelShown(selectedChannel_ ^ 1))) {
         mathSelected_ = true;
     } else if (channelShown(selectedChannel_ ^ 1)) selectedChannel_ ^= 1;
+}
+// MATH's inputs on screen: both for CH1 with CH2, the chosen one for the one-input operations.
+bool ApplicationController::mathInputsShown() {
+    const auto &o = view_.waveform().options();
+    return plot::mathOfBoth(o.math) ? channelShown(0) && channelShown(1) : channelShown(o.mathReference());
 }
 void ApplicationController::openMath() { openDisplaySection(plot::Controls::Group::Math, plot::Controls::MathCoupling); }
 // The active line has to be one that is drawn: follow every change of the cursor mode or view.
@@ -96,10 +107,12 @@ void ApplicationController::enterCursors(uint32_t now) {
 void ApplicationController::moveCursor(uint32_t keys, uint32_t now, bool fine) {
     const auto &view = view_.waveform().model().viewport();
     auto cursors = view_.waveform().options().cursors;
-    if (!cursors_.move(cursors, axis(keys, Keypad::Left, Keypad::Right), axis(keys, Keypad::Up, Keypad::Down), fine, view.width, view.height)) return;
+    const auto moved = cursors_.move(cursors, axis(keys, Keypad::Left, Keypad::Right),
+                                     axis(keys, Keypad::Up, Keypad::Down), fine, view.width, view.height);
+    if (moved == plot::CursorLine::None) return;
     view_.waveform().cursorLines(cursors);
     queuePlotSave(now);
-    if (scopeAdjustmentsEnabled()) scopeCursorAdjustment(now);
+    if (scopeAdjustmentsEnabled()) scopeCursorAdjustment(moved, now);
 }
 void ApplicationController::resetPan(uint32_t now) {
     if (!view_.waveform().options().panPpb) return;
@@ -326,7 +339,7 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine, ui
     if (keys & Keypad::F4) {
         const auto &cursors = view_.waveform().options().cursors;
         if (focus_ == plot::Focus::Zoom) leaveZoom(); // Back, the view as zoomed and panned.
-        else if (focus_ == plot::Focus::Cursor) { // Next line, as on the factory firmware.
+        else if (focus_ == plot::Focus::Cursor) { // Next line or A/B pair.
             cursors_.next(cursors);
             setScopeFocus(plot::Focus::Cursor);
         } else if (plot::CursorControl::available(view_.waveform().options())) enterCursors(now);
@@ -410,8 +423,11 @@ void ApplicationController::scaleKeys(uint32_t keys, uint32_t now, uint32_t repe
     auto &range = request.frontend.range[selectedChannel_];
     const auto previousRange = range;
     const auto previousTimebase = request.timebaseNs;
-    if ((steps & Keypad::Up) && range + 1u < scope::VoltageRanges::Count) ++range; // Ranges ascend with V/div; the factory's Up is range + 1.
-    if ((steps & Keypad::Down) && range) --range;
+    // Ranges ascend with V/div; the factory's Up is the next range. The keys step 1-2-5 unless all
+    // steps are chosen (#649); from 40 mV or 2.5 V they move on to the neighbouring 1-2-5 range.
+    const bool every = prefs_.scope.keys.allScaleSteps;
+    if (steps & Keypad::Up) range = scope::VoltageRanges::step(range, 1, every);
+    if (steps & Keypad::Down) range = scope::VoltageRanges::step(range, -1, every);
     stepTimebase(request, steps);
     plot::XyMode::constrain(view_.waveform().options(), request);
     if (held && request.same(data_.scopeRequest())) return; // At a limit: nothing to stage.
@@ -475,14 +491,9 @@ bool ApplicationController::scopeHoldKeys(uint32_t holds, uint32_t now) {
     if (autoBusy() || data_.zeroBusy()) return true; // Taken: the stroke is spent, nothing happens.
     followShownChannel();
     syncCursorFocus();
-    beginScopeMenu(); // A menu a hold opens: Back returns to the waveform.
-    if (holds & Keypad::F1) {
-        if (mathSelected_) openMath();
-        else openProbe(now);
-    }
-    else if (holds & Keypad::F2) resetView(now);
-    else if (holds & Keypad::F3) triggerMidpoint(now, true); // Level 50 %, as on the factory firmware, and pretrigger 50 % (#123).
-    else openShortcut(now);
+    const auto key = holds & Keypad::F1 ? ScopeKeys::F1 : holds & Keypad::F2 ? ScopeKeys::F2 :
+                     holds & Keypad::F3 ? ScopeKeys::F3 : ScopeKeys::F4;
+    runShortcut(prefs_.scope.keys.destination(key), now);
     dataRefresh_ = true;
     return true;
 }
@@ -492,7 +503,7 @@ void ApplicationController::openChannel(unsigned row) {
     channelEditor_.channelView(view_.channelView());
     const auto page = ui::ChannelMenu::pageOf(row);
     scopePage_ = uint8_t(page);
-    probeShortcut_ = false; // The F1 hold's Probe list ends on the Probe row, as a MENU on it.
+    probeShortcut_ = false; // The Probe shortcut's list ends on the Probe row, as a MENU on it.
     const auto menu = channelMenu(page);
     const unsigned index = menu.index(row);
     openPanel(Panel::Channel, menu, index < menu.count() ? index : 0);
@@ -502,31 +513,38 @@ void ApplicationController::openProbe(uint32_t now) {
     auto menu = channelMenu(ui::ChannelMenu::Page::Root);
     fieldKeys(Keypad::Menu, menu, now); // Its choices open: Up/Down, MENU takes one, F4 keeps the ratio.
 }
-// The editor of the saved destination, opened for review: nothing is applied until a field is
-// committed there, and Back returns to the waveform.
-void ApplicationController::openShortcut(uint32_t) {
+void ApplicationController::runShortcut(ScopeKeys::Shortcut destination, uint32_t now) {
     using Shortcut = ScopeKeys::Shortcut;
-    switch (const auto destination = prefs_.scope.keys.destination()) {
+    beginScopeMenu(); // Back from any editor opened by a shortcut returns to the waveform.
+    switch (destination) {
+    case Shortcut::Probe: case Shortcut::Coupling:
+        if (mathSelected_) openMath();
+        else if (destination == Shortcut::Coupling) toggleScopeCoupling(now);
+        else openProbe(now);
+        return;
+    case Shortcut::Home: case Shortcut::ZoomPan: resetView(destination == Shortcut::Home, now); return;
+    case Shortcut::Midpoint: triggerMidpoint(now, true); return; // Level and pretrigger to 50% (#123).
     case Shortcut::Measurements: openMeasurements(); return;
     case Shortcut::Acquisition: case Shortcut::RecordMemory:
         openAcquisition(destination == Shortcut::RecordMemory ? ui::AcquisitionEditor::Memory : ui::AcquisitionEditor::Timebase);
         return;
+    case Shortcut::Recorder: openRecorder(now); return; // As HOLD + MODE, with the same refusals.
     case Shortcut::Interleave: // Settings > Device > Performance, where the board has that control.
         state_.settingsOpen = true;
         settingsMenu_.open(ui::SettingsPage::Performance, ui::SettingsAction::Interleave);
         navigator_.reset(settingsMenu_.selected());
         showSettings();
         return;
-    default: // Cursor settings: Analyze > Display > Cursor settings, its section only (Back: the Cursor card).
+    case Shortcut::Cursors: // Cursor settings: Analyze > Display > Cursor settings, its section only (Back: the Cursor card).
         openDisplaySection(plot::Controls::Group::Cursors);
         return;
+    case Shortcut::Count: return;
     }
 }
-// F2 hold, an explicit reset: Home view centres both zero lines too (as Analyze > Center channels);
+// An explicit reset: Home view centres both zero lines too (as Analyze > Center channels);
 // both reset the zoom to 1x and the pan to the trigger reference at the time/div in force. In HOLD it
 // is also the view RUN returns to, unlike exploring the record.
-bool ApplicationController::resetView(uint32_t now) {
-    const bool home = prefs_.scope.keys.reset == ScopeKeys::Reset::Home;
+bool ApplicationController::resetView(bool home, uint32_t now) {
     const bool held = data_.scopeHeld();
     if (held) beginHeldView();
     if (home && !centerChannels(now)) return false;

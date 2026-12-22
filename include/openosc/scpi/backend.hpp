@@ -23,6 +23,16 @@ struct SpectrumReading {
     double binHz = 0, peakHz = 0, voltsPerCode = 0;
     bool hasPeak = false;
 };
+// WAV:SPEC:DIST?: the shown FFT's distortion and audio-band noise (SpectrumThd, SpectrumBand).
+struct SpectrumDistortionReading {
+    bool valid = false; // A usable FFT is shown.
+    uint32_t revision = 0; // As SpectrumReading's.
+    float thdPercent = 0, thdnPercent = 0; // 0 without a reading.
+    unsigned harmonic = 0; // THD's highest harmonic; 0 without a reading.
+    float noiseCodes = 0; // The band's RMS as a tone's amplitude, with no tone resolved; else 0.
+    double bandHz = 0, bandLowHz = 0; // Last and first included bin centers, in Hz.
+    double voltsPerCode = 0; // At the probe tip, 0 uncalibrated.
+};
 struct BodeReading {
     const scope::BodePoint *results = nullptr;
     const char *state = "IDLE";
@@ -64,7 +74,8 @@ struct MenuRow {
     char text[64] = "";
 };
 // The protocol's SCPI name (DECode:PROTocol, DECode:RESult?): OFF, UART, I2C, SPI, LIN, CAN, RS232,
-// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12, SMBUS, SWD. CANFD is an alias of CAN.
+// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO, MAVLINK, SBUS, CRSF, DSHOT, DCF77, SDI12, SMBUS, SWD,
+// CJTAG, I3C. CANFD is an alias of CAN.
 const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
 class Backend {
@@ -294,8 +305,12 @@ public:
     virtual const char *decodeSaved() const { return ""; }
     // The results stay valid during foreground dispatch. The engine copies them before returning.
     virtual SpectrumReading spectrumReading() const { return {}; }
+    virtual SpectrumDistortionReading spectrumDistortion() const { return {}; }
     virtual BodeReading bodeReading() const { return {}; }
     virtual InstrumentFeatures instrumentFeatures() const { return {}; }
+    // usb.legacy_identity (GitHub #551): *IDN? names the session profile's legacy model (DS1052 or
+    // XDM1041) instead of the board.
+    virtual bool legacyIdentity() const { return true; }
     virtual const char *serial() const = 0;
     virtual const char *version() const = 0;
 };

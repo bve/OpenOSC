@@ -6,6 +6,7 @@
 
 namespace openosc::plot {
 void Model::reset() {
+    triggerFocus_ = false;
     valid_ = false;
     previewPositions(nullptr);
     dirty_ = true;
@@ -47,19 +48,30 @@ bool Model::configure(const Options &options) {
     // persistence leave them (GitHub #571). Another view clears them with the trails.
     if (options_.mode == Mode::Waterfall && options.mode == Mode::Waterfall) {
         if (!options_.sameWaterfall(options)) clearHistory();
+    } else if (options_.mode == Mode::Eye && options.mode == Mode::Eye) {
+        if (!options_.sameEye(options)) clearHistory(); // Panning or another FFT keeps what the eye has counted.
     } else {
         if (!options_.sameTransform(options)) {
             clearHistory();
             reference_ = false;
+        } else if (options_.persistenceMs != options.persistenceMs ||
+                   (valid_ && !viewport_.aggregates() && (options.mode == Mode::Time || options.mode == Mode::SpectrumOverlay) &&
+                    (options_.style == Style::Points) != (options.style == Style::Points))) {
+            // Interpolated columns and isolated samples cannot share trails, peaks or averages.
+            clearHistory();
         }
-        if (options_.persistenceMs != options.persistenceMs) clearHistory();
     }
+    if (options_.mode == Mode::Eye && options.mode == Mode::Eye && options_.eye().mask != options.eye().mask)
+        eye().changeMask(options.eye().mask, axes_[options.eye().channel]);
     if (options_.peakHold != options.peakHold)
         for (auto &trace : storage_.peaks)
             trace.enabled = false;
-    for (unsigned c = 0; c < 2; ++c)
+    for (unsigned c = 0; c < 2; ++c) {
+        if (options_.style != options.style || options_.channels[c].grade != options.channels[c].grade)
+            storage_.persistence.clearPhosphor(c);
         if (options_.densityHistoryMs(c) != options.densityHistoryMs(c))
             storage_.persistence.restartDensityClock(c); // The new rate starts with the next fade or record.
+    }
     const bool spectrumChanged = options_.spectrum.channel != options.spectrum.channel ||
         options_.spectrum.window != options.spectrum.window || options_.spectrum.removeDc != options.spectrum.removeDc ||
         options_.spectrum.fullRate != options.spectrum.fullRate;
@@ -70,7 +82,6 @@ bool Model::configure(const Options &options) {
     spectrumDirty_ = spectrumDirty_ || restart;
     spectrumRestart_ = spectrumRestart_ || restart;
     options_ = options;
-    if (spectrumCurrent()) updateSpectrumThd(); // A held FFT can show THD immediately.
     // Graded channels in a time view only (X-Y and the FFT keep their own drawing): a change clears.
     const bool time = options.mode == Mode::Time || options.mode == Mode::SpectrumOverlay;
     storage_.persistence.grade(time ? uint8_t(options.channels[0].graded() | options.channels[1].graded() << 1) : 0,
@@ -115,6 +126,17 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
     waterfallContext &= waterfallView;
     bool reset = context || width != viewport_.width || height != viewport_.height;
     const auto &edge = m.triggerEdge, &before = metadata_.triggerEdge; // What the crossing is found for (#34).
+    if (storage_.persistence.phosphor()) {
+        // Trigger shifts move the record origin but keep the crossing fixed on screen.
+        const bool moved = int64_t(m.triggerIndex) - m.triggerShift != int64_t(metadata_.triggerIndex) - metadata_.triggerShift;
+        for (unsigned c = 0; c < 2; ++c) {
+            if (m.layout != metadata_.layout || moved || edge.known != before.known ||
+                m.channels[c].calibrationCrc != metadata_.channels[c].calibrationCrc) {
+                storage_.persistence.clearPhosphor(c);
+                dirty_ = true;
+            }
+        }
+    }
     const bool alignment = m.origin != metadata_.origin || m.layout != metadata_.layout ||
                            m.triggered != metadata_.triggered || m.triggerIndex != metadata_.triggerIndex ||
                            edge.known != before.known || edge.level != before.level || edge.rising != before.rising ||
@@ -155,7 +177,8 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
                             m.samplesPerSecond.denominator == metadata_.samplesPerSecond.denominator;
     viewport_ = next;
     metadata_ = m;
-    triggerX_ = int16_t(keepMarker ? viewport_.keptX(triggerPosition(), triggerX_) : viewport_.positionX(triggerPosition()));
+    projectedTriggerX_ = int16_t(keepMarker ? viewport_.keptX(triggerPosition(), projectedTriggerX_) : viewport_.positionX(triggerPosition()));
+    triggerX_ = projectedTriggerX_;
     statistics_.sourceReads = statistics_.columns = 0;
     projectedDivisions_ = PlotFrame::verticalDivisions(square);
     for (unsigned c = 0; c < 2; ++c)
@@ -166,9 +189,10 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
     spectrumDirty_ = spectrumDirty_ || spectrumInput;
     storage_.persistence.resize(width,height); // Before any projection: a new size clears the waterfall too.
     storage_.persistence.advance(now, options_.persistenceMs);
-    if (fresh && held_) resetAdaptive(); // A record taken while held (Single) has no stream behind it.
+    if (fresh && held_) prepareSingle(); // A record taken while held (Single) has no stream behind it.
     bool success = true;
     if (options_.mode == Mode::XY) success = projectXY(frame);
+    else if (options_.mode == Mode::Eye) success = projectEye(frame, fresh, now);
     else if (storage_.persistence.phosphor()) success = projectPhosphor(frame, fresh, now, cache);
     else if (!options_.spectrumOnly()) success = projectTime(frame, fresh, now, cache);
     if (options_.showsSpectrum())
@@ -178,16 +202,37 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
         return false;
     }
     positionOffsets_[0] = positionOffsets_[1] = 0;
-    // Fresh records only: a repaint or a held view never counts again (GitHub #85).
+    // Fresh records only: a repaint or a held view never counts again (GitHub #85). The eye diagram's
+    // counts fill the persistence bitmap: a Y-T trail kept in the settings must not draw into them.
     if ((options_.persistenceMs || storage_.persistence.accumulates()) && fresh &&
-        !options_.spectrumOnly()) accumulate(now);
+        !options_.spectrumOnly() && options_.mode != Mode::Eye) accumulate(now);
     if (fresh) ++statistics_.frames;
     dirty_ = false;
     ++statistics_.projections;
     valid_ = true;
     return true;
 }
+bool Model::projectEye(const scope::FrameView &frame, bool fresh, uint32_t now) {
+    // A record is folded once: a repaint, a held record or another projection of it adds nothing, except
+    // into an empty eye (cleared by a change while the record is shown). The FFT's input buffer is the
+    // rate estimate's scratch: this view has no FFT.
+    auto history = eye();
+    const auto &m = frame.metadata();
+    const bool empty = history.empty();
+    bool fold = fresh || empty;
+    // Roll: each snapshot holds the newest points and most of the one before, so folding every snapshot
+    // would count the same bits many times. Fold one only once it starts past the last folded snapshot's
+    // end (or before its start: a new Roll history); a slow Roll then fills the eye a screen at a time.
+    // Without a phase only an empty eye takes one.
+    if (fold && !empty && m.rolling)
+        fold = m.hasRollPhase() && (m.rollPhase >= eyeRoll_.end || m.rollPhase < eyeRoll_.start);
+    if (!fold) return true;
+    history.add(frame, options_.eye(), axes_, viewport_.width, viewport_.height, spectrum_.real, now);
+    eyeRoll_ = m.hasRollPhase() ? EyeRoll{m.rollPhase, m.rollPhase + m.samples} : EyeRoll{};
+    return true;
+}
 bool Model::agePersistence(uint32_t now) {
+    if (options_.mode == Mode::Eye) return !held_ && eye().age(now, options_.eye().history);
     auto &p = storage_.persistence;
     bool changed = p.advance(now, options_.persistenceMs);
     if (!held_) {
@@ -197,9 +242,19 @@ bool Model::agePersistence(uint32_t now) {
     }
     return changed;
 }
+void Model::prepareSingle() {
+    resetAdaptive();
+    if (storage_.persistence.phosphor()) dirty_ = true;
+    for (unsigned c = 0; c < 2; ++c) storage_.persistence.clearPhosphor(c);
+}
 void Model::hold(bool held, uint32_t now) {
     if (held && !held_) heldAt_ = now;
-    if (!held && held_) storage_.persistence.delayDensity(now - heldAt_);
+    if (!held && held_) {
+        auto &plane = storage_.persistence;
+        plane.delayDensity(now - heldAt_);
+        // Keep the frozen image until RUN delivers its first new record.
+        for (unsigned c = 0; c < 2; ++c) if (plane.phosphor(c)) plane.restartDensityClock(c);
+    }
     held_ = held;
 }
 void Model::trigger(scope::Channel channel, double codes) {
@@ -208,9 +263,17 @@ void Model::trigger(scope::Channel channel, double codes) {
         triggerLevel_ = codes;
     }
 }
-bool Model::previewPositions(const scope::FrameMetadata *next) {
+bool Model::previewPositions(const scope::FrameMetadata *next, const scope::TriggerSettings *trigger) {
     const bool time = options_.mode == Mode::Time || options_.mode == Mode::SpectrumOverlay;
-    bool changed = false;
+    // Repeated edits can rearm capture faster than a record completes. Move only the
+    // marker and guide until a matching record supplies their actual position.
+    int x = projectedTriggerX_;
+    if (valid_ && !dirty_ && time && next && trigger && !held_ && !metadata_.rolling && metadata_.pretriggerKnown) {
+        const uint32_t point = (metadata_.samples - 1) * trigger->position / 1000;
+        if (point != metadata_.pretrigger) x = viewport_.pretriggerX(metadata_, options_, point);
+    }
+    bool changed = x != triggerX_;
+    triggerX_ = int16_t(x);
     for (unsigned c = 0; c < 2; ++c) {
         int16_t offset = 0;
         if (valid_ && time && next) {
@@ -228,6 +291,16 @@ bool Model::previewPositions(const scope::FrameMetadata *next) {
         positionOffsets_[c] = offset;
     }
     return changed;
+}
+bool Model::triggerMarkersVisible() const {
+    const unsigned source = unsigned(triggerChannel_);
+    return valid_ && options_.showTrigger && !metadata_.rolling && options_.mode != Mode::XY && options_.mode != Mode::Eye && !options_.spectrumOnly() &&
+           metadata_.channels[source].enabled && options_.channels[source].visible;
+}
+bool Model::triggerFocus(bool focused) {
+    if (triggerFocus_ == focused) return false;
+    triggerFocus_ = focused;
+    return options_.triggerLinesOnFocus && triggerMarkersVisible();
 }
 bool Model::cursorLines(const CursorOptions &cursors) {
     auto candidate = options_;

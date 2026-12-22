@@ -1,4 +1,6 @@
 #include "openosc/acquisition/spectrum.hpp"
+#include "openosc/acquisition/spectrum_thd.hpp"
+#include "openosc/acquisition/spectrum_level.hpp"
 #include "openosc/acquisition/spectrum_peak.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,6 +14,27 @@ constexpr double Pi=3.14159265358979323846;
 constexpr unsigned CicOrder=SpectrumPeak::CicOrder; // Plain averaging leaves alias lobes at only -13 dB.
 static_assert(CicOrder == 4); // The sample loop below unrolls the four integrator stages.
 double fourthPower(double v) { const double squared=v*v; return squared*squared; }
+// Three-bin complex interpolation fits an isolated rectangular-window tone.
+// The imaginary residual and both neighbour magnitudes guard against blended lobes.
+bool rectangularOffset(const SpectrumResult &r, const float *magnitudes, const float *bins, double &offset) {
+    constexpr unsigned EdgeGuard=16;
+    if (r.decimation != 1 || r.peakBin < EdgeGuard ||
+        r.peakBin + EdgeGuard >= r.bins) return false;
+    const unsigned k=r.peakBin;
+    const double ar=bins[2*(k-1)],ai=bins[2*(k-1)+1],br=bins[2*k],bi=bins[2*k+1],
+        cr=bins[2*(k+1)],ci=bins[2*(k+1)+1];
+    const double nr=ar-cr,ni=ai-ci,dr=2*br-ar-cr,di=2*bi-ai-ci;
+    const double power=dr*dr+di*di;
+    if (!(power>0)) return false;
+    const double d=(nr*dr+ni*di)/power, residual=(ni*dr-nr*di)/power;
+    const double span=std::abs(d);
+    if (span > .505 || std::abs(residual) > .015) return false;
+    const double centre=magnitudes[k],strong=std::max(magnitudes[k-1],magnitudes[k+1])/centre,
+        weak=std::min(magnitudes[k-1],magnitudes[k+1])/centre;
+    if (std::abs(strong-span/(1-span))>.025 || std::abs(weak-span/(1+span))>.015) return false;
+    offset=std::clamp(d,-.5,.5);
+    return true;
+}
 // The CIC correction visits contiguous bins. Generate sin(k * angle) using the
 // recurrence in double precision; the amplitude array ultimately stores floats.
 class BinSine {
@@ -35,18 +58,35 @@ void joinMean(float *mean,const float *frame,unsigned count,unsigned n) {
         mean[k]=std::sqrt(power+(frame[k]*frame[k]-power)*weight);
     }
 }
+// An off-bin tone has a nonzero record mean. Subtracting it before windowing
+// creates a false low-frequency component. For band power only, taper the outer
+// eighths of the record with a smooth cubic ramp. The symmetric ramps together
+// remove exactly one eighth of the weight. The flat middle preserves mains hum.
+float bandOffset(const float *samples,unsigned count,float sum) {
+    const unsigned edge=count/8;
+    const float scale=1.f/edge;
+    float ends=0;
+    for (unsigned i=0;i<edge;++i) {
+        const float t=(edge-i-.5f)*scale;
+        ends+=(samples[i]+samples[count-1-i])*t*t*(3-2*t);
+    }
+    return (sum-ends)/(count-edge);
+}
+// Check both rails before CIC filtering smooths a clipped peak away.
+inline bool atRail(int sample) { return unsigned(sample+127)>=254; }
 template <typename Word>
 __attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &frame,Channel channel,
-                                       unsigned count,unsigned step,float &sum) {
+                                       unsigned count,unsigned step,float &sum,bool &clipped) {
     // Unsigned integrator and comb wraps cancel in the final signed result.
     Word integrators[CicOrder]={},delays[CicOrder]={};
     const auto push=[&](int32_t sample) __attribute__((always_inline)) {
+        clipped|=atRail(sample);
         integrators[0]+=Word(sample);
         integrators[1]+=integrators[0];
         integrators[2]+=integrators[1];
         integrators[3]+=integrators[2];
     };
-    const auto pull=[&]() {
+    const auto pull=[&]() __attribute__((always_inline)) {
         Word value=integrators[CicOrder-1];
         for (unsigned n=0;n<CicOrder;++n) { const Word input=value; value-=delays[n]; delays[n]=input; }
         return std::make_signed_t<Word>(value);
@@ -71,6 +111,7 @@ __attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &fram
             int32_t first=0, second=0, third=0;
             int64_t fourth=0;
             if (reader.run(step,[&](int16_t sample) __attribute__((always_inline)) {
+                    clipped|=atRail(sample);
                     first+=sample;
                     second+=first;
                     third+=second;
@@ -144,35 +185,53 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
         }
     }
     float sum=0;
+    bool clipped=false;
     if (step==1) {
         auto reader=frame.cursor(Channel(options.channel),first);
         unsigned i=0;
-        if (reader.run(count,[&](int16_t sample) { s.real[i++]=sample; sum+=sample; })!=count) return false;
+        if (reader.run(count,[&](int16_t sample) __attribute__((always_inline)) {
+                clipped|=atRail(sample);
+                s.real[i++]=sample;
+                sum+=sample;
+            })!=count) return false;
     } else {
         const auto channel=Channel(options.channel);
         // Four cascaded boxcars have nonnegative weights summing to step^4. With codes in
         // [-128, 127], step <= 64 fits the final signed 32-bit result. Deeper records need 64 bits.
         constexpr unsigned MaxStep32=64;
-        if (!(step<=MaxStep32 ? decimate<uint32_t>(s,frame,channel,count,step,sum)
-                             : decimate<uint64_t>(s,frame,channel,count,step,sum))) return false;
+        if (!(step<=MaxStep32 ? decimate<uint32_t>(s,frame,channel,count,step,sum,clipped)
+                             : decimate<uint64_t>(s,frame,channel,count,step,sum,clipped))) return false;
     }
     const auto &channel=metadata.channels[options.channel];
+    const double binHz=metadata.samplesPerSecond.value()/(count*step);
+    const float baseline=options.window==SpectrumWindow::Rectangular ||
+                         binHz<SpectrumBand::LowHz/2 || binHz>SpectrumBand::HighHz
+        ? sum/count : bandOffset(s.real,count,sum);
     const float offset=options.removeDc ? sum/count : channel.calibrated ? channel.zeroCode : 0;
     for (unsigned i=0;i<count;++i) s.real[i]=(s.real[i]-offset)*s.weights[i];
     if (!transform(s,count)) return false;
     auto &r=s.result;
     // Near the reduced Nyquist the filter cannot separate aliases, so that band is not shown.
     r.first=first; r.count=count; r.decimation=step;
-    r.bins=(step>1 ? count*3/8 : count/2)+1; r.binHz=metadata.samplesPerSecond.value()/(count*step);
+    r.bins=(step>1 ? count*3/8 : count/2)+1; r.binHz=binHz;
     // A frame joins the shown mean only over the same bins; the first one, or Off, replaces it.
     const bool joins=continuing && shown.valid && shown.count==count && shown.decimation==step && shown.bins==r.bins;
     r.averaged=std::min<unsigned>(joins ? shown.averaged+1 : 1,options.averages);
+    r.clipped=clipped ? options.averages : joins && shown.clipped ? shown.clipped-1 : 0;
     // This frame's magnitudes: in place, or in the spent input while they join the mean.
     float *magnitude=r.averaged>1 ? s.real : s.amplitude;
     // Magnitudes of bins 1..: count/2-1 complex pairs at most, inside the packed output.
     const float *packed=s.imaginary;
     float lobe[2];
     SpectrumPeak::lobe(packed,s.windowBins,s.weightSum,lobe);
+    // Remove the estimated offset independently of the display setting. A low AC tone (e.g. mains hum)
+    // spreads power into bin 0. Count it once alongside bin 1 when that bin is in band.
+    const float mean=baseline-offset, dc=packed[0]-mean*s.weightSum;
+    float bandLobe[2];
+    for (unsigned k=1;k<=2;++k) {
+        const float re=packed[2*k]-mean*s.windowBins[k][0], im=packed[2*k+1]-mean*s.windowBins[k][1];
+        bandLobe[k-1]=std::sqrt(re*re+im*im+(k==1 ? .5f*dc*dc : 0.f))*2/s.weightSum;
+    }
     magnitude[0]=std::abs(packed[0]);
     const unsigned pairs=std::min(r.bins,count/2)-1;
     arm_cmplx_mag_f32(packed+2,magnitude+1,pairs);
@@ -194,19 +253,31 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
     if (r.averaged>1) {
         joinMean(s.amplitude,magnitude,r.bins,r.averaged);
         joinMean(s.lobe,lobe,2,r.averaged);
-    } else std::copy(lobe,lobe+2,s.lobe);
+        joinMean(s.bandLobe,bandLobe,2,r.averaged);
+    } else {
+        std::copy(lobe,lobe+2,s.lobe);
+        std::copy(bandLobe,bandLobe+2,s.bandLobe);
+    }
     for (unsigned k=0;k<r.bins;++k) r.maximum=std::max(r.maximum,s.amplitude[k]);
     const unsigned lobeEnd=SpectrumPeak::First[unsigned(options.window)];
     r.peakBin=SpectrumPeak::find(s.amplitude,r.bins,unsigned(options.window),count,step,s.lobe,s.real); // real: the spent input.
     r.peakCodes=r.peakBin ? s.amplitude[r.peakBin] : 0;
+    r.toneCodes=SpectrumLevel::toneCodes(s.amplitude,r.bins,r.peakBin,options.window,s.lobe);
     r.hasPeak=r.peakBin!=0;
     double bin=r.peakBin;
     if (r.hasPeak && r.peakBin+1<r.bins) {
-        const double a=std::log(std::max(r.peakBin==lobeEnd ? s.lobe[lobeEnd-2] : s.amplitude[r.peakBin-1],1e-12f));
-        const double b=std::log(std::max(s.amplitude[r.peakBin],1e-12f));
-        const double c=std::log(std::max(s.amplitude[r.peakBin+1],1e-12f));
-        const double divisor=a-2*b+c;
-        if (std::abs(divisor)>1e-12) bin+=std::clamp(.5*(a-c)/divisor,-.5,.5);
+        double d;
+        // Keep one estimator throughout averaging, including the first frame after a restart.
+        if (options.window==SpectrumWindow::Rectangular && options.averages==1 &&
+            rectangularOffset(r,s.amplitude,packed,d))
+            bin+=d;
+        else {
+            const double a=std::log(std::max(r.peakBin==lobeEnd ? s.lobe[lobeEnd-2] : s.amplitude[r.peakBin-1],1e-12f));
+            const double b=std::log(std::max(s.amplitude[r.peakBin],1e-12f));
+            const double c=std::log(std::max(s.amplitude[r.peakBin+1],1e-12f));
+            const double divisor=a-2*b+c;
+            if (std::abs(divisor)>1e-12) bin+=std::clamp(.5*(a-c)/divisor,-.5,.5);
+        }
     }
     r.peakHz=bin*r.binHz; r.valid=true;
     return true;

@@ -17,8 +17,8 @@ struct Check final : fat::Observer {
 }
 
 bool checkApplicationStorage(BlockDevice& disk, bool startup) {
-    // Reuse one idle acquisition bank. The allocation bitmap never lives on the stack.
-    static_assert(sizeof(Check) <= scope::AcquisitionArena::BankBytes);
+    // Reuse the idle acquisition banks from bank 1 for the allocation bitmap.
+    static_assert(sizeof(Check) <= scope::AcquisitionArena::UpperBytes);
     auto* check = new (scope::AcquisitionArena::bank(1)) Check(disk);
     // Read usable settings, calibration and fonts in quarantine. Do not traverse
     // unreadable volumes or invalid chains through FatFs.

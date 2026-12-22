@@ -97,7 +97,7 @@ public:
     // The status bar's wireless glyph (companion::wirelessGlyph): its map, colour and place. Unchanged: nothing.
     void wireless(companion::Wireless state);
     void battery(const power::BatteryState &state) { battery_.update(state); }
-    void batteryDisplay(uint32_t mode);
+    void batteryDisplay(uint8_t mode, uint8_t color = ColorValue::Inherit);
     void fps(bool visible, uint32_t value);
     void counter(bool visible, const char *text); // The top bar's counter: FPS or the sample rate.
     // The run profile glyph (GitHub #47): `mode` is ClockControl::activeMode(), RunModeCount none. Enabled
@@ -134,9 +134,10 @@ public:
     void captures(const ui::ImageList &list); // Settings > Files & USB > Waveforms (GitHub #186).
     void sessionTrend(const char *name, ui::SessionTrendView &view, const ui::SessionTrendData &data, bool rebuild = false);
     void sessionsClosed();
+    void releaseHiddenMenu();
     const ui::SessionTrendView *sessionTrendView() const { return sessionTrendLive_ ? sessionTrend_ : nullptr; } // Tests.
     // Notice: which notice is on show, for the screenshot's own (dismissed before the next capture).
-    enum class Notice : uint8_t { None, General, ScreenshotSaved };
+    enum class Notice : uint8_t { None, General, ScreenshotSaved, AwgLoading };
     // A transient notice of its kind (GitHub #108): nothing at all when Settings hides that kind.
     void notify(Tooltip kind, const char *text, uint32_t now, Notice notice = Notice::General);
     void dismissNotice(Notice kind);
@@ -172,6 +173,7 @@ private:
         return ui::Elements::label(parent, text, x, y);
     }
     static const lv_font_t *font(unsigned size) { return ui::Elements::font(size); }
+    void clearMenuContent();
     void menuFrame(ui::TextRef title, bool instrument = false, bool retained = false, bool showUptime = false);
     void restoreMenuOrder();
     void raiseStatusIndicator(lv_obj_t *indicator);
@@ -199,7 +201,7 @@ private:
     void paintStatusIndicators();
     ui::ScreenHost host_;
     ui::BatteryIndicator battery_;
-    ui::ImageBrowserView imageBrowser_;
+    ui::ImageBrowserView imageBrowser_{draftPreview_};
     ui::SessionTrendView *sessionTrend_ = nullptr;
     bool sessionTrendLive_ = false; // Its object is in the menu box now (any other menu cleans it away).
     ui::ScopeScreen scope_;

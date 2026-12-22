@@ -1,4 +1,7 @@
 #include "openosc/ui/scope/model.hpp"
+#if defined(OPENOSC_GD32H737) && defined(__arm__)
+#include "openosc/gd32h737/spectrum_log.hpp"
+#endif
 #include <algorithm>
 #include <cmath>
 
@@ -17,7 +20,6 @@ bool Model::projectSpectrum(const scope::FrameView &frame, bool recalculate, boo
         statistics_.sourceReads += s.result.count*s.result.decimation;
         if (!++spectrumRevision_) spectrumRevision_ = 1; // 0: no FFT yet.
         thdRevision_ = 0;
-        updateSpectrumThd();
     }
     if (!s.result.valid) return true;
     binSpan_=double(s.result.bins-1)/options_.zoom;
@@ -31,6 +33,17 @@ bool Model::projectSpectrum(const scope::FrameView &frame, bool recalculate, boo
         const unsigned rows=WaterfallHistory::rows(viewport_.height);
         if (!history.wants(key,viewport_.width,rows) || !(row=history.append(key,viewport_.width,rows))) return true;
     } else trace.enabled=true;
+    const bool logarithmic=scope::logarithmic(options_.spectrum.scale);
+#if defined(OPENOSC_GD32H737) && defined(__arm__)
+    gd32::SpectrumLog tmu(logarithmic);
+#endif
+    const auto dbfs=[&](float magnitude) {
+#if defined(OPENOSC_GD32H737) && defined(__arm__)
+        float value;
+        if (tmu.normalized(magnitude,row ? WaterfallHistory::Levels-1 : viewport_.height-1,value)) return value;
+#endif
+        return (std::clamp(20*std::log10(std::max(magnitude,1e-6f)/128),-80.0f,0.0f)+80)/80;
+    };
     for (unsigned x=0;x<viewport_.width;++x) {
         const double a=firstBin_+binSpan_*x/(viewport_.width-1);
         const double b=firstBin_+binSpan_*std::min<unsigned>(x+1,viewport_.width-1)/(viewport_.width-1);
@@ -42,8 +55,7 @@ bool Model::projectSpectrum(const scope::FrameView &frame, bool recalculate, boo
             magnitude=std::max(magnitude,s.amplitude[k]);
         // Linear: the FFT trace scales to its frame's peak. Waterfall rows use full scale (128
         // codes) so that one colour keeps one amplitude from row to row.
-        const float normalized=options_.spectrum.scale==scope::SpectrumScale::Dbfs ?
-            (std::clamp(20*std::log10(std::max(magnitude,1e-6f)/128),-80.0f,0.0f)+80)/80 :
+        const float normalized=logarithmic ? dbfs(magnitude) :
             row ? magnitude/128 : s.result.maximum>0 ? magnitude/s.result.maximum*.85f : 0;
         if (row) { row[x]=WaterfallHistory::level(normalized); continue; }
         const int16_t y=int16_t(std::lround((viewport_.height-1)*(1-normalized)));
@@ -56,10 +68,15 @@ WaterfallHistory::Change Model::takeWaterfallRows() {
     if (options_.mode!=Mode::Waterfall) return {true,0,0};
     return waterfall().take();
 }
-void Model::updateSpectrumThd() {
-    if (!options_.spectrum.thd || thdRevision_ == spectrumRevision_) return;
-    spectrumThd_ = scope::SpectrumThd::estimate(spectrum_.result, spectrum_.amplitude, options_.spectrum.window);
-    thdRevision_ = spectrumRevision_;
+scope::SpectrumThd Model::measureSpectrumThd(bool withNoise) const {
+    if (!spectrumCurrent()) return {};
+    if (thdRevision_!=spectrumRevision_ || (withNoise && !thdWithNoise_)) {
+        spectrumThd_=scope::SpectrumThd::estimate(spectrum_.result,spectrum_.amplitude,options_.spectrum.window,
+                                                   spectrum_.bandLobe,withNoise);
+        thdRevision_=spectrumRevision_;
+        thdWithNoise_=withNoise;
+    }
+    return spectrumThd_;
 }
 double Model::spectrumFrequency(unsigned permille) const {
     return (firstBin_+binSpan_*std::min(permille,1000U)/1000)*spectrum().binHz;

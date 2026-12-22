@@ -4,27 +4,13 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#if defined(__ARM_FEATURE_DSP)
-#include <arm_acle.h>
-#endif
+#include "density_fade.hpp"
 
 namespace openosc::plot {
 namespace {
-uint32_t subtractLanes(uint32_t nibbles,uint32_t ticks) {
-#if defined(__ARM_FEATURE_DSP)
-    return __uqsub8(nibbles,ticks);
-#else
-    // Each byte holds one nibble. The guard bit prevents borrows across bytes and
-    // remains set exactly where the difference is non-negative.
-    constexpr uint32_t Guard=0x80808080U;
-    const uint32_t difference=(nibbles|Guard)-ticks;
-    return difference&(((difference&Guard)>>7)*15);
-#endif
-}
-constexpr uint32_t LowNibbles=0x0f0f0f0fU, Lanes=0x01010101U;
-uint32_t fadeWord(uint32_t word,uint32_t ticks) {
-    return subtractLanes(word&LowNibbles,ticks) | (subtractLanes((word>>4)&LowNibbles,ticks)<<4);
-}
+using density::LowNibbles;
+using density::Lanes;
+using density::fadeWord;
 // A record's step of the density levels a run of rows crosses: in each crossed nibble (bit 0 set in
 // `columns`) 0 -> FirstLevel, then n -> n + 1 below the gate (Persistence::step), eight at once.
 // Each byte lane holds one nibble: below + zero <= 2 and n < gate <= 15, so nothing carries.
@@ -81,8 +67,7 @@ void Persistence::clearPlane(unsigned c) {
     if (c<2) peak_[c]=0;
     const auto bit=uint8_t(1U<<c);
     if (!(activeChannels_&bit)) return;
-    // Phosphor replaces its plane on every projection. Only the band
-    // touched by the previous sweep needs clearing in uncached AXI RAM.
+    // Only the band touched by Phosphor needs clearing in uncached AXI RAM.
     unsigned first=0, end=MaximumHeight;
     if (phosphor(c)) {
         while (first<end && !(activeRows_[first]&bit)) ++first;

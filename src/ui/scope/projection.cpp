@@ -1,9 +1,11 @@
+#include "openosc/gd32h737/hot_code.h"
 #include "openosc/ui/scope/source.hpp"
 #include "openosc/ui/scope/column_cache.hpp"
 #include "openosc/ui/scope/math_scale.hpp"
 #include "phosphor.hpp"
 #include <algorithm>
 #include <optional>
+#include <cmath>
 
 namespace openosc::plot {
 namespace {
@@ -70,41 +72,70 @@ __attribute__((noinline)) bool pairedMath(scope::FrameView::PairCursor &reader, 
 // Storage: the AXI SRAM that shares the capture arena has no room left.
 int16_t means[3][MaximumWidth];
 } // namespace
-bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache, Phosphor *light) {
-    Source source(frame, options_, statistics_);
+double Model::mathScaleAtGain(unsigned percent) const {
+    return Source::niceStep(mathAtUnity_ * 100 / percent);
+}
+
+// Keep setup out of the RAM-resident column loop. Interpolation can read
+// neighbouring samples, but the integral and mains fit use the visible span.
+[[gnu::noinline]] void Model::prepareMath(Source &source, const scope::FrameMetadata &metadata) {
     constexpr unsigned math = MathView::TraceIndex;
-    constexpr int DcLimit = 4096, AcLimit = 16384;
-    const bool removeDc = source.enabled(math) && options_.mathView.removeDc;
+    if (source.enabled(math) && source.advanced()) {
+        const auto clip = [&](int64_t point) { return uint32_t(std::clamp<int64_t>(point, 0, metadata.samples)); };
+        const uint32_t first = clip(Viewport::floorSample(viewport_.startQ16));
+        const uint32_t last = clip(Viewport::floorSample(viewport_.startQ16 + int64_t(viewport_.spanQ16)) + 1);
+        const double column = double(viewport_.spanQ16) / 65536 / std::max<int>(1, viewport_.width - 1);
+        source.prepareMath(first, last, std::min<double>(column, metadata.samples), std::max<int64_t>(0, viewport_.startQ16) / 65536.);
+    }
+    mathIssue_ = source.mathIssue();
+    mathUnit_ = source.mathUnit();
+    mathPerDivision_ = 0; mathScaleStep_ = 0;
     if (source.enabled(math)) {
         const int divisions = PlotFrame::verticalDivisions(options_.usesSquareGrid());
         const auto &view = options_.mathView;
-        const auto &input = frame.metadata().channels[0];
-        double divisionQ8 = source.mathDivisionQ8(divisions) * 100 / view.gainPercent;
-        if (input.calibrated) {
+        const auto &input = metadata.channels[source.mathReference()];
+        const double base = source.mathDivisionQ8(divisions);
+        double divisionQ8 = base * 100 / view.gainPercent;
+        if (!mathInVolts(options_.math)) { // A unit of its own: 1-2-5 steps of it, the gain stepping them.
+            mathAtUnity_ = base * source.mathUnitPerQ8();
+            mathPerDivision_ = mathScaleAtGain(view.gainPercent);
+            divisionQ8 = mathPerDivision_ / source.mathUnitPerQ8();
+        } else if (input.calibrated) {
             const double voltsPerQ8 = input.voltsPerCode / 256;
             mathScaleStep_ = view.scaleStep ? view.scaleStep : MathScale::atLeast(divisionQ8 * voltsPerQ8);
             const double inputVolts = MathScale::volts(mathScaleStep_);
             mathPerDivision_ = inputVolts * input.probeNumerator / input.probeDenominator;
             divisionQ8 = inputVolts / voltsPerQ8;
         } else {
-            mathScaleStep_ = 0;
             mathPerDivision_ = divisionQ8 / 256;
         }
         axes_[math].configureMath(divisionQ8, view.positionPermille, viewport_.height, divisions);
     }
+}
+
+OPENOSC_GD32_HOT_CODE("main") bool
+Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now, const ColumnCache *cache, Phosphor *light) {
+    Source source(frame, options_, statistics_);
+    constexpr unsigned math = MathView::TraceIndex;
+    constexpr int DcLimit = 4096, AcLimit = 16384;
+    prepareMath(source, frame.metadata());
+    const bool removeDc = source.enabled(math) && options_.mathView.removeDc;
     int64_t mathSum = 0;
     uint32_t mathPoints = 0;
     // Columns reduced ahead (ColumnCache, while the display waited) for this frame and window.
     const unsigned ready = cache ? cache->ready(frame.metadata(), viewport_) : 0;
+    const bool aggregate = viewport_.aggregates();
+    const bool points = !aggregate && options_.style == Style::Points;
     for (unsigned c = 0; c < 3; ++c) {
         auto &trace = storage_.traces[c];
         trace.enabled = source.enabled(c);
+        trace.sparsePoints = points;
         trace.clippedTop = trace.clippedBottom = false;
         trace.adcClipped = false;
         trace.zero = axes_[c].origin;
     }
-    const bool aggregate = viewport_.aggregates();
-    const bool pairsMath = source.enabled(math) && frame.pairs();
+    const bool advanced = source.enabled(math) && source.advanced(); // Its own reader (Source::mathAt), sample by sample.
+    const bool pairsMath = source.enabled(math) && frame.pairs() && !advanced;
     const bool showFirst = source.enabled(0), showSecond = source.enabled(1);
     // A Roll record keeps its envelope: Adaptive decides from the whole screen's noise, so a change of
     // that decision would redraw all of the history in the other form.
@@ -132,7 +163,15 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now,
                     if (!pairsMath) return int32_t(0);
                     return op.narrowRatio() ? op.narrow(a, b) : op(a, b);
                 };
-                if (!pairedMath<true>(reader, n, combine, showFirst, showSecond, bucket, light)) return false;
+                if (light->ordered(n)) {
+                    unsigned index = 0;
+                    if (reader.run(n, [&](int16_t a, int16_t b) {
+                            light->samplePair(index++, a, b);
+                            if (showFirst) bucket[0].push(a * 256);
+                            if (showSecond) bucket[1].push(b * 256);
+                            if (pairsMath) bucket[math].push(combine(a * 256, b * 256));
+                        }) != n) return false;
+                } else if (!pairedMath<true>(reader, n, combine, showFirst, showSecond, bucket, light)) return false;
                 if (!pairsMath) bucket[math] = {};
                 statistics_.sourceReads += 2 * n;
             }
@@ -141,7 +180,7 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now,
                 if (light->active(c))
                     light->shade(c, x, int16_t(b.low / 256), int16_t(b.high / 256), int16_t(b.last / 256), b.count);
             }
-        } else if (options_.math == Math::Off || light) {
+        } else if (options_.math == Math::Off || advanced || light) {
             if (showFirst && showSecond && frame.pairs()) {
                 scope::ColumnStats columns[2];
                 if (x < ready) cache->columns(x, columns);
@@ -174,6 +213,10 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now,
             for (unsigned c = 0; c < 3; ++c)
                 if (source.enabled(c)) bucket[c].push(values[c]);
         }
+        if (advanced) { // The channels took their columns above; MATH's own values, in order.
+            bucket[math] = {};
+            for (uint32_t i = first; i < last; ++i) bucket[math].push(source.mathAt(i));
+        }
         return true;
     };
     // The Screen readouts take each drawn column's record codes: one calculation per column, on
@@ -195,7 +238,17 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now,
     // Compute each column boundary once.
     std::optional<Viewport::Columns> columns;
     if (aggregate) columns.emplace(viewport_, 0, frame.metadata().samples);
+    else {
+        // The readouts and Points use the same inclusive window. Clip before mapping to
+        // pixels so that a sample just outside the record window cannot round onto an edge.
+        const int64_t first = -Viewport::floorSample(-viewport_.startQ16);
+        const int64_t end = Viewport::floorSample(viewport_.startQ16 + int64_t(viewport_.spanQ16)) + 1;
+        screen.first = uint32_t(std::clamp<int64_t>(first, 0, frame.metadata().samples));
+        screen.last = uint32_t(std::clamp<int64_t>(end, 0, frame.metadata().samples));
+    }
     uint32_t boundary = columns ? columns->boundary() : 0;
+    uint32_t sample = screen.first;
+    unsigned nextX = points && sample < screen.last ? viewport_.sampleX(sample) : viewport_.width;
     for (unsigned x = 0; x < viewport_.width; ++x) {
         Bucket bucket[3];
         if (aggregate) {
@@ -204,12 +257,15 @@ bool Model::projectTime(const scope::FrameView &frame, bool fresh, uint32_t now,
             const uint32_t last = boundary = columns->boundary();
             if (!collect(x, first, last, bucket)) return false;
             readout(first, last, bucket);
-        } else {
+        } else if (!points || x == nextX) {
             int32_t values[3];
-            if (source.interpolate(viewport_.position(x), values))
+            // A sparse window has at most one acquired point per column. Use the exact
+            // sample at its own X, leaving intervening columns Missing (#673).
+            if (points ? source.sample(sample, values) : source.interpolate(viewport_.position(x), values))
                 for (unsigned c = 0; c < 3; ++c)
                     if (source.enabled(c))
                         bucket[c].push(values[c]);
+            if (points && ++sample < screen.last) nextX = viewport_.sampleX(sample);
         }
         if (adaptive)
             for (unsigned c = 0; c < 2; ++c) if (source.enabled(c) && bucket[c].count) {
@@ -346,9 +402,6 @@ void Model::screenSeries(const scope::FrameView &frame, const Source &source, sc
     if (screen.aggregated) {
         screen.samplesPerSecond = rate * viewport_.width * 65536.0 / double(viewport_.spanQ16 + 65536);
     } else {
-        const int64_t a = std::max<int64_t>(0, -Viewport::floorSample(-viewport_.startQ16));
-        const int64_t b = std::min<int64_t>(m.samples, Viewport::floorSample(viewport_.startQ16 + int64_t(viewport_.spanQ16)) + 1);
-        screen.first = uint32_t(std::min<int64_t>(a, m.samples)); screen.last = uint32_t(std::max<int64_t>(a, b));
         screen.samplesPerSecond = rate;
         for (unsigned c = 0; c < 2; ++c) {
             if (!source.enabled(c)) continue;

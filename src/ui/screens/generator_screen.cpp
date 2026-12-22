@@ -34,8 +34,8 @@ const SoftKeys &GeneratorScreen::keys(const GeneratorKeys &keys) {
     keys_.keys[1] = keys.panel == Panel::Frequency ? SoftKey{TextId::MsgUnit, unit_, true} : SoftKey{rateLabel, frequency_, true};
     keys_.keys[2] = {TextId::CardParameters, params_, true};
     keys_.keys[3] = keys.panel == Panel::Frequency ? SoftKey{TextId::Cancel, rateLabel, true}
-                  : keys.editing ? SoftKey{TextId::Cancel, TextId::Field, true} : SoftKey{TextId::Back, TextId::MsgMain, true};
-    keys_.selected = keys.panel == Panel::Wave ? 0 : keys.panel == Panel::Frequency ? 1 : keys.panel == Panel::Params ? 2 : SoftKeys::None;
+                  : keys.editing ? SoftKey{TextId::Cancel, TextId::Field, true} : SoftKey{TextId::Back, keys.panel == Panel::Program ? TextId::CardParameters : TextId::MsgMain, true};
+    keys_.selected = keys.panel == Panel::Wave ? 0 : keys.panel == Panel::Frequency ? 1 : (keys.panel == Panel::Params || keys.panel == Panel::Program) ? 2 : SoftKeys::None;
     return keys_;
 }
 void GeneratorScreen::status(const generator::Snapshot &snapshot) {
@@ -53,16 +53,19 @@ void GeneratorScreen::update(const generator::Snapshot &snapshot) {
     // Arbitrary: the frequency its rate repeats the loaded points at (none loaded: "--").
     const auto &requested = snapshot.requested;
     const bool arbitrary = requested.arbitrary();
-    elements.text(ElementId::Details, tr(arbitrary ? TextId::GeneratorRepetitionRate : TextId::GeneratorSetFrequency));
+    const auto &program = requested.program;
+    elements.text(ElementId::Details, tr(program.sweeping() ? TextId::GeneratorSweep : program.bursting() ? TextId::GeneratorGroupBurst :
+                                        arbitrary ? TextId::GeneratorRepetitionRate : TextId::GeneratorSetFrequency));
     const Rational hertz = !arbitrary ? requested.frequencyHz
                          : snapshot.arbitraryPoints ? Rational{requested.arbitrarySamplesPerSecond, snapshot.arbitraryPoints} : Rational{0, 0};
-    const double set = hertz.value();
+    const bool live = program.sweeping() && snapshot.enabled && snapshot.applied.actualHz.valid();
+    const double set = live ? snapshot.applied.actualHz.value() : program.sweeping() ? program.firstHz() : hertz.value();
     const unsigned divisor = set >= 1000000 ? 1000000 : set >= 1000 ? 1000 : 1;
     const char *unit = divisor == 1000000 ? "MHz" : divisor == 1000 ? "kHz" : "Hz";
     char value[48] = "--", applied[32] = "--", text[160];
     const uint64_t denominator = uint64_t(hertz.denominator) * divisor;
     if (denominator) {
-        const uint64_t fixed = uint64_t(hertz.numerator) * 100000 / denominator;
+        const uint64_t fixed = program.sweeping() ? uint64_t(set * 100000 / divisor + .5) : uint64_t(hertz.numerator) * 100000 / denominator;
         std::snprintf(value, sizeof value, "%lu.%05lu", static_cast<unsigned long>(fixed / 100000),
                       static_cast<unsigned long>(fixed % 100000));
     }
@@ -78,7 +81,7 @@ void GeneratorScreen::update(const generator::Snapshot &snapshot) {
         i18n::format<TextId::GeneratorAppliedPoints>(text, sizeof text, applied, i18n::Integer(long(snapshot.arbitraryPoints)), rate);
     } else i18n::format<TextId::GeneratorApplied>(text, sizeof text, applied);
     elements.text(ElementId::Measurements, text);
-    // Every preset alike: Applied in the frequency block, the level line under the preview's curve.
+    // Every preset alike: Applied in the frequency block, the level in the preview caption.
     snapshot_ = snapshot; shown_ = true;
     cards();
     host_.preview().update(snapshot.requested,
@@ -93,12 +96,42 @@ void GeneratorScreen::values() {
     const unsigned duty = s.dutyPermille; // 50.5 % as set, not cut to 50 %.
     if (!shown_) i18n::copy(params_, sizeof params_, TextId::GeneratorFixed);
     else if (s.arbitrary() && snapshot_.arbitraryPoints) i18n::format<TextId::GeneratorPoints>(params_, sizeof params_, i18n::Integer(long(snapshot_.arbitraryPoints)));
+    else if (generator::Capabilities::Levels && !s.arbitrary() && s.shape != generator::Shape::Square && s.level == generator::Level::Custom)
+        s.scale.range(s.minimumCode, s.maximumCode, params_, sizeof params_);
     else if (s.shape != generator::Shape::Square) generator::LevelText::name(s, params_, sizeof params_);
     else if (duty % 10) std::snprintf(params_, sizeof params_, "%u.%u%%", duty / 10, duty % 10);
     else std::snprintf(params_, sizeof params_, "%u%%", duty / 10);
 }
+void GeneratorScreen::summary() {
+    auto &strip = host_.generatorSummary();
+    const auto &s = snapshot_.requested;
+    const bool square = s.shape == generator::Shape::Square;
+    const bool dac = generator::Capabilities::Levels && !generator::Levels::pwm(s) && !s.arbitrary();
+    const bool module = generator::Capabilities::Amplitude && !s.arbitrary();
+    strip.fields(dac ? 4 : module && square ? 3 : 2);
+    strip.item(0, TextId::Wave, shape());
+    if (s.arbitrary()) {
+        strip.item(1, TextId::CounterSampleRate, frequency_);
+        return;
+    }
+    if (square) strip.item(1, TextId::Duty, params_);
+    if (module) {
+        char amplitude[16];
+        generator::LevelText::name(s, amplitude, sizeof amplitude);
+        strip.item(square ? 2 : 1, TextId::Amplitude, shown_ ? amplitude : "--");
+    } else if (dac) {
+        if (!square) strip.item(1, TextId::Level, shown_ ? TextRef(generator::Levels::Texts[unsigned(s.level)]) : TextRef("--"));
+        const auto codes = generator::Levels::codes(s);
+        char volts[16];
+        s.scale.voltage(codes.maximum - codes.minimum, volts, sizeof volts);
+        strip.item(2, TextId::Amplitude, shown_ ? volts : "--");
+        s.scale.voltage((codes.minimum + codes.maximum) / 2, volts, sizeof volts);
+        strip.item(3, TextId::SettingsOffset, shown_ ? volts : "--");
+    }
+}
 void GeneratorScreen::cards() {
     values();
+    summary();
     auto &bar = host_.parameters();
     bar.item(0, TextId::Wave, shape());
     bar.item(1, snapshot_.requested.arbitrary() ? TextId::CounterSampleRate : TextId::Frequency, frequency_);

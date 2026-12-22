@@ -26,12 +26,16 @@ struct Viewport {
     // by the record): ten divisions at the shown time/div and the record's actual sample rate, times
     // zoomOut / zoom; at least one sample interval. 0 for a frame calculate refuses.
     static uint64_t requestedSpanQ16(const scope::FrameMetadata &frame, const Options &options);
+    // True only if the one-sample minimum widened the requested window (#628).
+    bool sampleLimited(const scope::FrameMetadata &frame, const Options &options) const;
     // A trigger-locked Time or Y-T+FFT window that draws the curve between its points (fewer points
     // than columns): the only one a crossing between points places (an aggregating window keeps the
     // index: a fraction of a point moves its columns by less than one). After calculate().
     bool phased(const scope::FrameMetadata &frame, const Options &options) const;
     int64_t position(unsigned x) const;
     int sampleX(uint32_t index) const { return positionX(int64_t(index) * 65536); }
+    // Where a new record with this pretrigger point would put its marker in the current view.
+    int pretriggerX(const scope::FrameMetadata &frame, const Options &options, uint32_t point) const;
     int positionX(int64_t positionQ16) const; // The x of a record position, clamped to +-4096.
     // positionX, or `previous` while the position lies within a quarter column of it (a marker's hysteresis).
     int keptX(int64_t positionQ16, int previous) const;

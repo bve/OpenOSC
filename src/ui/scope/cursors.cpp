@@ -4,8 +4,8 @@
 namespace openosc::plot {
 CursorReadout Model::cursors() const {
     CursorReadout out;
-    // X-Y has no time axis, and its two axes are two channels. The waterfall has no cursors.
-    if (!valid_ || options_.mode == Mode::XY || options_.mode == Mode::Waterfall)
+    // X-Y has no time axis, and its two axes are two channels. The waterfall and the eye have no cursors.
+    if (!valid_ || options_.mode == Mode::XY || options_.mode == Mode::Waterfall || options_.mode == Mode::Eye)
         return out;
     const auto &cursor = options_.cursors;
     if (options_.mode==Mode::Spectrum) {
@@ -15,7 +15,7 @@ CursorReadout Model::cursors() const {
         }
         if (cursor.voltage && spectrum().valid) {
             const double delta=(int(cursor.yA)-cursor.yB)/1000.0;
-            if (options_.spectrum.scale==scope::SpectrumScale::Dbfs) {
+            if (scope::logarithmic(options_.spectrum.scale)) {
                 out.deltaDecibels=80*delta; out.decibelsValid=true;
             } else {
                 out.deltaCodes=spectrum().maximum/.85*delta; out.codesValid=true;

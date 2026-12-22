@@ -34,6 +34,7 @@ constexpr SettingsEntry display[] = {
 constexpr SettingsEntry statusBar[] = {
     {TextId::SettingsTopBarCounter, Action::ShowFps},
     {TextId::SettingsBattery, Action::BatteryDisplay},
+    {TextId::SettingsBatteryColor, Action::BatteryColor},
     {TextId::SettingsClockIndicator, Action::ClockIndicator}, // The Scope top bar's L/M/H run profile glyph (GitHub #47).
     {TextId::Back, Action::Back},
 };
@@ -43,7 +44,6 @@ constexpr SettingsEntry appearance[] = {
     {TextId::SettingsScopeLayout, Action::ScopeLayout},
     {TextId::SettingsScopeColors, Action::ScopeColors},
     {TextId::SettingsDmmAppearance, Action::MeterAppearance},
-    {TextId::SettingsReadingDigitsSize, Action::MeterReadingSize},
     {TextId::SettingsGeneratorLayout, Action::GeneratorLayout},
     {TextId::Back, Action::Back},
 };
@@ -61,18 +61,20 @@ constexpr SettingsEntry keysAndTips[] = {
     {TextId::SettingsKeyGuide, Action::None, Page::KeyGuide},
     {TextId::Back, Action::Back},
 };
-// AUTO, the holds and the channel keys of the Scope waveform screen (ScopeKeys, issue #96).
+// The first screen shows all four assignments together.
 constexpr SettingsEntry scopeKeys[] = {
+    {TextId::SettingsF1Hold, Action::F1Hold},
+    {TextId::SettingsF2Hold, Action::F2Hold},
+    {TextId::SettingsF3Hold, Action::F3Hold},
+    {TextId::SettingsF4Hold, Action::F4Hold},
     {TextId::SettingsAutoKey, Action::AutoKey},
     {TextId::SettingsAutoOffset, Action::AutoOffset},
-    {TextId::SettingsF2Hold, Action::ResetHold},
-    {TextId::SettingsF4Hold, Action::ShortcutHold},
     {TextId::SettingsKeepScopeZoom, Action::KeepScopeZoom},
     {TextId::SettingsPanDirection, Action::PanDirection},
     {TextId::SettingsInvertScaleKeys, Action::InvertScaleKeys},
+    {TextId::SettingsScaleSteps, Action::ScaleSteps},
     {TextId::SettingsSwapCh1Ch2, Action::SwapChannels}, // The Scope view's channel labels, colours and slots (plot::ChannelView).
-    {TextId::SettingsF1Hold, Action::F1Hold},
-    {TextId::SettingsF3Hold, Action::F3Hold},
+    {TextId::SettingsChannelMenuCycle, Action::ChannelMenuCycle},
     {TextId::Back, Action::Back},
 };
 // The transient notices each kind of Tooltip shows (GitHub #108); critical ones always show.
@@ -93,6 +95,7 @@ constexpr SettingsEntry keyGuide[] = {
     {TextId::Count, Action::GuideModeHold}, {TextId::Count, Action::GuideMenu}, {TextId::Count, Action::GuideMenuHold},
     {TextId::Count, Action::GuideHold}, {TextId::Count, Action::GuideHoldHold}, {TextId::Count, Action::GuideRel},
     {TextId::Count, Action::GuideRelHold}, {TextId::Count, Action::GuideAuto}, {TextId::Count, Action::GuideAutoHold},
+    {TextId::Count, Action::GuideHoldMode},
     {TextId::Back, Action::Back},
 };
 constexpr SettingsEntry files[] = {
@@ -254,7 +257,7 @@ constexpr SettingsPageDefinition pages[] = {
 };
 static_assert(sizeof pages / sizeof *pages == unsigned(Page::Count));
 static_assert(sizeof keyGuide / sizeof *keyGuide == KeyGuide::Rows + 1 &&
-              unsigned(Action::GuideAutoHold) - unsigned(Action::GuideF1) + 1 == KeyGuide::Rows);
+              unsigned(Action::GuideHoldMode) - unsigned(Action::GuideF1) + 1 == KeyGuide::Rows);
 }
 const SettingsPageDefinition &SettingsMenu::definition(SettingsPage page) {
     return pages[unsigned(page)];
