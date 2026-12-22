@@ -2,7 +2,7 @@
 #include "openosc/acquisition/rolling_progress.hpp"
 
 namespace openosc {
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
 bool DataAccess::uartReceive(bool start) {
     if (!start) {
         if (!rx.fifo) return true;
@@ -27,7 +27,7 @@ bool DataAccess::uartReceive(bool start) {
 }
 #endif
 void DataAccess::serviceRolling(uint32_t now) {
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     if (rx.fifo) {
         if (!captureRegion_ || capture_.state() != scope::FrameMailbox::State::Capturing) {
             rx.end(true);

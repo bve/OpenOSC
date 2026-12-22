@@ -1,5 +1,5 @@
 #pragma once
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
 #include "openosc/acquisition/uart_rx.hpp"
 #endif
 #include "openosc/acquisition/request.hpp"
@@ -25,6 +25,16 @@ struct SpectrumReading {
     unsigned channel = 0, bins = 0, averaged = 0, window = 0;
     double binHz = 0, peakHz = 0, voltsPerCode = 0;
     bool hasPeak = false;
+};
+// WAV:SPEC:DIST?: the shown FFT's distortion and audio-band noise (SpectrumThd, SpectrumBand).
+struct SpectrumDistortionReading {
+    bool valid = false; // A usable FFT is shown.
+    uint32_t revision = 0; // As SpectrumReading's.
+    float thdPercent = 0, thdnPercent = 0; // 0 without a reading.
+    unsigned harmonic = 0; // THD's highest harmonic; 0 without a reading.
+    float noiseCodes = 0; // The band's RMS as a tone's amplitude, with no tone resolved; else 0.
+    double bandHz = 0, bandLowHz = 0; // Last and first included bin centers, in Hz.
+    double voltsPerCode = 0; // At the probe tip, 0 uncalibrated.
 };
 struct BodeReading {
     const scope::BodePoint *results = nullptr;
@@ -133,7 +143,7 @@ public:
     virtual bool pressKey(uint32_t, uint32_t) { return false; }
     virtual bool busy() const = 0;
     virtual uint32_t operationTimeoutMs() const { return 10000; }
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     virtual UartRx *uartRx() { return nullptr; }
     virtual bool uartReceive(bool) { return false; }
 #endif
@@ -302,6 +312,7 @@ public:
     virtual const char *decodeSaved() const { return ""; }
     // The results stay valid during foreground dispatch. The engine copies them before returning.
     virtual SpectrumReading spectrumReading() const { return {}; }
+    virtual SpectrumDistortionReading spectrumDistortion() const { return {}; }
     virtual BodeReading bodeReading() const { return {}; }
     virtual InstrumentFeatures instrumentFeatures() const { return {}; }
     // usb.legacy_identity (GitHub #551): *IDN? names the session profile's legacy model (DS1052 or

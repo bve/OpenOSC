@@ -264,7 +264,10 @@
         "battery_volts": "Napätie (V)",
         "battery_percent": "Percentá",
         "counter_fps": "FPS",
-        "counter_sample_rate": "Vzork.frekvencia",
+        "counter_sample_rate": {
+            "full": "Vzork.frekvencia",
+            "short": "Vzork. frek."
+        },
         "pan_move_waveform": "Posun priebehu",
         "pan_move_view": "Posun pohľadu",
         "reading_large": "Veľké",
@@ -882,6 +885,43 @@
         "analyze_center_channels": "Vycentrovať kanály",
         "analyze_reset_pan": "Resetovať posun",
         "analyze_trigger_midpoint": "Trigger 50 %",
+        "analyze_waveform_clone": "Klonovať priebeh",
+        "clone_source": "Zdroj",
+        "clone_part": "Úsek",
+        "clone_one_period": "Jedna perióda",
+        "clone_screen": "Celá obrazovka",
+        "clone_cursors": "Medzi kurzormi",
+        "clone_level": "Úroveň",
+        "clone_invert": "Invertovať",
+        "clone_result": {
+            "full": "{points} bodov pri {frequency}",
+            "short": "{points} b. {frequency}"
+        },
+        "clone_send": "Odoslať do generátora",
+        "clone_save": "Uložiť ako súbor AWG",
+        "clone_no_record": "Žiadny záznam: najprv zachyťte signál",
+        "clone_no_period": {
+            "full": "Žiadna celá perióda: zväčšite čas/dielik",
+            "short": "Žiadna celá perióda"
+        },
+        "clone_flat": "Plochý signál: nie je čo klonovať",
+        "clone_too_fast": {
+            "full": "Príliš rýchle pre generátor: zväčšite čas/dielik",
+            "short": "Príliš rýchle"
+        },
+        "clone_too_slow": {
+            "full": "Príliš pomalé pre generátor: zmenšite čas/dielik",
+            "short": "Príliš pomalé"
+        },
+        "clone_channel_off": "CH{channel} je vypnutý",
+        "clone_time_view": "Prepnite na Y-T alebo Y-T + FFT",
+        "clone_roll": "Nie v režime Roll: použite Y-T",
+        "clone_need_cursors": "Najprv zapnite časové kurzory (Analýza > Kurzory)",
+        "clone_sent": "Odoslané do generátora: {points} bodov pri {frequency}",
+        "clone_sent_off": "Odoslané: {points} bodov pri {frequency}. Výstup vypnutý: zapnite v GEN",
+        "clone_saved": "{name} uložený v /openosc/AWG",
+        "clone_save_failed": "Nepodarilo sa uložiť: disk nie je zapisovateľný",
+        "clone_refresh": "Vziať najnovší záznam",
         "analyze_bode": "Bode (FRA)",
         "cursor_time": "Čas",
         "cursor_level": "Úroveň",
@@ -944,7 +984,10 @@
             "short": "Strieda",
             "compact": "DUTY"
         },
-        "amplitude": "Amplitúda (VPP)",
+        "amplitude": {
+            "full": "Amplitúda (VPP)",
+            "short": "Amplitúda"
+        },
         "dac_minimum": "DAC min",
         "dac_maximum": "DAC max",
         "preset": "Prednastavenie",
@@ -969,7 +1012,6 @@
             "full": "{drive}, teraz {path}"
         },
         "preset_reference": "Referencia 1kHz",
-        "dac_codes_range": "Kódy DAC 0-4095",
         "not_available": "Nie je k dispozícii",
         "codes_as_bytes": "Kódy 0-4095 ako 8-bit",
         "amplitude_nominal": {
@@ -990,17 +1032,10 @@
         "frequency_clamped": "Frekvencia obmedzená na maximum priebehu",
         "amplitude_clamped": "Amplitúda obmedzená na limit priebehu",
         "arbitrary_dac_codes": "Kódy DAC",
-        "arbitrary_dac_codes_detail": "AWG: kódy DAC priebehu 0-4095",
         "arbitrary_module_codes": "Kódy 8-bit",
         "arbitrary_module_codes_detail": "AWG: kódy 0-4095 odoslané ako bajty modulu 0-255",
         "level_module_nominal": "Amplitúda {volts} V, nominálna hodnota modulu",
-        "level_custom_range": {
-            "full": "Vlastný DAC {low}-{high}"
-        },
         "level_pwm_label": "Logická úroveň PWM, výrobný štítok {label}V",
-        "level_dac_label": {
-            "full": "DAC {low}-{high}, výrobný štítok {label}V"
-        },
         "awg_not_text": "nie je textový súbor",
         "awg_line_too_long": "príliš dlhý riadok",
         "awg_not_code": "nie je kód 0-4095",
@@ -1070,6 +1105,37 @@
         "unknown": "Neznáme",
         "generator_on": "GEN zap.",
         "hold_title": "PODRŽANIE",
+        "qc_title": "Kontrola kvality",
+        "qc_limits": "Metóda",
+        "qc_mode_tolerance": "Nominál ± tolerancia",
+        "qc_mode_limits": "Min a Max",
+        "qc_nominal": "Nominál",
+        "qc_tolerance": "Tolerancia",
+        "qc_low": "Min",
+        "qc_high": "Max",
+        "qc_beep": "Pípnutie",
+        "qc_results": "Výsledky",
+        "qc_pass": "OK",
+        "qc_fail": "CHYBA",
+        "qc_notice": "MENU ukáže živú hodnotu; zmerajte súčiastku alebo zdroj a znova stlačte MENU na uloženie.",
+        "qc_no_limits": "Bez hraníc",
+        "qc_other_function": "Hranice pre {function}",
+        "qc_reset": "Obnoviť nastavenia",
+        "qc_files": "Súbory záznamu",
+        "qc_files_title": "Záznamy QC",
+        "qc_notice_capture": "Živá hodnota. MENU ju uloží.",
+        "msg_qc_on": "QC zapnuté: {function}",
+        "msg_qc_off": "QC vypnuté",
+        "msg_qc_off_saved": "QC vypnuté. Záznam: {name}",
+        "msg_qc_not_here": "QC nie je v tomto režime dostupné",
+        "msg_qc_other_key": "Podržte kláves aktuálneho režimu",
+        "msg_qc_reset": "Nastavenia QC obnovené",
+        "msg_qc_value_saved": "Uložené: {value}",
+        "msg_no_qc_files": "Žiadne záznamy QC",
+        "msg_qc_files_cleared": "Záznamy QC zmazané",
+        "msg_qc_needs_reading": "Treba platná hodnota",
+        "msg_qc_saved": "Uložené {name}",
+        "msg_qc_save_failed": "Uloženie zlyhalo",
         "hold_delay": "Oneskorenie",
         "hold_stable_time": "Čas stability",
         "hold_stable_band": "Pásmo stability",
@@ -1536,6 +1602,8 @@
         "controls_sinc": "Sinc",
         "controls_spline": "Spline",
         "controls_dbfs": "dBFS",
+        "controls_dbv": "dBV",
+        "controls_dbu": "dBu",
         "controls_no_signal": "Žiadny signál",
         "controls_trace_frequency": "Frekvencia stopy (~)",
         "controls_gate": "Hradlo",
@@ -1888,8 +1956,8 @@
         "bode_sampling": "Vzorkovanie",
         "bode_drive_title": "BUDENIE BODE",
         "bode_sampling_title": "VZORKOVANIE BODE",
-        "generator_output_settings": "Nastavenia výstupu",
-        "generator_output_settings_title": "NASTAVENIA VÝSTUPU",
+        "generator_program": "Rozmietanie / Burst",
+        "generator_full_scale": "Plný rozsah",
         "settings_keys_and_tips": "Klávesy a tipy",
         "page_keys_and_tips": "KLÁVESY A TIPY",
         "settings_status_bar": "Stavová lišta",
@@ -1997,6 +2065,24 @@
         "eye_fast_edges": {
             "full": "Hrany rýchlejšie ako vzorkovanie: kratší čas/dielik",
             "short": "Hrany príliš rýchle"
+        },
+        "controls_math_input": "Vstup",
+        "controls_math_cutoff": "Medzná frekv.",
+        "controls_math_points": "Body",
+        "controls_math_integral": "Integrál",
+        "controls_math_derivative": "Derivácia",
+        "controls_math_low_pass": "Dolná priepusť",
+        "controls_math_high_pass": "Horná priepusť",
+        "controls_math_notch50": "Notch 50 Hz",
+        "controls_math_notch60": "Notch 60 Hz",
+        "controls_math_average": "Priemer",
+        "plot_math_cutoff": {
+            "full": "MATH: medzná nad polovicou vzorkovania",
+            "short": "MATH: medzná príliš vysoko"
+        },
+        "plot_math_period": {
+            "full": "MATH: treba periódu siete na obrazovke",
+            "short": "MATH: zväčšite čas/dielik"
         }
     }
 }

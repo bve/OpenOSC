@@ -4,6 +4,7 @@
 #include "openosc/ui/scope/column_cache.hpp"
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/platform/clocks.hpp"
+#include "openosc/ui/fps_trials.hpp"
 #if defined(__arm__)
 #include "openosc/companion/link.hpp"
 #endif
@@ -71,6 +72,11 @@ void ApplicationController::showTrigger(const scope::FrameMetadata *shown) {
 void ApplicationController::refreshSoftKeys() {
     if (recorder_) return;
     if (!uiReady_) return;
+    // The live screen owns its cards. Avoid building a default key set on every frame.
+    if (!remote_ && !state_.settingsOpen && panel_ == Panel::None && !decoderScreen()) {
+        view_.softKeys(nullptr);
+        return;
+    }
     using Keys = ui::SoftKeys;
     const bool editing = navigator_.mode() != ui::PropertyNavigator::Mode::Browse;
     Keys keys;
@@ -93,26 +99,27 @@ void ApplicationController::refreshSoftKeys() {
     else if (panel_ == Panel::Images) keys = imageSoftKeys();
     else if (panel_ == Panel::Captures) keys = captureSoftKeys();
     else if (panel_ == Panel::Sessions) keys = sessionSoftKeys();
+    else if (panel_ == Panel::QcFiles) keys = qcFilesSoftKeys();
     else if (panel_ == Panel::AwgFiles) keys = awgSoftKeys();
     else if (panel_ == Panel::Generator || panel_ == Panel::Frequency) {
         using Generator = ui::GeneratorKeys::Panel;
         ui::GeneratorKeys generator;
         if (panel_ == Panel::Frequency) generator = {Generator::Frequency, true, frequencyEditor_.unit()};
-        else generator = {generatorEditor_.wave() ? Generator::Wave : Generator::Params, editing, nullptr};
+        else generator = {generatorEditor_.wave() ? Generator::Wave : generatorEditor_.page() == ui::GeneratorEditor::Page::Program ? Generator::Program : Generator::Params, editing, nullptr};
         view_.softKeys(&view_.generatorKeys(generator));
         return;
 #if defined(__arm__)
     } else if (panel_ == Panel::Companion && companionSoftKeys(keys)) {
 #endif
     } else if (panel_ != Panel::None) keys = Keys::list(editing);
-    else if (decoderScreen()) { // Plan §4.4: Protocol, View, Jump (HOLD only), the decoder Off or Detail back.
+    else { // Decoder: Protocol, View, Jump (HOLD only), then Off or Detail back.
         static constexpr TextId views[] = {TextId::DecodeViewWave, TextId::DecodeViewSplit, TextId::MsgTable};
         const auto &d = prefs_.scope.decoder;
         keys.keys[0] = {TextId::MsgProtocol, ui::DecoderProperties::protocolName(d.protocol), true};
         keys.keys[1] = {TextId::MsgView, views[unsigned(d.view) < 3 ? unsigned(d.view) : 0], true};
         keys.keys[2] = {TextId::MsgJump, data_.scopeHeld() ? ui::TextRef("HOLD") : ui::TextRef(TextId::MsgHoldOnly), data_.scopeHeld()};
         keys.keys[3] = decoderDetail_ ? ui::SoftKey{TextId::Back, TextId::MsgTable, true} : ui::SoftKey{TextId::Off, TextId::AnalyzeDecoder, true};
-    } else { view_.softKeys(nullptr); return; }
+    }
     if (!remote_ && !state_.settingsOpen) meterSoftKeys(keys); // DMM Measurement's first page: F1 Log, F2 Digits.
     if (!remote_ && !state_.settingsOpen) scopeSoftKeys(keys); // Channel, Trigger, Analyze: F1 Measure, F2 Probe, Level 50%, Cursors.
     if (!remote_ && !state_.settingsOpen && (atScopeMenuRoot() || atMeterMenuRoot())) keys.keys[2] = {TextId::SettingsPath, "", true}; // F3 Settings.
@@ -163,9 +170,16 @@ void ApplicationController::nominalNotice(uint32_t now) {
 // Bode (#72): the sweep's own service takes its records. Settings and these panels: no readouts, no
 // decoder, no trace meanwhile.
 bool ApplicationController::scopeDataPaused() const {
-    return state_.settingsOpen || panel_ == Panel::Images || panel_ == Panel::Captures || panel_ == Panel::Sessions ||
+    return state_.settingsOpen || panel_ == Panel::Images || panel_ == Panel::Captures || panel_ == Panel::Sessions || panel_ == Panel::QcFiles ||
            panel_ == Panel::AwgFiles || panel_ == Panel::Zero || panel_ == Panel::InterleaveMatch ||
            panel_ == Panel::GainMatch || panel_ == Panel::Bode;
+}
+bool ApplicationController::liveTrace() const {
+    if (state_.mode != MeasurementMode::Oscilloscope || panel_ != Panel::None || state_.settingsOpen || !view_.traceDrawn() ||
+        data_.scopeHeld() || data_.scopeRequest().rolling() || prefs_.scope.decoder.enabled || autoBusy() || data_.zeroBusy())
+        return false;
+    const auto &options = view_.waveform().options();
+    return options.mode == plot::Mode::Time && !options.graded() && !options.persistenceMs;
 }
 void ApplicationController::displayData(uint32_t now) {
     if (recorder_) return;
@@ -209,12 +223,25 @@ void ApplicationController::displayData(uint32_t now) {
         view_.multimeterBar(visibleReading(meter.gaugeReading(), meterSelecting()), meter.status(data_.nowUs(), 2000000), &meter.relative(), now);
     }
     if (state_.mode != MeasurementMode::Oscilloscope) readouts_.reset(data_); // Left the Scope: nothing kept.
-    // The density map can take a new capture just before the ordinary 16 ms UI interval.
-    // The display still presents completed buffers at its own refresh rate.
-    const unsigned scopeInterval = view_.waveform().options().graded() ? 15 : 16;
+    // GD32 plain Y-T can offer a capture sooner when drawing keeps up.
+    // Density and the other views keep their own cadence.
+#ifdef OPENOSC_GD32H737
+    const auto &shownOptions = view_.waveform().options();
+    const bool plainTime = shownOptions.mode == plot::Mode::Time && !data_.scopeRequest().rolling();
+    const unsigned scopeInterval = shownOptions.graded() ? 15
+                                   : plainTime ? FpsTrials::scopeIntervalMs() : FpsTrials::ScopeMs;
+#else
+    const unsigned scopeInterval = view_.waveform().options().graded() ? 15 : FpsTrials::ScopeMs;
+#endif
     const unsigned interval = panel_ != Panel::None ? 40 : state_.mode == MeasurementMode::Oscilloscope ? scopeInterval
                               : state_.mode == MeasurementMode::Multimeter ? 10 : 40;
-    if (uint32_t(now - dataAt_) < interval) {
+    // The live trace takes a record accepted after the one it shows as soon as LVGL has drawn that
+    // one (TracePacing). The interval still paces this pass while the view waits for a record.
+    const bool following = FpsTrials::followsDrawing();
+    const bool live = following && liveTrace();
+    if (live) tracePacing_.follow(display_.presented(), display_.refreshOwed(), now);
+    const bool early = live && tracePacing_.next(data_.scopeFrameSequence());
+    if (uint32_t(now - dataAt_) < interval && !early) {
         // Without a trace the decoder is a Roll record's only reader. The store copies each Roll snapshot in
         // the background on the same 16 ms cadence and withdraws one nobody read, so a feed tied to the
         // refresh can miss every record (GitHub #549). An idle decoder takes each accepted record at once;
@@ -309,13 +336,20 @@ void ApplicationController::displayData(uint32_t now) {
         scope::FrameLease frame;
         // Nothing newer to show while Normal or Single waits: a moved view projects its record again.
         const auto &shown = view_.waveform().model();
-        if (scopeFrame(frame) || (shown.needsFrame() && shown.hasFrame() && data_.acquireShownScope(frame, shown.metadata()))) {
+        // The live trace keeps a projection LVGL has not drawn yet: the next record is taken once
+        // that frame is presented, so every record taken is shown. A changed view, HOLD or status
+        // is projected at once.
+        const bool keep = live && tracePacing_.pending() && !dataRefresh_ && !shown.needsFrame() &&
+                          lastScopeHold_ == data_.scopeHeld() && lastScopeStatus_ == data_.status();
+        if (!keep && (scopeFrame(frame) || (shown.needsFrame() && shown.hasFrame() && data_.acquireShownScope(frame, shown.metadata())))) {
             const auto sequence = frame.view().metadata().sequence;
             if (dataRefresh_ || lastScopeSequence_ != sequence || lastScopeHold_ != data_.scopeHeld() ||
                 lastScopeStatus_ != data_.status() || view_.waveform().needsFrame()) {
                 dataAt_ = now;
                 showTrigger(&frame.view().metadata());
                 view_.capture(frame.view(), data_.scopeHeld(), selectedChannel_, data_.status());
+                if (following) tracePacing_.projected(sequence, display_.presented(), now);
+                if (live) display_.refreshSoon(); // Drawn when the back buffer is free.
                 lastScopeSequence_ = sequence;
                 lastScopeHold_ = data_.scopeHeld();
                 lastScopeStatus_ = data_.status();
@@ -328,11 +362,13 @@ void ApplicationController::displayData(uint32_t now) {
         // A position edit can discard the raw record. Move its cached traces, and keep that
         // position if HOLD is waiting for the replacement. Staged settings are for the next RUN.
         if (!data_.scopeHoldPending() || frame.valid())
-            view_.waveform().previewPositions(data_.scopeHeld() || autoBusy() || data_.zeroBusy() ? nullptr : &data_.scopeMetadata());
+            view_.waveform().previewPositions(data_.scopeHeld() || autoBusy() || data_.zeroBusy() ? nullptr : &data_.scopeMetadata(),
+                                              &data_.scopeRequest().trigger);
         // The delay and zoom factor depend on the record actually displayed, including the first frame.
         view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
         showDecoder(now); // After the trace took its record: the annotations and the table are of it.
-        readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now);
+        // While the projection is kept the store may hold a newer record: no Record job starts on it.
+        readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now, !keep);
     } else if (state_.mode == MeasurementMode::Multimeter) {
         dataAt_ = now;
         const auto &meter = data_.meter();
@@ -351,14 +387,23 @@ void ApplicationController::displayData(uint32_t now) {
         const bool currentLoop = meter.currentLoop();
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
             lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning ||
-            lastMeterCurrentLoop_ != currentLoop) {
-            const ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
+            lastMeterCurrentLoop_ != currentLoop || lastQcVerdict_ != qcVerdict_ || lastQcChecks_ != qcPasses_ + qcFails_) {
+            ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
                                           bool(prefs_.meter.statistics), prefs_.meter.shownFace(), prefs_.meter.shownPalette(),
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
                                           warning, prefs_.meter.voltageWarningColor, &gauge, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
+            context.qcActive = qc_.enabled;
+            context.qcVerdict = qcVerdict_;
+            if (qc_.directional && qcVerdict_ != dmm::QcVerdict::None) {
+                double low, high;
+                if (qc_.bounds(low, high))
+                    context.qcLabel = qcVerdict_ == dmm::QcVerdict::Pass ? "OK" : tr(reading.primary.si < low ? TextId::LevelLow : TextId::LevelHigh);
+            }
+            if (qc_.enabled) { qcPrepare(reading); context.qcLimits = qcLimits_; context.qcCounts = qcCounts_; context.qcTag = qcTag_; }
             view_.multimeter(reading, meter.holding(), status, context);
+            lastQcVerdict_ = qcVerdict_; lastQcChecks_ = qcPasses_ + qcFails_;
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;
             lastMeterGaugeSequence_ = gauge.sequence;

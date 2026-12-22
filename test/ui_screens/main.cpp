@@ -6,13 +6,16 @@
 // not fit: ui::TextDiagnostics), no label clipped (one ending in an ellipsis is a name and allowed) or
 // outside its parent or the screen, no text shortened by its buffer (i18n::truncations).
 // argv[1]: the output directory (report.tsv; with --screenshots, <code>-<screen>.bmp).
+#include <cassert>
 #include "openosc/ui/components/recorder_view.hpp"
+#include "openosc/ui/editors/meter_qc_properties.hpp"
 #include "openosc/decode/protocols/types.hpp"
 #include "openosc/decode/result.hpp"
 #include "openosc/decode/table_history.hpp"
 #include "openosc/generator/capabilities.hpp"
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
+#include "openosc/platform/input.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
@@ -20,8 +23,11 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
+#include "openosc/ui/editors/waveform_clone_properties.hpp"
+#include "openosc/ui/scope/display_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
+#include "openosc/ui/editors/property_navigator.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
 #include "openosc/ui/screens/meter_screen.hpp"
 #include "openosc/ui/scope/controls.hpp"
@@ -35,6 +41,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <random>
 
 using namespace openosc;
 
@@ -1143,6 +1150,57 @@ int main(int argc, char **argv) {
             }
             fftOutput.enabled = true;
         }
+        // dBV and dBu (SpectrumLevel): the scale ends in volts at the tip and the footer's peak level.
+        for (const auto scale : {scope::SpectrumScale::Dbv, scope::SpectrumScale::Dbu}) {
+            options.mode = plot::Mode::Spectrum;
+            options.squareGrid = false;
+            options.cursors.voltage = true;
+            options.spectrum.scale = scale;
+            view.waveform().configure(options);
+            view.capture(frame, true, 0, DataStatus::Ok);
+            while (view.scopeFooter().pages().page() != 0) view.scopeFooterPage();
+            begin(scale == scope::SpectrumScale::Dbv ? "scope-fft-dbv" : "scope-fft-dbu");
+            char footer[128];
+            view.scopeFooter().describe(footer, sizeof footer);
+            const char *level = scale == scope::SpectrumScale::Dbv ? "-11.0dBV" : "-8.7dBu";
+            if (!std::strstr(footer, level)) {
+                std::printf("%s %s FAILED: expected %s in %s\n", language.c_str(), screen.c_str(), level, footer);
+                return 1;
+            }
+            shot(display);
+        }
+        // THD+N and SINAD over the audio band, in the readout's place, on the dBV scale.
+        // Give the sine an explicit second harmonic so the audio band contains
+        // a measurable residual even when the fundamental is centered on a bin.
+        auto audio = metadata;
+        audio.samplesPerSecond = {102400, 1};
+        ++audio.sequence;
+        static uint16_t audioSamples[Samples];
+        for (unsigned i = 0; i < Samples; ++i) {
+            const double phase = i * 2 * 3.141592653589793 / 64;
+            audioSamples[i] = uint8_t(std::lround(80 * std::sin(phase) + 2 * std::sin(2 * phase)));
+        }
+        const uint16_t *audioBanks[] = {audioSamples, nullptr, nullptr, nullptr};
+        const scope::FrameView audioFrame(audio, audioBanks, Samples);
+        options.spectrum.scale = scope::SpectrumScale::Dbv;
+        options.spectrum.thd = true;
+        for (const auto readout : {scope::SpectrumDistortion::ThdN, scope::SpectrumDistortion::Sinad}) {
+            options.spectrum.distortion = uint8_t(readout);
+            view.waveform().configure(options);
+            view.capture(audioFrame, true, 0, DataStatus::Ok);
+            begin(readout == scope::SpectrumDistortion::ThdN ? "scope-fft-thdn" : "scope-fft-sinad");
+            shot(display);
+            if (!view.waveform().model().spectrumThd().noiseValid()) {
+                std::printf("%s %s FAILED: expected a measured tone\n", language.c_str(), screen.c_str());
+                return 1;
+            }
+        }
+        options.spectrum.thd = false;
+        options.spectrum.distortion = 0;
+        options.spectrum.scale = scope::SpectrumScale::Dbfs;
+        options.mode = plot::Mode::SpectrumOverlay;
+        options.squareGrid = true;
+        options.cursors.voltage = false;
         // Always on retains D 0 alongside GEN, even on the narrower split plot.
         begin("scope-ytfft-gen-decoder");
         view.decoder(true, decoding::View::Split);
@@ -1231,6 +1289,86 @@ int main(int argc, char **argv) {
             eyeControls.options = view.waveform().options();
             eyeControls.open(plot::Controls::EyeClockSource);
             panel("display-eye", ui::DisplayProperties(eyeControls));
+        }
+        // Advanced MATH (docs/SCOPE_MATH.md): a noisy 1 kHz sine on CH1 cleaned by the low-pass; CH1 x CH2;
+        // units on the scale card, unavailable filters, and operation-specific rows.
+        {
+            static std::vector<uint16_t> noisy(Samples);
+            std::mt19937 rng(11);
+            std::normal_distribution<double> noise(0, 9);
+            for (unsigned i = 0; i < Samples; ++i) {
+                const double t = i / 1e6;
+                const int a = int(std::lround(std::clamp(45 * std::sin(2 * 3.14159265358979 * 1000 * t) + noise(rng), -128.0, 127.0)));
+                const int b = int(std::lround(std::clamp(30 * std::sin(2 * 3.14159265358979 * 2000 * t), -128.0, 127.0)));
+                noisy[i] = uint16_t(uint8_t(int8_t(a)) | uint16_t(uint8_t(int8_t(b))) << 8);
+            }
+            auto m = metadata;
+            m.samplesPerSecond = {1000000, 1};
+            m.layout = scope::Layout::Linear;
+            const uint16_t *lane[4] = {noisy.data()};
+            const auto mathShot = [&](const char *screen, plot::Math op, unsigned cutoff) {
+                fresh();
+                begin(screen);
+                view.measurement(state);
+                auto shown = view.waveform().options();
+                shown.mode = plot::Mode::Time;
+                shown.math = op;
+                shown.mathInput = 0;
+                shown.mathCutoff(cutoff);
+                view.waveform().configure(shown);
+                view.scopeContext(0, plot::Focus::Scale, false, true);
+                view.capture(scope::FrameView(m, lane, Samples), true, 0, DataStatus::Ok);
+                shot(display);
+            };
+            mathShot("scope-math-lowpass", plot::Math::LowPass, 7);
+            mathShot("scope-math-multiply", plot::Math::Multiply, 7);
+            mathShot("scope-math-integral", plot::Math::Integral, 7);
+            mathShot("scope-math-derivative", plot::Math::Derivative, 7);
+            mathShot("scope-math-notch-short", plot::Math::Notch50, 7);
+            view.waveform().held(true);
+            begin("scope-math-notch-gen");
+            view.scopeGenerator(fftOutput, true);
+            shot(display);
+            if (!*view.waveform().note() || view.waveform().model().mathIssue() != plot::MathIssue::Period) return 1;
+            view.waveform().held(false);
+            mathShot("scope-math-cutoff", plot::Math::HighPass, plot::MathFilter::CutoffCount - 1);
+            view.scopeContext(0, plot::Focus::Scale);
+            plot::Controls mathControls;
+            mathControls.options = view.waveform().options();
+            mathControls.options.math = plot::Math::LowPass;
+            mathControls.open(plot::Controls::MathTrace);
+            if (mathControls.count() != 4 || mathControls.row(1) != plot::Controls::MathInput ||
+                mathControls.row(2) != plot::Controls::MathCutoff || mathControls.row(3) != plot::Controls::MathCoupling) return 1;
+            panel("display-math-lowpass", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Average;
+            if (mathControls.count() != 4 || mathControls.row(2) != plot::Controls::MathPoints) return 1;
+            panel("display-math-average", ui::DisplayProperties(mathControls));
+            mathControls.options.math = plot::Math::Integral;
+            if (mathControls.count() != 3 || mathControls.row(1) != plot::Controls::MathInput) return 1;
+            mathControls.options.math = plot::Math::Multiply;
+            if (mathControls.count() != 2 || mathControls.row(1) != plot::Controls::MathCoupling) return 1;
+        }
+        // Waveform clone: one period of the eye's UART record made a waveform (its preview, points and rate),
+        // and a part that is refused (no whole period at this span).
+        {
+            fresh();
+            view.measurement(state);
+            static ui::CloneDraft clone; // 2 KiB of codes: off the stack.
+            clone = ui::CloneDraft{};
+            clone.request.first = 0; clone.request.last = 4000;
+            clone.request.maximumPoints = generator::ArbitraryLimits::MaximumPoints;
+            clone.request.minimumPoints = generator::ArbitraryLimits::MinimumPoints;
+            clone.request.maximumRate = generator::ArbitraryLimits::maximumSamplesPerSecond();
+            clone.result = scope::WaveformClone::make(scope::FrameView(metadata, banks, Samples), clone.request, clone.codes);
+            clone.preview.shape = generator::Shape::Arbitrary;
+            clone.preview.arbitrarySamplesPerSecond = clone.result.rate;
+            ++clone.revision;
+            clone.cursors = true;
+            panel("waveform-clone", ui::WaveformCloneProperties(&clone));
+            clone.request.last = 20;
+            clone.result = scope::WaveformClone::make(scope::FrameView(metadata, banks, Samples), clone.request, clone.codes);
+            ++clone.revision;
+            panel("waveform-clone-no-period", ui::WaveformCloneProperties(&clone));
         }
         // The decoder over the record: its table and strip, then its panel.
         fresh();
@@ -1342,6 +1480,120 @@ int main(int argc, char **argv) {
         begin("dmm-high-voltage");
         view.multimeter(mains, false, DataStatus::Ok, warningContext);
         shot(display);
+        {   // QC check: PASS, FAIL and "no limits", with the statistics shown and off.
+            auto part = result;
+            part.kind = dmm::Kind::Resistance;
+            part.primary = {1012, Quantity::Resistance, DataStatus::Ok};
+            std::strcpy(part.unit, "Ohm"); std::strcpy(part.mainText, "1.012"); part.rawMagnitude = 1012; part.decimals = 3;
+            ui::MeterContext qc;
+            qc.statistics = &statistics;
+            qc.qcActive = true;
+            qc.qcVerdict = dmm::QcVerdict::Pass;
+            qc.qcLimits = "950.0 \xCE\xA9 .. 1.050 k\xCE\xA9";
+            char counts[64];
+            std::snprintf(counts, sizeof counts, "%s 12  %s 3", tr(TextId::QcPass), tr(TextId::QcFail));
+            qc.qcCounts = counts;
+            qc.qcTag = "QC \xC2\xB1" "5%"; // The pill after LIVE.
+            begin("dmm-qc-pass");
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-fail");
+            qc.qcVerdict = dmm::QcVerdict::Fail;
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-direction");
+            qc.qcLabel = tr(TextId::LevelHigh);
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            qc.qcLabel = nullptr;
+            begin("dmm-qc-nolimits");
+            qc.qcVerdict = dmm::QcVerdict::None;
+            qc.qcLimits = tr(TextId::QcNoLimits);
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            begin("dmm-qc-nostats");
+            qc.showStatistics = false;
+            qc.qcVerdict = dmm::QcVerdict::Pass;
+            qc.qcLimits = "950.0 \xCE\xA9 .. 1.050 k\xCE\xA9";
+            view.multimeter(part, false, DataStatus::Ok, qc);
+            shot(display);
+            {   // The trend view: no band, the pill after LIVE.
+                ui::MeterContext trend = qc;
+                trend.display = 2;
+                trend.qcVerdict = dmm::QcVerdict::Fail;
+                begin("dmm-qc-trend");
+                view.multimeter(part, false, DataStatus::Ok, trend);
+                shot(display);
+            }
+            {   // The analog dial: the pill after LIVE (or HOLD) says the check is on and its method, in the verdict's colours.
+                ui::MeterContext analog{&statistics, nullptr, nullptr, 3, true, 0, 0};
+                analog.qcActive = true;
+                analog.qcVerdict = dmm::QcVerdict::Pass;
+                analog.qcTag = "QC \xC2\xB1" "5%";
+                begin("dmm-qc-analog-pass");
+                view.multimeter(part, false, DataStatus::Ok, analog);
+                shot(display);
+                analog.qcVerdict = dmm::QcVerdict::Fail;
+                analog.qcTag = tr(TextId::QcLow) ? "QC Min-Max" : "";
+                begin("dmm-qc-analog-fail");
+                view.multimeter(part, false, DataStatus::Ok, analog);
+                shot(display);
+                analog.qcVerdict = dmm::QcVerdict::None;
+                begin("dmm-qc-analog-hold");
+                view.multimeter(part, true, DataStatus::Ok, analog);
+                shot(display);
+            }
+            dmm::QcSettings settings;
+            settings.enabled = true;
+            settings.function = dmm::Function::Resistance;
+            settings.nominal = 1000; settings.nominalSet = true;
+            ui::MeterQcProperties editor(settings);
+            editor.counts(12, 3);
+            ui::PropertyNavigator navigator;
+            begin("dmm-qc-menu");
+            view.properties(editor, navigator);
+            shot(display);
+            { // The cursor on Nominal: the hint how to take it from the probes.
+                ui::PropertyNavigator onNominal;
+                onNominal.reset(editor.index(ui::MeterQcProperties::Row::Nominal));
+                editor.focus(onNominal.row());
+                begin("dmm-qc-hint");
+                view.properties(editor, onNominal);
+                shot(display);
+                editor.focus(0);
+            }
+            ui::MeterQcProperties live(settings);
+            live.counts(12, 3).capture(ui::MeterQcProperties::Row::Nominal, true, 1003.5);
+            begin("dmm-qc-capture");
+            view.properties(live, navigator);
+            shot(display);
+            settings.mode = dmm::QcMode::Limits;
+            settings.low = 900; settings.lowSet = true;
+            ui::MeterQcProperties limits(settings);
+            begin("dmm-qc-menu-limits");
+            view.properties(limits, navigator);
+            shot(display);
+            settings.enabled = false;
+            ui::MeterQcProperties off(settings);
+            begin("dmm-qc-menu-off");
+            view.properties(off, navigator);
+            shot(display);
+            begin("dmm-qc-files");
+            ui::ImageList list;
+            static const char *names[] = {"QC00007.CSV", "QC00006.CSV", "QC00004.CSV"};
+            static const char *none[] = {"", "", ""};
+            for (unsigned i = 0; i < 3; ++i) { list.names[i] = names[i]; list.values[i] = none[i]; }
+            list.visible = 3; list.total = 3; list.location = "/openosc/LOGS";
+            view.sessions(list, tr(TextId::QcFilesTitle));
+            shot(display);
+            begin("dmm-qc-log");
+            static const char *checks[] = {"#0 \xC2\xB1" "5.0%", "#1 PASS", "#2 FAIL", "#3 PASS"}; // Line 0: the parameters.
+            static const char *values[] = {"950.0 \xCE\xA9..1.050 k\xCE\xA9", "1.003 k\xCE\xA9", "1.113 k\xCE\xA9", "998.0 \xCE\xA9"};
+            for (unsigned i = 0; i < 4; ++i) { list.names[i] = checks[i]; list.values[i] = values[i]; }
+            list.visible = 4; list.total = 14; list.first = 0; list.selected = 1; list.location = "";
+            view.sessions(list, "QC00007.CSV");
+            shot(display);
+        }
         begin("dmm-high-voltage-analog"); // The default: the sign only.
         warningContext.warningColor = MeterPreferences::DefaultWarningColor;
         warningContext.display = 3;
@@ -1594,7 +1846,51 @@ int main(int argc, char **argv) {
             begin("generator-preview-steps");
             view.generator(table);
             shot(display);
+            // Keep the selected waveform unchanged while navigating the list and replacing a table.
+            ui::GeneratorEditor picker;
+            picker.begin(output.requested, ui::GeneratorEditor::Page::Wave);
+            ui::PropertyNavigator nav;
+            nav.keys(Keypad::Menu, picker);
+            begin("generator-choice");
+            view.properties(picker, nav);
+            shot(display);
+            nav.keys(Keypad::Up, picker);
+            assert(nav.draft() == unsigned(generator::Shape::Arbitrary));
+            begin("generator-choice-empty");
+            view.properties(picker, nav);
+            shot(display);
+            picker.arbitrary({steps, stepCount, 2, "Steps.csv"});
+            begin("generator-choice-steps");
+            view.properties(picker, nav);
+            shot(display);
+            nav.keys(Keypad::F4, picker);
+            assert(picker.settings().same(output.requested));
+            begin("generator-choice-cancel");
+            view.properties(picker, nav);
+            shot(display);
+            ui::ImageList files; files.location = "/openosc/AWG/Signals";
+            files.total = files.visible = 3;
+            files.names[0] = "Sweep_8.192kSps.csv"; files.values[0] = "5 KiB";
+            files.names[1] = "Square.csv"; files.values[1] = "124 B";
+            files.names[2] = "Bad.csv"; files.values[2] = "32 B";
+            char note[96];
+            i18n::format<TextId::GeneratorPoints>(note, sizeof note, i18n::Integer(long(stepCount)));
+            files.waveform = {true, files.names[files.selected], steps, stepCount, note};
+            begin("generator-browser");
+            view.awgFiles(files);
+            shot(display);
+            files.selected = 2;
+            files.waveform = {true, files.names[files.selected], nullptr, 0, tr(TextId::MsgFileLargerThan64Kib)};
+            begin("generator-browser-invalid");
+            view.awgFiles(files);
+            shot(display);
+            view.measurement(state);
             if (generator::Capabilities::Levels) {
+                generator::Snapshot square = output;
+                square.requested.shape = generator::Shape::Square;
+                begin("generator-preview-pwm");
+                view.generator(square);
+                shot(display);
                 generator::Snapshot small = output;
                 small.requested.level = generator::Level::Custom;
                 small.requested.minimumCode = 1800; small.requested.maximumCode = 2300;
@@ -1609,6 +1905,11 @@ int main(int argc, char **argv) {
                 program.requested.program.mode = Program::Mode::Burst;
                 program.requested.program.cycles = 3; program.requested.program.idle = 5;
                 begin("generator-preview-burst");
+                view.generator(program);
+                shot(display);
+                program.requested.program.cycles = Program::MaximumCycles;
+                program.requested.program.idle = 0;
+                begin("generator-preview-full-burst");
                 view.generator(program);
                 shot(display);
                 program.requested.program.mode = Program::Mode::Log;
@@ -1628,10 +1929,53 @@ int main(int argc, char **argv) {
         wave.begin(output.requested, ui::GeneratorEditor::Page::Parameters);
         view.properties(wave, 0);
         shot(display);
-        begin("generator-output");
-        wave.begin(output.requested, ui::GeneratorEditor::Page::Output);
-        view.properties(wave, 0);
-        shot(display);
+        const auto optionList = [&](ui::GeneratorEditor::Row row, const char *name) {
+            ui::PropertyNavigator nav;
+            nav.reset(wave.index(row));
+            nav.keys(Keypad::Menu, wave);
+            assert(nav.mode() == ui::PropertyNavigator::Mode::Choice);
+            begin(name);
+            view.properties(wave, nav);
+            shot(display);
+        };
+        optionList(ui::GeneratorEditor::Row::Preset, "generator-choice-preset");
+        if (generator::Capabilities::Levels && !generator::PwmOnly) {
+            auto settings = output.requested;
+            optionList(ui::GeneratorEditor::Row::Level, "generator-choice-level");
+            settings.shape = generator::Shape::Square;
+            wave.begin(settings, ui::GeneratorEditor::Page::Parameters);
+            optionList(ui::GeneratorEditor::Row::Drive, "generator-choice-drive");
+            settings.shape = generator::Shape::Sine;
+            settings.level = generator::Level::Custom;
+            settings.program.mode = generator::Program::Mode::Linear;
+            wave.begin(settings, ui::GeneratorEditor::Page::Parameters);
+            constexpr const char *pages[] = {"generator-dac", "generator-limits", "generator-program", "generator-calibration"};
+            for (unsigned row = 0; row < wave.count(); row += 3) {
+                assert(row / 3 < sizeof pages / sizeof *pages);
+                begin(pages[row / 3]);
+                view.properties(wave, row);
+                shot(display);
+            }
+            wave.begin(settings, ui::GeneratorEditor::Page::Program, 200000000);
+            begin("generator-sweep");
+            view.properties(wave, 0);
+            shot(display);
+            for (unsigned i = 0; i < generator::Program::Bounds; ++i)
+                wave.adjust(wave.index(ui::GeneratorEditor::Row::SweepStop), 1);
+            begin("generator-sweep-limit");
+            view.properties(wave, wave.index(ui::GeneratorEditor::Row::SweepStop));
+            shot(display);
+            begin("generator-direction");
+            view.properties(wave, wave.index(ui::GeneratorEditor::Row::Direction));
+            shot(display);
+            optionList(ui::GeneratorEditor::Row::Sweep, "generator-choice-sweep");
+            optionList(ui::GeneratorEditor::Row::Direction, "generator-choice-direction");
+            settings.program.mode = generator::Program::Mode::Burst;
+            wave.begin(settings, ui::GeneratorEditor::Page::Program);
+            begin("generator-burst");
+            view.properties(wave, 1);
+            shot(display);
+        }
         // Bode: the plot, its results, its table.
         fresh();
         state.mode = MeasurementMode::Oscilloscope;

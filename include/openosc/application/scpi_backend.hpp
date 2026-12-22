@@ -59,7 +59,7 @@ public:
     bool pressKey(uint32_t key, uint32_t ms) override;
     bool busy() const override;
     uint32_t operationTimeoutMs() const override;
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     UartRx *uartRx() override;
     bool uartReceive(bool) override;
 #endif
@@ -129,6 +129,7 @@ public:
     const char *serial() const override { return serial_; }
     const char *version() const override;
     scpi::SpectrumReading spectrumReading() const override;
+    scpi::SpectrumDistortionReading spectrumDistortion() const override;
     scpi::BodeReading bodeReading() const override;
     scpi::InstrumentFeatures instrumentFeatures() const override;
     bool legacyIdentity() const override;

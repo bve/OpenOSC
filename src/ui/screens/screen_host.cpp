@@ -41,11 +41,54 @@ void ScreenHost::fitStatus(lv_obj_t *pill, TextRef text) {
     if (choice.font != lv_obj_get_style_text_font(pill, LV_PART_MAIN)) lv_obj_set_style_text_font(pill, choice.font, 0);
     statusFace_ = choice.font;
     statusWidth_ = std::min(choice.width + 2 * StatusBarLayout::PillPadding, StatusBarLayout::MaximumStatus);
+    placeQc();
+}
+// The QC pill: right after the state pill (a gap of StatusBarLayout::Gap), at its height.
+void ScreenHost::placeQc() {
     statusRight_ = statusX_ + statusWidth_;
+    if (!qc_) return;
+    const bool shown = qcText_[0] && mode_ == MeasurementMode::Multimeter;
+    if (lv_obj_is_hidden(qc_) == shown) lv_obj_set_hidden(qc_, !shown);
+    if (!shown) return;
+    const int x = statusRight_ + StatusBarLayout::Gap;
+    lv_obj_set_pos(qc_, x, 1);
+    statusRight_ = x + qcWidth_;
+}
+void ScreenHost::qc(const char *text, uint32_t background, uint32_t ink) {
+    text = text && mode_ == MeasurementMode::Multimeter ? text : "";
+    if (!*text) {
+        if (qc_) lv_obj_delete(qc_);
+        qc_ = nullptr;
+        qcText_[0] = 0;
+        placeQc();
+        return;
+    }
+    if (!qc_) {
+        qc_ = lv_label_create(chrome_); // The QC pill, after the state pill (qc()).
+        lv_obj_set_style_pad_hor(qc_, StatusBarLayout::PillPadding, 0);
+        lv_obj_set_style_radius(qc_, StatusBarLayout::PillRadius, 0);
+        lv_obj_set_style_bg_opa(qc_, LV_OPA_COVER, 0);
+        lv_obj_set_style_text_align(qc_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_hidden(qc_, true);
+    } else if (!std::strcmp(text, qcText_) && background == qcBackground_ && ink == qcInk_) return;
+    utf8::copy(qcText_, sizeof qcText_, text);
+    qcBackground_ = background; qcInk_ = ink;
+    auto *pill = elements_.get(ElementId::Status);
+    const auto *face = statusNominal_ ? statusNominal_ : lv_obj_get_style_text_font(pill, LV_PART_MAIN); // The state pill's face.
+    if (lv_obj_get_style_text_font(qc_, LV_PART_MAIN) != face) lv_obj_set_style_text_font(qc_, face, 0);
+    lv_label_set_text(qc_, qcText_);
+    lv_point_t size;
+    lv_text_get_size(&size, qcText_, face, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    qcWidth_ = size.x + 2 * StatusBarLayout::PillPadding;
+    lv_obj_set_size(qc_, qcWidth_, StatusBarLayout::PillHeight);
+    lv_obj_set_style_bg_color(qc_, lv_color_hex(background), 0);
+    lv_obj_set_style_text_color(qc_, lv_color_hex(ink), 0);
+    placeQc();
 }
 void ScreenHost::statusX(int x) {
     if (x == statusX_) return;
-    statusX_ = x; statusRight_ = statusX_ + statusWidth_;
+    statusX_ = x;
+    placeQc();
     if (root_) placeStatus();
 }
 void ScreenHost::placeStatus() {
@@ -106,6 +149,8 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
     lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
     tone_ = StatusTone(255);
     statusFace_ = nullptr; // A new pill: fitted again.
+    qc_ = nullptr;
+    qcText_[0] = 0; qcWidth_ = 0;
     // Its meta group on the panel (the sign row); the AC frequency on the screen, after the elements:
     // over the trend's plot, which may reach under it.
     meterSummary_.create(elements_.get(ElementId::Measurements), meterPanel_, root_);
@@ -116,6 +161,7 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
     // The DMM's jacks line over the dial too (analog: at its top right, the frequency drawn under it).
     lv_obj_move_to_index(elements_.get(ElementId::Details), int32_t(lv_obj_get_index(dial)));
     meterCards_.create(parameters_);
+    generatorSummary_.create(root_, theme);
     decodeTable_.create(root_); // Two objects for the decoder, hidden until it shows.
     decodeStrip_.create(root_);
     waveform_.inlineScales(theme.layout == LayoutPreset::Legacy);
@@ -125,6 +171,7 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
 }
 void ScreenHost::activate(MeasurementMode mode) {
     mode_ = mode; // First: theme() follows the mode.
+    if (mode != MeasurementMode::Multimeter) qc("", 0, 0); // The QC pill is the DMM's.
     active_ = true;
     tone_ = StatusTone(255); // Applying the theme below resets the pill colours,
     statusFace_ = nullptr;   // its box and its face: fitted again.
@@ -136,6 +183,7 @@ void ScreenHost::activate(MeasurementMode mode) {
     lv_obj_set_hidden(meterPanel_, true);
     functionIcon_.visible(false);
     dial_.visible(false);
+    generatorSummary_.hide();
     meterCards_.visible(false);
     decodeTable_.hide(); decodeStrip_.hide(); // The Scope places them again (placeScope).
     if (mode != MeasurementMode::Oscilloscope) parameters_.untinted(); // Channel colours are the Scope's cards' alone.
@@ -289,8 +337,12 @@ void ScreenHost::placeGenerator() {
     };
     in(ElementId::Details, ScreenLayout::GeneratorTitle);
     in(ElementId::Reading, ScreenLayout::GeneratorDigits);
-    in(ElementId::Unit, ScreenLayout::GeneratorUnit);
+    const auto *digits = lv_obj_get_style_text_font(elements_.get(ElementId::Reading), LV_PART_MAIN);
+    const auto *unit = lv_obj_get_style_text_font(elements_.get(ElementId::Unit), LV_PART_MAIN);
+    const int y = Elements::unitY(ScreenLayout::GeneratorDigits, digits, unit);
+    in(ElementId::Unit, std::clamp(y, 0, ScreenLayout::GeneratorApplied - int(unit->line_height)));
     in(ElementId::Measurements, ScreenLayout::GeneratorApplied);
+    generatorSummary_.place(frequency.y + ScreenLayout::GeneratorSummary);
     place(ElementId::Preview, preview.y, preview.height);
     buttons(generatorSpans_[unsigned(GeneratorBlock::Buttons)].y);
     lv_obj_set_hidden(elements_.get(ElementId::Parameters), false);
@@ -301,6 +353,7 @@ void ScreenHost::overlay(bool parameters) {
     meterSummary_.visible(false); // Its frequency is not on the panel (MeterScreen shows it again).
     functionIcon_.visible(false);
     dial_.visible(false);
+    generatorSummary_.hide();
     for (unsigned i = 0; i < ElementCount; ++i) {
         const auto id = ElementId(i);
         lv_obj_set_hidden(elements_.get(id), id != ElementId::Status && !(parameters && id == ElementId::Parameters));

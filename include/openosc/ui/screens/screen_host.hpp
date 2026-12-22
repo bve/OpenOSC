@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/ui/components/generator_preview.hpp"
+#include "openosc/ui/components/generator_summary.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/parameter_bar.hpp"
 #include "openosc/ui/components/meter_summary.hpp"
@@ -24,7 +25,10 @@ public:
     // the condensed face, to stay within StatusBarLayout::MaximumStatus.
     void status(TextRef text, StatusTone tone);
     void statusX(int x);
-    int statusRight() const { return statusRight_; } // First pixel column right of the pill.
+    int statusRight() const { return statusRight_; } // First pixel column right of the pill (and of the QC pill when it shows).
+    // The DMM's QC check: a second pill right after the state pill (LIVE, HOLD...), the same height and face,
+    // in the verdict's colours, on every DMM view; "" hides it (also every other screen: activate()).
+    void qc(const char *text, uint32_t background, uint32_t ink);
     void clear() { if (root_) lv_obj_delete(root_); }
     // The screen in front and its state pill. A view rebuilt under a menu (a theme, a language)
     // takes them back with restore(): the pill keeps its place, colours and text until the screen
@@ -67,6 +71,7 @@ public:
     ParameterBar &parameters() { return parameters_; }
     WaveformWidget &waveform() { return waveform_; }
     const WaveformWidget &waveform() const { return waveform_; }
+    GeneratorSummary &generatorSummary() { return generatorSummary_; }
     GeneratorPreview &preview() { return preview_; }
     MeterSummary &meterSummary() { return meterSummary_; }
     ScopeFooter &scopeFooter() { return scopeFooter_; }
@@ -98,6 +103,11 @@ private:
     void placeGenerator(); // The generator's blocks at their spans for generatorOrder_.
     void paintScope(); // The Scope's colours from theme(): waveform, footer, chrome.
     lv_obj_t *root_ = nullptr, *chrome_ = nullptr, *meterPanel_ = nullptr;
+    lv_obj_t *qc_ = nullptr; // The QC pill (qc()), in the chrome after the state pill.
+    char qcText_[24] = "";
+    uint32_t qcBackground_ = 0, qcInk_ = 0;
+    int qcWidth_ = 0;
+    void placeQc(); // After the state pill; statusRight_ past it when it shows.
     // The pill's last fit: the face it chose (null: none since activate or build), the face it fits
     // from and the language revision it was measured in.
     const lv_font_t *statusFace_ = nullptr, *statusNominal_ = nullptr;
@@ -117,6 +127,7 @@ private:
     ParameterBar parameters_;
     WaveformWidget waveform_;
     GeneratorPreview preview_;
+    GeneratorSummary generatorSummary_;
     MeterSummary meterSummary_;
     ScopeFooter scopeFooter_;
     MeterTrend meterTrend_;

@@ -28,7 +28,9 @@ public:
     // user's; the reference never changes them. After a fault, a failed halt or a refused ON nothing
     // starts by itself: the jack stays quiet until the user's explicit disable(); a clock change
     // (suspendForClock) keeps that.
-    void reference(bool allowed);
+    // While the instrument is active, hold an otherwise unused STM32 jack low. Explicit
+    // handoff, clock changes and shutdown release the pin before another owner takes PA6.
+    void reference(bool allowed, bool parkIdle = false);
     void unpowered() {} // ZT706S module only (ModuleOutput).
     void powered(uint32_t) {}
     bool referenceActive() const { return referenceOn_; }
@@ -70,6 +72,7 @@ public:
     enum class Commit : uint8_t { Done, Lost, Refused };
     // A nonzero selectRate selects Arbitrary and its new rate in the same transition as the table.
     Commit commitArbitrary(const void *owner, unsigned points, ArbitrarySource source, uint32_t selectRate = 0);
+    bool savedArbitrary(uint32_t revision) { return banks_.saved(revision); }
     void abortArbitrary(const void *owner) { banks_.abort(owner); }
     bool holdsArbitrary(const void *owner) const { return banks_.holds(owner); }
     const uint16_t *arbitrarySamples() const { return banks_.samples(); } // points() codes; null: none.
@@ -94,8 +97,8 @@ private:
     unsigned activeBank_ = 0;
     ArbitraryBanks banks_;
     bool configured_ = false, enabled_ = false;
-    PeripheralLease referenceLease_; // The jack alone, while the reference drives it.
-    bool referenceOn_ = false;
+    PeripheralLease referenceLease_; // The jack alone, while the reference drives it or it is held low.
+    bool referenceOn_ = false, parked_ = false;
     bool referenceHeld_ = false; // A fault or refusal since the last explicit OFF: no reference.
     uint32_t timerHz_ = 0; // The clock last read at a boundary (readClock).
     DataStatus status_ = DataStatus::NoData;

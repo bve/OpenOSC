@@ -210,7 +210,7 @@ uint32_t InstrumentBackend::operationTimeoutMs() const {
     if (InputService::injecting()) return KeyMaxMs + 2000; // The longest SYSTem:KEY hold, and a packet.
     return 10000;
 }
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
 UartRx *InstrumentBackend::uartRx() { return &application_.data_.rx; }
 bool InstrumentBackend::uartReceive(bool start) {
     if (start && application_.bodeOwns()) return false;
@@ -286,7 +286,7 @@ int InstrumentBackend::coreMhz(uint32_t mhz) {
     uint32_t mode = 0;
     while (mode < RunModeCount && RunModes[mode].coreHz != mhz * 1000000ULL) ++mode;
     if (mode == RunModeCount) return -224; // Only the profiles of the Settings menu.
-    if (!RemoteClock::allowed(mode, application_.remote_)) return -221; // Remote keeps 200 MHz.
+    if (!RemoteClock::allowed(mode, application_.remote_)) return -221; // Remote keeps the USB profile.
     if (application_.bodeOwns()) return -221; // The generator and the capture are the sweep's (the DAC's clock too).
     switch (application_.changeRunMode(mode, Board::milliseconds(), RemoteClock::persists(application_.remote_)).outcome) {
     case RunModeSwitch::Outcome::Applied:
@@ -450,7 +450,7 @@ uint32_t InstrumentBackend::screenCapture() {
     if (!ticket) return 0; // Another stream's.
     lv_refr_now(nullptr);
     a.display_.settle(); // The frame just drawn is on screen, as for a screenshot.
-    std::memcpy(screenshot::previewMemory(), a.display_.frame(), BmpImage::PixelBytes);
+    screenshot::snapshotFrame(a.display_.frame());
     return ticket;
 }
 void InstrumentBackend::screenEnd(uint32_t ticket) { application_.screenLease_.end(ticket); }
@@ -585,6 +585,25 @@ scpi::SpectrumReading InstrumentBackend::spectrumReading() const {
     const double scale = channel.calibrated ? channel.voltsPerCode * channel.probeNumerator / channel.probeDenominator : 0;
     return {model.spectrumMagnitudes(), model.spectrumRevision(), unsigned(options.channel) + 1,
             result.bins, result.averaged, unsigned(options.window), result.binHz, result.peakHz, scale, result.hasPeak};
+}
+scpi::SpectrumDistortionReading InstrumentBackend::spectrumDistortion() const {
+    const auto reading = spectrumReading(); // The same conditions: a usable FFT is shown.
+    if (!reading.amplitudes) return {};
+    const auto &model = application_.view_.waveform().model();
+    const auto &result = model.spectrum();
+    const auto thd = model.measureSpectrumThd();
+    const auto band = scope::SpectrumBand::of(result, model.options().spectrum.window);
+    scpi::SpectrumDistortionReading d;
+    d.valid = true;
+    d.revision = reading.revision;
+    d.thdPercent = thd.valid() ? thd.percent : 0;
+    d.harmonic = thd.valid() ? thd.highestHarmonic : 0;
+    d.thdnPercent = thd.noisePercent;
+    d.noiseCodes = thd.noiseCodes;
+    d.bandHz = band.topHz;
+    d.bandLowHz = band.bottomHz;
+    d.voltsPerCode = reading.voltsPerCode;
+    return d;
 }
 bool InstrumentBackend::frameKey(char *out, size_t capacity) const {
     if (!lease_.valid()) return false;

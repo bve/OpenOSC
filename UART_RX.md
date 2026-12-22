@@ -1,5 +1,7 @@
 # Experimental ZT703S UART reception over SCPI
 
+This mode requires the STM32 version of the ZT703S. The GD32H737 capture layout is unsupported.
+
 Use CH1 with DC coupling, interleave off, Edge on CH1, Auto sweep and Roll enabled at
 200 ms/div. Set the trigger level between the low and high voltages (for example,
 1.65 V for a 3.3 V signal). Start acquisition and let it settle. Keep the scope

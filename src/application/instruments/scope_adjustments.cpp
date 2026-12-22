@@ -1,4 +1,5 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/acquisition/spectrum_level.hpp"
 #include "openosc/acquisition/trigger_level.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/ui/scope/display_scale.hpp"
@@ -22,9 +23,9 @@ void ApplicationController::dismissDisabledAdjustment() {
                                             const char *suffix, unsigned channel) {
     char number[32];
     char text[40];
-    if (!std::strcmp(unit, "dBFS")) {
+    if (!std::strcmp(unit, "dBFS") || !std::strcmp(unit, "dBV") || !std::strcmp(unit, "dBu")) {
         if (!Decimal::fixed(value, 2, number, sizeof number)) return false;
-        std::snprintf(text, sizeof text, "%s dBFS", number);
+        std::snprintf(text, sizeof text, "%s %s", number, unit);
     } else {
         if (!plot::Format::adjustment(value, unit, number, sizeof number)) return false;
         std::snprintf(text, sizeof text, "%s%s", number, suffix);
@@ -79,7 +80,7 @@ void ApplicationController::dismissDisabledAdjustment() {
     if (channel == plot::MathView::TraceIndex) {
         if (model.hasFrame() && model.mathPerDivision() > 0) {
             const double shift = (500 - options.mathView.positionPermille) * divisions / 1000;
-            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.metadata().channels[0].calibrated ? "V" : "cnt", now);
+            scopeAdjustment("MATH", shift * model.mathPerDivision(), model.mathUnit(), now);
         }
         return;
     }
@@ -118,8 +119,12 @@ void ApplicationController::dismissDisabledAdjustment() {
 }
 
 [[gnu::noinline]] void ApplicationController::scopeMathScaleAdjustment(const plot::MathView &math, uint32_t now) {
-    const auto &input = view_.waveform().model().metadata().channels[0];
-    if (input.calibrated) {
+    const auto &model = view_.waveform().model();
+    const auto &options = model.options();
+    const auto &input = model.metadata().channels[options.mathReference()];
+    if (!plot::mathInVolts(options.math)) {
+        scopeAdjustment("MATH", model.mathScaleAtGain(math.gainPercent), model.mathUnit(), now, "/div");
+    } else if (input.calibrated) {
         const double scale = plot::MathScale::volts(math.scaleStep) * input.probeNumerator / input.probeDenominator;
         scopeAdjustment("MATH", scale, "V", now, "/div");
     } else scopeAdjustment("MATH", math.gainPercent, "%", now);
@@ -151,8 +156,12 @@ void ApplicationController::dismissDisabledAdjustment() {
     const unsigned position = line == plot::CursorLine::LevelA ? cursor.yA : cursor.yB;
     const unsigned channel = spectrum ? options.spectrum.channel : cursor.channel;
     const auto &input = frame.channels[channel];
-    if (spectrum && options.spectrum.scale == scope::SpectrumScale::Dbfs) {
-        scopeAdjustment(title, -80.0 * position / 1000, "dBFS", now);
+    if (spectrum && scope::logarithmic(options.spectrum.scale)) {
+        // dBV and dBu: the dBFS line's level at the probe tip (SpectrumLevel), dBFS without calibration.
+        const double voltsPerCode = scope::SpectrumLevel::tipVoltsPerCode(input);
+        const auto scale = scope::SpectrumLevel::shown(options.spectrum.scale, voltsPerCode);
+        scopeAdjustment(title, -80.0 * position / 1000 + scope::SpectrumLevel::offset(scale, voltsPerCode),
+                        scope::SpectrumLevel::unit(scale), now);
         return;
     }
     if (!spectrum && (area.height < 2 || !input.enabled || !model.axis(channel).factor)) return;

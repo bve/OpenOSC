@@ -26,6 +26,7 @@
 #include "openosc/measurement/dmm/function.hpp"
 #include "openosc/measurement/dmm/link_watchdog.hpp"
 #include "openosc/measurement/dmm/meter_commands.hpp"
+#include "openosc/measurement/dmm/exit_voltage.hpp"
 #include "openosc/measurement/dmm/ranges.hpp"
 #include "openosc/calibration/zero_operation.hpp"
 #include "openosc/calibration/zero_file.hpp"
@@ -45,7 +46,7 @@
 namespace openosc {
 class DataAccess : private calibration::ZeroInstrument, private generator::BusClient, private StorageAdmission::Capture {
   public:
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     UartRx rx;
     bool uartReceive(bool start);
 #endif
@@ -136,6 +137,10 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // enumerates, a fast capture stops and fast ones do not start; true once that holds. Apart from
     // the overlay pause (pauseCapture): frame demand never ends it.
     bool quietCapture(bool quiet);
+#ifdef OPENOSC_GD32H737
+    // PNG encoding and NOR writes can stall the AXI bus with live ADC DMA and USB.
+    bool pauseForScreenshot(bool pause);
+#endif
     // TRIG:STAT? WAIT and the trigger indicator (Normal, Single): from the arm until a record is
     // accepted, and again once the running capture has waited TriggerWaitMs for an edge with its gate
     // Armed (followTriggerWait). Auto: never. HOLD and a finished Single read STOP (scopeHeld).
@@ -400,7 +405,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     }
     // The per-channel maximum at the running clock: its profile's ADC divider (RunMode), halved
     // while the DAC generator loads the bus.
-    uint32_t captureRateLimit() const;
+    uint32_t captureRateLimit(bool interleaved = false) const;
     void holdScopeCore(bool hold);
     bool activate(MeasurementMode measurement);
     bool activateScope(); // The scope branch of activate: HOLD re-applied, otherwise a capture started.
@@ -468,6 +473,12 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // DmmCloseMs; past that, or a UART fault, the commands are abandoned and the UART stops all the same.
     void serviceDmmClose(uint32_t now);
     void stopDmmUart();
+    // Both a mode change and leaving parallel operation can turn off the meter under Scope.
+    bool needsExitToVoltage() const;
+    void beginExitToVoltage();
+    void serviceExitToVoltage(uint32_t now);
+    void finishExitToVoltage(uint32_t now);
+    dmm::ExitToVoltage exitToVoltage_;
     void serviceDmmWatchdog(uint32_t now);
     void restartDmmUart();
     static_assert(dmm::LinkWatchdog::OffMs <= dmm::FunctionSelector::PowerOnWaitMs, "A selection's deadline covers the power-on wait");
@@ -607,6 +618,9 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // A qualified trigger's unqualified candidates rearm a new capture each (CaptureDma::misses): Armed
     // never lasts, so WAIT follows TriggerWaitMs of them without an accepted record.
     uint32_t missesSeen_ = 0;
+#ifdef OPENOSC_GD32H737
+    bool screenshotPaused_ = false;
+#endif
     bool usbQuiet_ = false; // quietCapture(true): no fast capture starts.
 };
 } // namespace openosc

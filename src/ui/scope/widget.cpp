@@ -150,7 +150,10 @@ void WaveformWidget::note(const char *text, uint32_t color) {
     if (!note_) return;
     const bool wasVisible = !lv_obj_is_hidden(note_);
     if (overlayLabel(note_, text, color, palette_.background)) sizeNote();
-    if (wasVisible != bool(*text) && (options().showsSpectrum() || options().mode == plot::Mode::Eye || options().cursors.time)) lv_obj_invalidate(object_);
+    // Repaint a held MATH hint when the generator or zoom note takes or releases its row.
+    if (wasVisible != bool(*text) && (options().showsMath() || options().showsSpectrum() ||
+                                     options().mode == plot::Mode::Eye || options().cursors.time))
+        lv_obj_invalidate(object_);
 }
 int WaveformWidget::noteRoom() const {
     const auto area = plotArea();
@@ -171,8 +174,8 @@ void WaveformWidget::counter(const char *text, uint32_t color) {
     // Math and eye labels move with the counter, including on a held trace.
     if (wasVisible != bool(*text) && (options().math != plot::Math::Off || options().mode == plot::Mode::Eye)) lv_obj_invalidate(object_);
 }
-void WaveformWidget::previewPositions(const scope::FrameMetadata *next) {
-    if (model_.previewPositions(next) && object_)
+void WaveformWidget::previewPositions(const scope::FrameMetadata *next, const scope::TriggerSettings *trigger) {
+    if (model_.previewPositions(next, trigger) && object_)
         lv_obj_invalidate(object_);
 }
 void WaveformWidget::setFrame(const scope::FrameView &frame) {

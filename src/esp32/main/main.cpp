@@ -28,7 +28,7 @@ constexpr gpio_num_t Receive = gpio_num_t(COMPANION_SWCLK), Transmit = gpio_num_
 constexpr gpio_num_t Recovery = gpio_num_t(COMPANION_RECOVERY);
 constexpr InstrumentWake Wake{Receive};
 constexpr uart_port_t Uart = UART_NUM_1;
-// Keep the web admin reachable after a handoff while the STM32 reconnects.
+// Keep the web admin reachable after a handoff while the instrument reconnects.
 constexpr uint32_t ReconnectGraceMs = 120000;
 constexpr uint32_t DevelopmentAccessMs = 12000;
 constexpr uint32_t WebSwdQuietMs = 1000;
@@ -89,7 +89,7 @@ void startUart() {
 
 class Controller {
 public:
-    Controller() { trustedScpiHosts_.load(); }
+    Controller() { trustedScpiHosts_.load(); hostname_.load(); }
     [[noreturn]] void standalone() {
         if (!network_.initialize()) sleep();
         const bool wifi = network_.mode(Mode::AccessPoint, milliseconds());
@@ -234,17 +234,17 @@ public:
             if (network_.receive(change)) {
                 if (change.action == PortalRequest::Action::StartSwd) {
                     if (swdReady()) {
-                        portal_.swdResult(switchToProbe(true));
+                        switchToProbe(true);
                         reconnectAt = now = milliseconds();
                     }
                 } else apply(change, now);
                 sleepTimer.activity(now);
             }
-            network_.poll(now);
+            const auto signal = sampleSignal(now);
+            network_.poll(now, portal_.updating() || files_.active() ? SignalUnavailable : signal.levels.wifi);
             const auto ip = network_.ipv4();
             remote_.poll(linked && remote_.enabled() && network_.mode() == Mode::Station &&
                          ip && !portal_.updating() && Network::utc());
-            sampleSignal(now);
             portal_.poll(ip != 0, swdReady());
             bluetooth_.poll(now);
         }
@@ -257,28 +257,31 @@ public:
     }
 
 private:
-    bool switchToProbe(bool checkReadoutProtection) {
+    void switchToProbe(bool checkReadoutProtection) {
         buzzer_.stop();
         uart_wait_tx_done(Uart, pdMS_TO_TICKS(10) + 1);
         uart_driver_delete(Uart);
         gpio_reset_pin(Transmit);
         gpio_reset_pin(Receive);
         network_.clearDevelopmentAccess();
-        vTaskDelay(pdMS_TO_TICKS(25) + 1); // Let the STM32 finish handing off its pins.
-        const bool started = probe(checkReadoutProtection);
+        vTaskDelay(pdMS_TO_TICKS(25) + 1); // Let the instrument finish handing off its pins.
+        probe(checkReadoutProtection);
         startUart();
         wire_.reset();
         speed_ = fetches_ = 0;
         switchTo_ = SpeedCount;
         haveReply_ = false;
         prepared_ = 0;
-        return started;
     }
 
-    bool probe(bool checkReadoutProtection = false) {
+    void probe(bool checkReadoutProtection = false) {
         {
             SwdService service(bridge_, milliseconds());
-            if (checkReadoutProtection && !service.readoutUnprotected()) return false;
+            if (checkReadoutProtection) {
+                const auto check = service.checkTarget();
+                portal_.swdResult(check);
+                if (check.stage != SwdCheck::Stage::Ready) return;
+            }
             const uint32_t timeout = (network_.idle() ? network_.idle() : 5u) * 60000u;
             remote_.poll(false);
             portal_.stop();
@@ -297,7 +300,6 @@ private:
         bluetooth_.disconnect();
         network_.useDebugPort(false);
         bridge_.close();
-        return true;
     }
 
     // About once a second, and at once when a link the reading belongs to comes or goes.
@@ -399,6 +401,7 @@ private:
         case PortalRequest::Action::ApPassword: network_.setApPassword(request.password, now); break;
         case PortalRequest::Action::Development: network_.setDevelopment(request.mode, now); break;
         case PortalRequest::Action::StartSwd: break; // Handled in the main loop with the GPIO link state.
+        case PortalRequest::Action::Hostname: network_.renamed(now); break; // The portal has saved the name.
         }
     }
     // A choice made on the instrument or in the web admin, saved for the next instrument link.
@@ -502,12 +505,13 @@ private:
     }
     Bridge bridge_;
     ScpiTrustedHosts trustedScpiHosts_;
-    Network network_{bridge_, trustedScpiHosts_};
+    ModuleHostname hostname_;
+    Network network_{bridge_, trustedScpiHosts_, hostname_};
     RemoteScpi remote_{bridge_};
     FileMailbox files_;
     Buzzer buzzer_;
     SignalSnapshot signal_;
-    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_};
+    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_, hostname_};
     Bluetooth bluetooth_{bridge_};
     Receiver wire_;
     LongFrame long_{};

@@ -274,7 +274,7 @@ void Engine::dispatch(const Command &c) {
                                Header::matches(c.header, "SYSTem:CALibration:GAIN") ||
                                Header::matches(c.header, "DECode:LIN:LENGth");
     if (c.query && *c.argument && !queryArgument && !menuQuery(c.header)) { error(-108,true); return; }
-#if OPENOSC_BOARD == 703
+#if OPENOSC_BOARD == 703 && !defined(OPENOSC_GD32H737)
     if (auto *rx = backend_.uartRx()) {
         const bool start = Header::matches(c.header, "UART:RX:START");
         if (start || Header::matches(c.header, "UART:RX:STOP")) {
