@@ -33,7 +33,7 @@ struct MeterLook {
 };
 class MeterStyles {
 public:
-    enum Face : uint8_t { Ibm, Mono, Segment, Faces };
+    enum Face : uint8_t { Ibm, Mono, Segment, Panaplex, Nixie, Faces };
     enum Scheme : uint8_t { Dark, Amber, Paper, Schemes };
     static const char *faceName(unsigned face);     // "IBM", "Mono", "Segment"
     static const char *paletteName(unsigned scheme); // "Dark", "Amber", "Paper"

@@ -1,7 +1,5 @@
 #pragma once
-#include "openosc/settings/meter_f4.hpp"
 #include "openosc/measurement/meter_function.hpp"
-#include "openosc/measurement/dmm/current_loop.hpp"
 #include "openosc/measurement/dmm/hold.hpp"
 #include "openosc/measurement/dmm/log_settings.hpp"
 #include "openosc/measurement/dmm/temperature.hpp"
@@ -48,7 +46,7 @@ struct ScopePreferences {
     // The protocol decoder (docs/SCOPE_PROTOCOL_DECODERS_PLAN.md): off by default; files before it, or
     // an unreadable "decoder" object: the defaults, the rest of the file as it is.
     decoding::Settings decoder;
-    ScopeKeys keys; // AUTO and the F1-F4 holds on the waveform screen (Settings > Keys & tips > Scope shortcuts).
+    ScopeKeys keys; // AUTO and the F2/F4 holds on the waveform screen (Settings > Display > Scope shortcuts).
     // The video trigger's event (bits 0-2) and standard (bit 3), packed into the tail padding so that
     // Preferences does not grow.
     uint8_t triggerVideo = 0;
@@ -59,27 +57,19 @@ struct ScopePreferences {
 };
 struct MeterPreferences {
     // display: 0 primary, 1 statistics (MIN/MAX/AVG always shown), 2 trend, 3 analog dial (appended: 0..2 keep their meaning).
-    static constexpr uint32_t Displays = 4, Faces = 3, Palettes = 3, AnalogDisplay = 3;
-    // One byte each (all are small indices or flags): the 4-20 mA loop settings (GitHub #276) took the bytes.
-    uint8_t display = 0, statistics = 1, automatic = 1, range = 0;
+    static constexpr uint32_t Displays = 4, Faces = 5, Palettes = 3, AnalogDisplay = 3;
+    uint32_t display = 0, statistics = 1, automatic = 1, range = 0;
     uint8_t bar = 1; // The 0-25 bar graph.
     // Measurement > Diode tones (GitHub #49, dmm::DiodeTones): off by default; boards without the
-    // capability always keep it off. Packed with bar, face and palette into one 32-bit word so
-    // Preferences keeps its stack budget.
+    // capability always keep it off. In the word `bar` had to itself, so Preferences does not grow.
     bool diodeTones = false;
-    // Measurement > Function keys > F2 priority (GitHub #521): the function F2 starts on when it is
-    // pressed from another key's group. 0 Default (the first, or the last one with Remember function),
-    // then Resistance, Continuity, Diode and Capacitance (dmm::Function from Resistance on).
-    static constexpr uint8_t F2Priorities = 5;
-    uint8_t f2Priority = 0;
-    MeterF4 f4;
-    uint8_t face = 0, palette = 0; // ui::MeterStyles: IBM/Mono/Segment, Dark/Amber/Paper.
     // The Statistics display is offered only with the `statistics` setting off: with it on, Primary
     // already shows MIN/MAX/AVG.
     static constexpr uint32_t StatisticsDisplay = 1;
     static constexpr bool displayOffered(uint32_t display, bool statistics) {
         return display < Displays && !(statistics && display == StatisticsDisplay);
     }
+    uint32_t face = 0, palette = 0; // ui::MeterStyles: IBM/Mono/Segment, Dark/Amber/Paper.
     // The function (MeterFunctions index) the manual `range` was confirmed in; MeterFunctionCount:
     // unknown (files before it) - such a manual range is not restored, Auto still is.
     uint32_t rangeFunction = MeterFunctionCount;
@@ -94,16 +84,15 @@ struct MeterPreferences {
     // user's one Custom look; Hybrid shows MeterAppearanceCatalog's constant instead and keeps them, so
     // Custom brings them back. A manual edit while Hybrid shows starts a Custom look from it (custom()).
     static constexpr uint32_t Presets = 2, CustomPreset = 0, HybridPreset = 1;
-    uint8_t preset = CustomPreset;
+    uint32_t preset = CustomPreset;
     // The blocks' order under the status bar: the digital faces (display 0..2) and the analog dial
     // (display 3) each keep their own. Files before them: defaults (soft keys at the bottom).
     DigitalArrangement digitalArrangement;
     AnalogArrangement analogArrangement;
     bool barUnit = true; // The engineering unit after the bar scale's last number.
     bool largeReading = true; // Digital digits use the full width, with the unit above.
-    // The live trend's window (dmm::History::SpanSeconds index: 10 s .. 24 h; Up/Down on the trend).
-    // The first LegacyTrendSpans (10 s .. 1 h) are those builds before 3..24 h read (GitHub #516).
-    static constexpr uint8_t TrendSpans = 12, LegacyTrendSpans = 8, DefaultTrendSpan = 2;
+    // The live trend's window (dmm::History::SpanSeconds index: 10 s .. 1 h; Up/Down on the trend).
+    static constexpr uint8_t TrendSpans = 8, DefaultTrendSpan = 2;
     uint8_t trendSpan = DefaultTrendSpan;
     // How HOLD takes its reading (Measurement > Hold): Manual by default and in files before it. Only
     // the mode and its parameters are kept: a cycle or a snapshot never outlives a restart.
@@ -112,12 +101,10 @@ struct MeterPreferences {
     // Measurement > Voltage warning (GitHub #327): the sign over a dangerous voltage, and the reading's
     // colour while it shows: a named colour (ColorCatalog), or ColorValue::Inherit for the reading's own,
     // the default (a colour alone says nothing under a custom look: the sign is the warning).
+    // Four bytes, in what was the tail padding of Preferences: its size stays.
     static constexpr uint8_t DefaultWarningColor = ColorValue::Inherit;
     dmm::VoltageWarning voltageWarning;
     uint8_t voltageWarningColor = DefaultWarningColor;
-    // Measurement > 4-20 mA loop (GitHub #276): span endpoints in tenths, unit, input span, transfer,
-    // NAMUR NE43 and which value the large digits show (dmm::CurrentLoopSettings).
-    dmm::CurrentLoopSettings currentLoop;
     static constexpr bool warningColorValid(uint8_t color) { return color < ColorCatalog::Swatches || color == ColorValue::Inherit; }
     bool analog() const { return display == AnalogDisplay; } // Which of the two orders shows.
     bool hybrid() const { return preset == HybridPreset; }
@@ -141,7 +128,7 @@ struct MeterPreferences {
         return display < Displays && statistics <= 1 && bar <= 1 && automatic <= 1 && range < 8 && face < Faces && palette < Palettes && preset < Presets &&
                rangeFunction <= MeterFunctionCount && trendSpan < TrendSpans && appearance.valid() && digitalArrangement.valid() && analogArrangement.valid() &&
                hold.valid() && temperature.valid() && log.valid() && voltageWarning.valid() && warningColorValid(voltageWarningColor) &&
-               currentLoop.valid() && (board::Current::Features.diodeTones || !diodeTones) && f2Priority < F2Priorities;
+               (board::Current::Features.diodeTones || !diodeTones);
     }
 };
 } // namespace openosc

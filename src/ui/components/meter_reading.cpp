@@ -1,6 +1,6 @@
 #include "openosc/ui/components/meter_reading.hpp"
-#include "openosc/i18n/utf8.hpp"
 #include "openosc/ui/format/meter.hpp"
+#include "openosc/ui/components/retro_digits.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -12,46 +12,48 @@ int width(const lv_font_t *font, const char *text) {
     lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     return size.x;
 }
-bool covers(const lv_font_t *font, const char *text) {
-    for (const char *p = text; *p;) {
-        unsigned bytes = 0;
-        const uint32_t code = utf8::decode(p, bytes);
-        p += bytes;
-        if (code == '\n') continue;
-        lv_font_glyph_dsc_t glyph;
-        if (!lv_font_get_glyph_dsc(font, &glyph, code, 0) || !glyph.resolved_font) return false;
-    }
-    return true;
-}
 int sign(const lv_font_t *font, const char *magnitude) { return lv_font_get_glyph_width(font, '-', uint8_t(*magnitude)); }
 const char *magnitude(const char *text) { return MeterReading::negative(text) ? text + 1 : text; }
 } // namespace
+
 bool MeterReading::fits(const char *text, int available, const lv_font_t *font) {
     const char *digits = magnitude(text);
     return sign(font, digits) + width(font, digits) <= available;
 }
+
 const lv_font_t *MeterReading::font(const char *text, int available, const ReadingFonts &fonts, bool reserveSign) {
     for (unsigned i = 0; i < fonts.count; ++i) {
         const auto *face = fonts.fonts[i];
-        if (!covers(face, text)) continue;
         if (reserveSign ? fits(text, available, face) : width(face, text) <= available) return face;
     }
     return fonts.fonts[fonts.count - 1];
 }
+
 void MeterReading::show(lv_obj_t *label, const char *text, const lv_font_t *font, bool reserveSign) {
+    attach_retro_renderer(label);
+    const lv_opa_t text_opa = is_retro_font(font) ? LV_OPA_TRANSP : LV_OPA_COVER;
+    if (lv_obj_get_style_text_opa(label, LV_PART_MAIN) != text_opa) {
+        lv_obj_set_style_text_opa(label, text_opa, LV_PART_MAIN);
+    }
     if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != font) lv_obj_set_style_text_font(label, font, 0);
-    const int padding = reserveSign && !negative(text) ? sign(font, text) : 0;
+    const char *first = text;
+    while (*first == ' ') ++first;
+    const bool nixie_prefix = (font == &openosc_nixie_80 || font == &openosc_nixie_56) &&
+                              is_nixie_prefix_active() && (*first >= '0' && *first <= '9');
+    const int padding = (reserveSign || nixie_prefix) && !negative(text) ? sign(font, text) : 0;
     if (lv_obj_get_style_pad_left(label, LV_PART_MAIN) != padding) lv_obj_set_style_pad_left(label, padding, 0);
     if (std::strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
 }
 int MeterReading::contentWidth(lv_obj_t *label) {
     return lv_obj_get_style_pad_left(label, LV_PART_MAIN) + width(lv_obj_get_style_text_font(label, LV_PART_MAIN), lv_label_get_text(label));
 }
+
 int MeterReading::unitArea(const lv_font_t *font, const char *current) {
     int widest = current ? width(font, current) : 0;
     for (const char *unit : MeterText::ReadingUnits) widest = std::max(widest, width(font, unit));
     return widest;
 }
+
 void MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, const ReadingFonts &fonts,
                            const lv_area_t &box, const lv_area_t &unitBadge, UnitPlacement placement, int gap, bool overload) {
     const auto *unitFont = lv_obj_get_style_text_font(unit, LV_PART_MAIN);
@@ -81,7 +83,7 @@ void MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, 
     const int space = area ? gap : 0;
     const auto *font = MeterReading::font(text, boxWidth - space - area, fonts);
     align(reading, LV_TEXT_ALIGN_RIGHT);
-    show(reading, text, font);
+    show(reading, text, font, true);
     const int slot = sign(font, magnitude(text));
     const int digits = contentWidth(reading), whole = digits + space + area;
     const int left = centred ? box.x1 + (boxWidth - (whole - slot)) / 2 - slot : box.x2 + 1 - whole;
@@ -97,6 +99,7 @@ void MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, 
         place(unit, unitFont, std::min<int>(x + digits + space, box.x2), area);
     }
 }
+
 void MeterReading::release(lv_obj_t *label) {
     if (lv_obj_get_style_pad_left(label, LV_PART_MAIN)) lv_obj_set_style_pad_left(label, 0, 0);
 }

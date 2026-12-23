@@ -87,7 +87,11 @@ void MeterAppearanceProperties::optionName(unsigned index, unsigned option, char
     case Base: text = MeterStyles::paletteName(option); break;
     case Element: text = tr(MeterAppearanceCatalog::role(MeterRole(option < MeterAppearance::Roles ? option : 0)).name); break;
     case Color: text = ColorRows::optionName(option); break;
-    case Font: text = tr(option && option <= info().fonts ? info().fontNames[option - 1] : TextId::AppearanceDefault); break;
+    case Font:
+        if (element_ == MeterRole::Reading && option == 4) text = "Panaplex";
+        else if (element_ == MeterRole::Reading && option == 5) text = "Nixie";
+        else text = tr(option && option <= info().fonts ? info().fontNames[option - 1] : TextId::AppearanceDefault);
+        break;
     case Style: text = tr(option && option <= info().styles ? info().styleNames[option - 1] : TextId::AppearanceDefault); break;
     default: break;
     }
