@@ -10,7 +10,7 @@ WIDTH, HEIGHT = 320, 240
 ART_ROWS, LOGO_ROWS = 87, 63
 COLUMNS, ROWS = 2, 8
 GROUP_X, COLUMN_WIDTH, PITCH = (12, 168), 70, 17
-CREDIT_BASELINE = 12
+CREDIT_BASELINE, CREDIT_INSET = 12, 5
 BACKGROUND, INK = 0x0A1929, 0xEAF3FC
 PANELS, DIVIDERS = (0x10263A, 0x14263D), (0x2B495C, 0x344B69)
 
@@ -56,20 +56,8 @@ class Frame:
             self.pixels[start:start + width] = line
 
     def name(self, x, baseline, name, glyphs):
-        for char in name:
-            if char not in glyphs:
-                raise ValueError(f"unsupported character U+{ord(char):04X} in {name!r}")
-        advance = lambda text: sum(glyphs[char][0] for char in text)
-        limit = (COLUMN_WIDTH - 10) * 4
-        if advance(name) > limit:
-            width, end = advance("…"), 0
-            for char in name:
-                width += glyphs[char][0]
-                if width > limit:
-                    break
-                end += 1
-            name = name[:end] + "…"
-        left = (x + 5) * 4
+        name = compact_names((name,), glyphs)[0]
+        left = (x + CREDIT_INSET) * 4
         ink = rgb565(INK)
         for char in name:
             step, dx, dy, width, height, mask = glyphs[char]
@@ -106,26 +94,50 @@ def compose(assets, credits):
     return frame.pixels
 
 
-def credit_group(background, glyphs, x, names):
-    """Bake the changed pixels of each name in the panel's first slot."""
-    starts, positions, colors, palette = [0], [], [], {}
-    frame = Frame(background)
-    origin = ART_ROWS * WIDTH + x
+def compact_names(names, glyphs):
+    limit = (COLUMN_WIDTH - 2 * CREDIT_INSET) * 4
+    result = []
     for name in names:
-        frame.name(x, ART_ROWS + CREDIT_BASELINE, name, glyphs)
-        for y in range(PITCH):
-            row = y * WIDTH
-            start = origin + row
-            for dx in range(COLUMN_WIDTH):
-                color = frame.pixels[start + dx]
-                if color != background[start + dx]:
-                    positions.append(row + dx)
-                    colors.append(palette.setdefault(color, len(palette)))
-            frame.pixels[start:start + COLUMN_WIDTH] = background[start:start + COLUMN_WIDTH]
-        starts.append(len(positions))
-    if len(palette) > 256:
-        raise ValueError("boot credits palette exceeds 256 colors")
-    return starts, positions, colors, palette, origin
+        for char in name:
+            if char not in glyphs:
+                raise ValueError(f"unsupported character U+{ord(char):04X} in {name!r}")
+        if sum(glyphs[c][0] for c in name) > limit:
+            width, end = glyphs["…"][0], 0
+            for char in name:
+                width += glyphs[char][0]
+                if width > limit:
+                    break
+                end += 1
+            name = name[:end] + "…"
+        result.append(name)
+    return result
+
+
+def glyph_credits(groups, glyphs):
+    names = [compact_names(group, glyphs) for group in groups]
+    chars = sorted(set("".join(name for group in names for name in group)))
+    if len(chars) >= 65535:
+        raise ValueError("too many boot credit glyphs")
+    data, descriptors = bytearray(), []
+    for char in chars:
+        advance, dx, dy, width, height, mask = glyphs[char]
+        masks = bytes.fromhex(mask)
+        if (not 0 <= advance <= 255 or not -128 <= dx <= 127 or not -128 <= dy <= 127
+                or not 0 <= width <= 255 or not 0 <= height <= 255
+                or len(data) > 65535 or len(masks) != width * height
+                or any(alpha > 3 for alpha in masks)):
+            raise ValueError("invalid boot credit glyph")
+        start = len(data)
+        packed = bytearray((len(masks) + 3) // 4)
+        for i, alpha in enumerate(masks):
+            packed[i // 4] |= alpha << ((i % 4) * 2)
+        data.extend(packed)
+        descriptors.append((start, advance, dx, dy, width, height))
+    if len(data) > 65535:
+        raise ValueError("boot credit glyph data too large")
+    lookup = {char: i for i, char in enumerate(chars)}
+    encoded = [[[lookup[char] for char in name] + [65535] for name in group] for group in names]
+    return data, descriptors, encoded
 
 
 def pack(pixels):
@@ -186,22 +198,30 @@ def generate(root: Path, destination: Path, application: bool):
     parts.append(array("SplashPixels", "uint8_t", commands, 2))
     parts.append("inline constexpr Image Splash{SplashColors, SplashPixels, sizeof SplashPixels};\n")
     if application:
-        glyphs = credit_font(assets) if any(credits) else None
+        glyphs = credit_font(assets) if any(credits) else {}
+        masks, descriptors, names = glyph_credits(credits, glyphs)
+        parts.append(array("CreditGlyphMasks", "uint8_t", masks or [0], 2))
+        parts.append("inline constexpr CreditGlyph CreditGlyphs[] = {\n" +
+                     "".join("    {%d, %d, %d, %d, %d, %d},\n" % d for d in descriptors or [(0, 0, 0, 0, 0, 0)]) + "};\n")
         groups = []
-        for i, (x, names) in enumerate(zip(GROUP_X, credits)):
-            if not names:
+        for i, (x, group) in enumerate(zip(GROUP_X, names)):
+            if not group:
                 groups.append("    {},\n")
                 continue
-            prefix = f"Credits{i}"
-            starts, positions, colors, palette, origin = credit_group(background, glyphs, x, names)
-            parts.append(array(prefix + "Starts", "uint16_t", starts, 4))
-            parts.append(array(prefix + "Positions", "uint16_t", positions or [0], 4))
-            parts.append(array(prefix + "Colors", "uint8_t", colors or [0], 2))
-            parts.append(array(prefix + "Palette", "uint16_t", list(palette) or [0], 4))
-            groups.append(f"    {{{prefix}Starts, {prefix}Positions, {prefix}Colors, "
-                          f"{prefix}Palette, {origin}, {len(names)}}},\n")
+            offsets, stream = [], []
+            for name in group:
+                if len(stream) > 65535:
+                    raise ValueError("boot credit name data too large")
+                offsets.append(len(stream))
+                stream.extend(name)
+            if len(stream) > 65535:
+                raise ValueError("boot credit name data too large")
+            parts.append(array(f"Credits{i}Offsets", "uint16_t", offsets, 4))
+            parts.append(array(f"Credits{i}Names", "uint16_t", stream, 4))
+            groups.append(f"    {{Credits{i}Offsets, Credits{i}Names, {ART_ROWS * WIDTH + x}, {len(group)}}},\n")
         parts.append(f"inline constexpr unsigned CreditSlots = {COLUMNS * ROWS}, CreditColumns = {COLUMNS},\n"
-                     f"    CreditColumnWidth = {COLUMN_WIDTH}, CreditRowStride = {PITCH * WIDTH};\n")
+                     f"    CreditColumnWidth = {COLUMN_WIDTH}, CreditRowStride = {PITCH * WIDTH},\n"
+                     f"    CreditWidth = {WIDTH}, CreditBaseline = {CREDIT_BASELINE}, CreditInset = {CREDIT_INSET}, CreditPitch = {PITCH}, CreditInk = {rgb565(INK)};\n")
         parts.append("inline constexpr CreditGroup Credits[] = {\n")
         parts.extend(groups)
         parts.append("};\n")

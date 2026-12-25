@@ -69,7 +69,8 @@ void draw(uint16_t *frame) {
     uint32_t seed = randomWord();
     if (!seed) seed = 0x9e3779b9;
     for (const auto &group : Credits) {
-        drawCredits<CreditSlots>(group, frame, seed, CreditColumns, CreditColumnWidth, CreditRowStride);
+        drawCredits<CreditSlots>(group, frame, seed, CreditColumns, CreditColumnWidth, CreditRowStride,
+                                 CreditGlyphs, CreditGlyphMasks, CreditWidth, CreditBaseline, CreditInset, CreditPitch, CreditInk);
         Board::service();
     }
 #endif
