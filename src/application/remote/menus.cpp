@@ -25,7 +25,8 @@ constexpr Token DisplayTokens[] = {
     {"CURSORCHANNEL", Controls::Channel}, {"TIMECURSORS", Controls::TimeCursors}, {"VOLTAGECURSORS", Controls::VoltageCursors},
     {"PAIREDCURSORS", Controls::PairedCursors},
     {"CURSORAX", Controls::CursorAX}, {"CURSORBX", Controls::CursorBX}, {"CURSORAY", Controls::CursorAY}, {"CURSORBY", Controls::CursorBY},
-    {"MATH", Controls::MathTrace}, {"MATHCOUPLING", Controls::MathCoupling}, {"REDUCTION", Controls::SampleReduction},
+    {"MATH", Controls::MathTrace}, {"MATHCOUPLING", Controls::MathCoupling}, {"MATHINPUT", Controls::MathInput},
+    {"MATHCUTOFF", Controls::MathCutoff}, {"MATHPOINTS", Controls::MathPoints}, {"REDUCTION", Controls::SampleReduction},
     {"INTERPOLATION", Controls::TraceInterpolation}, {"FFTSOURCE", Controls::FftSource}, {"FFTWINDOW", Controls::FftWindow},
     {"FFTSCALE", Controls::FftScale}, {"FFTDC", Controls::FftDc}, {"FFTFULLRATE", Controls::FftFullRate},
     {"FFTAVERAGE", Controls::FftAverages}, {"FFTTHD", Controls::FftThd},
@@ -56,7 +57,7 @@ constexpr Token MeterTokens[] = {
     {"STATISTICS", MeterRow::Statistics}, {"BARGRAPH", MeterRow::BarGraph}, {"BARUNIT", MeterRow::BarUnit},
     {"RELATIVE", MeterRow::Relative}, {"RESETSTATISTICS", MeterRow::ResetStatistics}, {"LOGGING", MeterRow::Logging},
     {"THERMOCOUPLE", MeterRow::ThermocoupleType}, {"JUNCTION", MeterRow::JunctionSource}, {"COLDJUNCTION", MeterRow::ColdJunction},
-    {"TEMPUNIT", MeterRow::TemperatureUnit}, {"SERIAL", MeterRow::SerialOutput}};
+    {"TEMPUNIT", MeterRow::TemperatureUnit}, {"CLAMP", MeterRow::CurrentClamp}, {"SERIAL", MeterRow::SerialOutput}};
 using LogRow = ui::MeterLogProperties::Row;
 constexpr Token LogTokens[] = {
     {"LOGSTART", LogRow::Action}, {"LOGMODE", LogRow::Mode}, {"LOGINTERVAL", LogRow::Interval}, {"LOGDURATION", LogRow::Duration},
@@ -96,7 +97,8 @@ bool write(const MenuRequest &request) { return request.op == MenuRequest::Op::W
 
 bool ApplicationController::remoteBusy() const {
     return recorder_ || shutdown_ != Shutdown::None || bodeOwns() || data_.zeroBusy() || data_.interleaveMeasurement().active() || autoBusy() ||
-           panel_ == Panel::GainMatch || panel_ == Panel::InterleaveMatch;
+           panel_ == Panel::GainMatch || panel_ == Panel::InterleaveMatch ||
+           themeBrowser_; // The theme list shows a theme that is not in force yet: its answer first.
 }
 void ApplicationController::cancelPanelEdit(Panel panel, ui::PropertyList &list) {
     if (panel_ == panel && navigator_.mode() != ui::PropertyNavigator::Mode::Browse) navigator_.cancel(list);

@@ -7,6 +7,7 @@
     },
     "strings": {
         "recorder_release_hold": "F4 y después desactive HOLD",
+        "recorder_hold_to_record": "Mantenga F3 para grabar",
         "recorder_memory": "Memoria insuficiente para el registrador",
         "recorder": "Registrador",
         "controls_delay_label": "Retardo (D)",
@@ -77,6 +78,8 @@
         "face_ibm": "IBM",
         "face_mono": "Mono",
         "face_segment": "Segmentos",
+        "face_panaplex": "Panaplex",
+        "face_nixie": "Nixie",
         "palette_dark": "Oscura",
         "palette_amber": "Ámbar",
         "palette_paper": "Papel",
@@ -248,10 +251,6 @@
         "settings_reload_theme_json": {
             "full": "Recargar JSON del tema",
             "short": "Recargar tema JSON"
-        },
-        "settings_use_built_in_theme": {
-            "full": "Usar tema integrado",
-            "short": "Tema integrado"
         },
         "settings_reload_settings_json": {
             "full": "Recargar JSON de ajustes",
@@ -483,8 +482,6 @@
         },
         "shortcut_measurements": "Mediciones",
         "shortcut_acquisition": "Adquisición",
-        "usb_auto_only": "Auto (solo {mhz} MHz)",
-        "usb_enabled_only": "Activado (solo {mhz} MHz)",
         "disabled": "Desactivado",
         "enabled": "Activado",
         "auto": "Auto",
@@ -505,14 +502,8 @@
         "measuring": "Midiendo...",
         "not_measured": "No medido",
         "adc_codes": "{value} códigos",
-        "usb_off_at": "{mode}, inactivo a {mhz}",
         "usb_off_on_hsi": "{mode}, inactivo en HSI",
-        "theme_built_in": "Tema: integrado",
-        "theme_custom": "Tema: JSON propio",
-        "header_performance": {
-            "full": "Datos USB solo a 200 MHz, sin reinicio",
-            "short": "USB solo a 200 MHz"
-        },
+        "header_performance": "Se aplica sin reiniciar",
         "header_power": {
             "full": "USB / salida activa impiden autoapagado",
             "short": "USB/salida impiden autoapagado"
@@ -1217,6 +1208,43 @@
             "short": "Restablecer desplaz."
         },
         "analyze_trigger_midpoint": "Disparo 50%",
+        "analyze_waveform_clone": "Clonar forma de onda",
+        "clone_source": "Fuente",
+        "clone_part": "Parte",
+        "clone_one_period": "Un periodo",
+        "clone_screen": "Pantalla entera",
+        "clone_cursors": "Entre cursores",
+        "clone_level": "Nivel",
+        "clone_invert": "Invertir",
+        "clone_result": {
+            "full": "{points} puntos a {frequency}",
+            "short": "{points} pt {frequency}"
+        },
+        "clone_send": "Enviar al generador",
+        "clone_save": "Guardar como archivo AWG",
+        "clone_no_record": "Sin registro: capture primero una señal",
+        "clone_no_period": {
+            "full": "Sin un periodo entero: aumente tiempo/div",
+            "short": "Sin periodo entero"
+        },
+        "clone_flat": "Señal plana: nada que clonar",
+        "clone_too_fast": {
+            "full": "Demasiado rápido para el generador: aumente tiempo/div",
+            "short": "Demasiado rápido"
+        },
+        "clone_too_slow": {
+            "full": "Demasiado lento para el generador: reduzca tiempo/div",
+            "short": "Demasiado lento"
+        },
+        "clone_channel_off": "CH{channel} está apagado",
+        "clone_time_view": "Cambie a Y-T o Y-T + FFT",
+        "clone_roll": "No en Roll: use Y-T",
+        "clone_need_cursors": "Active primero los cursores de tiempo (Analizar > Cursores)",
+        "clone_sent": "Enviado al generador: {points} puntos a {frequency}",
+        "clone_sent_off": "Enviado: {points} puntos a {frequency}. Salida apagada: actívela en GEN",
+        "clone_saved": "{name} guardado en /openosc/AWG",
+        "clone_save_failed": "No se pudo guardar: el disco no admite escritura",
+        "clone_refresh": "Tomar el registro más reciente",
         "analyze_bode": "Bode (FRA)",
         "cursor_time": "Tiempo",
         "cursor_level": "Nivel",
@@ -1481,6 +1509,37 @@
         "unknown": "Desconocido",
         "generator_on": "GEN activo",
         "hold_title": "HOLD",
+        "qc_title": "Control de calidad",
+        "qc_limits": "Método",
+        "qc_mode_tolerance": "Nominal ± tolerancia",
+        "qc_mode_limits": "Mín y Máx",
+        "qc_nominal": "Nominal",
+        "qc_tolerance": "Tolerancia",
+        "qc_low": "Mín",
+        "qc_high": "Máx",
+        "qc_beep": "Pitido",
+        "qc_results": "Resultados",
+        "qc_pass": "APTO",
+        "qc_fail": "FALLO",
+        "qc_notice": "MENU muestra la lectura en vivo; mida la pieza o la fuente y pulse MENU de nuevo para guardarla.",
+        "qc_no_limits": "Sin límites",
+        "qc_other_function": "Límites para {function}",
+        "qc_reset": "Restablecer ajustes",
+        "qc_files": "Archivos de registro",
+        "qc_files_title": "Registros QC",
+        "qc_notice_capture": "Lectura en vivo. MENU la guarda.",
+        "msg_qc_on": "QC activo: {function}",
+        "msg_qc_off": "QC desactivado",
+        "msg_qc_off_saved": "QC desactivado. Registro: {name}",
+        "msg_qc_not_here": "QC no está disponible en este modo",
+        "msg_qc_other_key": "Mantenga la tecla del modo en uso",
+        "msg_qc_reset": "Ajustes QC restablecidos",
+        "msg_qc_value_saved": "Guardado: {value}",
+        "msg_no_qc_files": "Sin registros QC",
+        "msg_qc_files_cleared": "Registros QC borrados",
+        "msg_qc_needs_reading": "Necesita una lectura válida",
+        "msg_qc_saved": "Guardado {name}",
+        "msg_qc_save_failed": "No se pudo guardar",
         "hold_delay": "Retardo",
         "hold_stable_time": {
             "full": "Tiempo estable",
@@ -1515,6 +1574,7 @@
         "voltage_warning_ac": "Umbral AC",
         "voltage_warning_color": "Color de lectura",
         "voltage_warning_notice": "Señal de peligro desde el umbral",
+        "meter_current_clamp": "Pinza amperimétrica",
         "current_loop_row": "Lazo 4-20 mA",
         "current_loop_zero_row": "Lazo 0-20 mA",
         "current_loop_title": "LAZO 4-20 mA",
@@ -2184,6 +2244,8 @@
         "controls_sinc": "Sinc",
         "controls_spline": "Spline",
         "controls_dbfs": "dBFS",
+        "controls_dbv": "dBV",
+        "controls_dbu": "dBu",
         "controls_no_signal": "Sin señal",
         "controls_trace_frequency": "f de traza (~)",
         "controls_gate": "Puerta",
@@ -2846,6 +2908,70 @@
         "eye_fast_edges": {
             "full": "Flancos más rápidos que el muestreo: menos tiempo/div",
             "short": "Flancos más rápidos que el muestreo"
-        }
+        },
+        "controls_math_input": "Entrada",
+        "controls_math_cutoff": "Corte",
+        "controls_math_points": "Puntos",
+        "controls_math_integral": "Integral",
+        "controls_math_derivative": "Derivada",
+        "controls_math_low_pass": "Paso bajo",
+        "controls_math_high_pass": "Paso alto",
+        "controls_math_notch50": "Rechazo 50 Hz",
+        "controls_math_notch60": "Rechazo 60 Hz",
+        "controls_math_average": "Promedio",
+        "plot_math_cutoff": {
+            "full": "MATH: corte sobre la mitad del muestreo",
+            "short": "MATH: corte muy alto"
+        },
+        "plot_math_period": {
+            "full": "MATH: necesita un periodo de red en pantalla",
+            "short": "MATH: aumente tiempo/div"
+        },
+        "qc_statistics": "Estadísticas",
+        "qc_parts": "Piezas",
+        "qc_mean": "Media",
+        "qc_no_parts": "Aún no hay piezas",
+        "qc_all_parts": "Todas las piezas",
+        "qc_last_parts": "Últimas {count} piezas",
+        "qc_few_parts": {
+            "full": "Menos de 30 piezas: Cp/Cpk aproximados",
+            "short": "< 30 piezas: aproximado"
+        },
+        "qc_cpk_on_screen": "Cpk en DMM",
+        "qc_sigma": "σ",
+        "qc_verdict_good": "Estrecho y centrado: muy bien",
+        "qc_verdict_near_upper": "Dispersión bien, pero cerca del límite superior",
+        "qc_verdict_near_lower": "Dispersión bien, pero cerca del límite inferior",
+        "qc_verdict_fail_upper": "Dispersión bien, muy cerca del límite superior: habrá fallos",
+        "qc_verdict_fail_lower": "Dispersión bien, muy cerca del límite inferior: habrá fallos",
+        "qc_verdict_tight": "La dispersión cabe justo: poco margen",
+        "qc_verdict_tight_off": "Dispersión justa y descentrada: habrá fallos",
+        "qc_verdict_wide": "Dispersión demasiado amplia: habrá fallos",
+        "qc_verdict_none": "Aún no hay dispersión para Cp/Cpk",
+        "qc_readings": "Lecturas",
+        "qc_no_readings": "Aún no hay lecturas",
+        "qc_all_readings": "Todas las lecturas",
+        "qc_last_readings": "Últimas {count} lecturas",
+        "qc_few_readings": {
+            "full": "Menos de 30 lecturas: Cp/Cpk aproximados",
+            "short": "< 30 lecturas: aproximado"
+        },
+        "qc_verdict_fail_upper_readings": "Dispersión bien, muy cerca del límite superior: lecturas fuera de límites",
+        "qc_verdict_fail_lower_readings": "Dispersión bien, muy cerca del límite inferior: lecturas fuera de límites",
+        "qc_verdict_tight_off_readings": "Dispersión justa y descentrada: lecturas fuera de límites",
+        "qc_verdict_wide_readings": "Dispersión demasiado amplia: lecturas fuera de límites",
+        "theme_built_in_row": "Integrado",
+        "theme_active": "Activo",
+        "msg_not_a_theme": "No es un tema",
+        "theme_save_colors": "Guardar colores como tema nuevo",
+        "msg_theme_saved_as": "Guardado como {name}",
+        "msg_cannot_save_theme": "No se puede guardar el tema",
+        "theme_keep": "Usar",
+        "msg_theme_applied": "Tema aplicado",
+        "themes_loading": "Cargando temas",
+        "theme_delete_title": "Eliminar tema",
+        "msg_theme_deleted": "Tema eliminado",
+        "msg_cannot_delete_theme": "No se puede eliminar el tema",
+        "msg_themes_truncated": "Se muestran {shown} de {total} temas"
     }
 }

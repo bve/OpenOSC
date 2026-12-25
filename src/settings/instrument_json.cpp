@@ -68,7 +68,8 @@ constexpr const char *presets[] = {"custom", "hybrid"}; // meter.appearance_pres
 constexpr const char *autoKeys[] = {"quick", "classic"};
 constexpr const char *holdNames[] = {"f1_hold", "f2_hold", "f3_hold", "f4_hold"};
 constexpr const char *shortcuts[] = {"probe", "coupling", "home_view", "reset_zoom_pan", "trigger_midpoint",
-                                     "cursor_settings", "measurements", "acquisition", "record_memory", "interleave_ch1"};
+                                     "cursor_settings", "measurements", "acquisition", "record_memory", "recorder",
+                                     "interleave_ch1"};
 static_assert(sizeof autoKeys / sizeof *autoKeys == unsigned(ScopeKeys::Auto::Count) &&
               sizeof holdNames / sizeof *holdNames == ScopeKeys::FunctionCount &&
               sizeof shortcuts / sizeof *shortcuts == unsigned(ScopeKeys::Shortcut::Count));
@@ -91,7 +92,7 @@ void keys(JsonObjectConst object, ScopeKeys &output) {
     output.channelMenuCycle = object["channel_menu_cycle"] | bool(output.channelMenuCycle);
     output.allScaleSteps = object["all_scale_steps"] | bool(output.allScaleSteps);
 }
-static_assert(sizeof displays / sizeof *displays == MeterPreferences::Displays && sizeof faces / sizeof *faces == MeterPreferences::Faces &&
+static_assert(sizeof displays / sizeof *displays == MeterPreferences::Displays && sizeof faces / sizeof *faces == MeterPreferences::LegacyFaces &&
               sizeof palettes / sizeof *palettes == MeterPreferences::Palettes && sizeof presets / sizeof *presets == MeterPreferences::Presets);
 // A colour's file text: a named colour by its static key (not copied), Custom as "#rrggbb" (copied
 // into the document), Inherit not written.
@@ -241,6 +242,15 @@ void currentLoop(JsonObject meter, const dmm::CurrentLoopSettings &values) {
     array.add(values.lowTenths); array.add(values.highTenths);
     array.add(unsigned(values.unit)); array.add(unsigned(values.flags));
 }
+// meter.clamp_mv_per_a (GitHub #741): the clamp's output in millivolts per ampere, absent while off. Any
+// other value keeps it off.
+dmm::CurrentClamp::Scale clamp(JsonVariantConst value) {
+    for (unsigned i = 1; i < dmm::CurrentClamp::Count; ++i) {
+        const auto scale = dmm::CurrentClamp::Scale(i);
+        if (value.is<unsigned>() && value.as<unsigned>() == dmm::CurrentClamp::millivoltsPerAmpere(scale)) return scale;
+    }
+    return dmm::CurrentClamp::Off;
+}
 // scope.decoder: every field optional; an invalid one (type, name, range) keeps the decoder's
 // defaults whole, never rejects the file (the decoder is not worth losing the Scope's settings).
 // The protocols' own parameters in an object each; LIN's lengths as 64 hex digits (one an ID).
@@ -299,6 +309,9 @@ bool protocolsOf(JsonObjectConst object, decoding::Settings &d) {
     const auto part = [&](const char *name) { return object[name].as<JsonObjectConst>(); };
     for (const char *name : {"uart", "i2c", "spi", "lin", "can"})
         if (object.containsKey(name) && !object[name].is<JsonObjectConst>()) return false;
+    uint32_t crsfBaud = d.crsfBaud(); // GitHub #704: kept to its step; out of range fails Settings::valid.
+    if (!number(object, "crsf_baud", crsfBaud)) return false;
+    d.crsfBaud(crsfBaud);
     auto uart = part("uart"), i2c = part("i2c"), spi = part("spi"), lin = part("lin"), can = part("can");
     return number(uart, "baud", d.uart.baud) && small(uart, "bits", d.uart.dataBits) && named(uart, "parity", d.uart.parity, parities) &&
            named(uart, "stop", d.uart.stopHalfBits, stops, 2) && flag(uart, "msb_first", d.uart.msbFirst) &&
@@ -373,6 +386,7 @@ void encodeDecoder(JsonObject scope, const decoding::Settings &d) {
     can["source"] = canSources[unsigned(d.can.source)]; can["difference_mv"] = d.can.differenceMv;
     can["data_bitrate"] = d.can.dataBitrate; can["data_sample_point"] = d.can.dataSamplePointPermille;
     if (d.sbusNormal) object["sbus_normal"] = true;
+    if (d.crsfBaudUnits != decoding::Settings().crsfBaudUnits) object["crsf_baud"] = d.crsfBaud();
     if (d.dshotBidirectional) object["dshot_bidirectional"] = true;
     if (d.dcf77Inverted) object["dcf77_inverted"] = true;
     if (d.dcf77Carrier) object["dcf77_carrier"] = true;
@@ -469,6 +483,14 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
         !number(meter,"range_index",output.meter.range) || !choice(meter, "face", output.meter.face, faces) ||
         !choice(meter, "palette", output.meter.palette, palettes) || !choice(meter, "appearance_preset", output.meter.preset, presets)) return false;
     continuityFlash(meter, output.continuityFlash); // Never refuses the file: an unknown mode is Beep.
+    // meter.face is one of the LegacyFaces: builds before the gas-discharge faces refuse the file for any other
+    // value. A tube face is written there as Segment and in the optional meter.tube, which they ignore:
+    // 1 Panaplex, 2 Nixie. The number keeps the longest file within MaxBytes. The key counts only with the
+    // Segment it stands for; an unknown value keeps Segment (GitHub #732).
+    if (output.meter.face == MeterPreferences::LegacyFaces - 1) {
+        const unsigned tube = meter["tube"] | 0u;
+        if (tube <= MeterPreferences::Faces - MeterPreferences::LegacyFaces) output.meter.face = uint8_t(output.meter.face + tube);
+    }
     // Old files and unrecognised values keep both F4 functions available.
     output.meter.f4.temperature = meter["f4_temperature"] | true;
     output.meter.f4.currentLoop = meter["f4_current_loop"] | true;
@@ -503,6 +525,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (meter["log"].is<JsonArrayConst>()) sessionLog(meter["log"].as<JsonArrayConst>(), output.meter.log);
     if (meter["voltage_warning"].is<JsonArrayConst>()) voltageWarning(meter["voltage_warning"].as<JsonArrayConst>(), output.meter);
     if (meter["current_loop"].is<JsonArrayConst>()) currentLoop(meter["current_loop"].as<JsonArrayConst>(), output.meter.currentLoop);
+    output.meter.clamp = clamp(meter["clamp_mv_per_a"]);
     // meter.diode_tones (GitHub #49): only on a board with the capability; a wrong type keeps it off.
     if (board::Current::Features.diodeTones && meter["diode_tones"].is<bool>()) output.meter.diodeTones = meter["diode_tones"].as<bool>();
     if (const auto temperature = meter["temperature"].as<JsonObjectConst>(); !temperature.isNull()) {
@@ -671,7 +694,9 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     if (span < MeterPreferences::LegacyTrendSpans) meter["trend_span_s"] = trendSpans[span];
     else { meter["trend_span_s"] = trendSpans[MeterPreferences::LegacyTrendSpans - 1]; meter["trend_span_long_s"] = trendSpans[span]; }
     meter["auto"] = bool(values.meter.automatic); meter["range_index"] = values.meter.range;
-    meter["face"] = faces[values.meter.face]; meter["palette"] = palettes[values.meter.palette];
+    if (values.meter.face < MeterPreferences::LegacyFaces) meter["face"] = faces[values.meter.face];
+    else { meter["face"] = faces[MeterPreferences::LegacyFaces - 1]; meter["tube"] = values.meter.face - (MeterPreferences::LegacyFaces - 1); }
+    meter["palette"] = palettes[values.meter.palette];
     meter["appearance_preset"] = presets[values.meter.preset]; // Always: without it a Custom equal to Hybrid would migrate.
     arrangement(meter, "arrangement_digital", values.meter.digitalArrangement);
     arrangement(meter, "arrangement_analog", values.meter.analogArrangement);
@@ -681,6 +706,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     sessionLog(meter, values.meter.log);
     voltageWarning(meter, values.meter);
     currentLoop(meter, values.meter.currentLoop);
+    if (values.meter.clamp != dmm::CurrentClamp::Off) meter["clamp_mv_per_a"] = dmm::CurrentClamp::millivoltsPerAmpere(values.meter.clamp);
     if (board::Current::Features.diodeTones && values.meter.diodeTones) meter["diode_tones"] = true; // Absent while off.
     const auto &temperature = values.meter.temperature;
     if (!(temperature == dmm::TemperatureSettings{})) {

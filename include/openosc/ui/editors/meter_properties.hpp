@@ -22,7 +22,7 @@ public:
     // board has them.
     enum Row { Range, Display, Colors, Digits, Appearance, Layout, Statistics, BarGraph, BarUnit, Relative, Hold, VoltageWarning,
                CurrentLoop, ResetStatistics, Logging, SessionLog, ThermocoupleType, JunctionSource, ColdJunction, TemperatureUnit,
-               ReadingSize, RememberFunction, F2Priority, F4Temperature, F4CurrentLoop, SerialOutput, DiodeTones, Count };
+               ReadingSize, RememberFunction, F2Priority, F4Temperature, F4CurrentLoop, CurrentClamp, SerialOutput, DiodeTones, Count };
     static constexpr auto Features = board::Current::Features;
     static_assert(!Features.diodeTones || Features.dmmSerialOutput, "the shown rows are a prefix of Row");
     static constexpr unsigned VisibleRows = Features.diodeTones ? Count : Features.dmmSerialOutput ? DiodeTones : SerialOutput;
@@ -56,7 +56,12 @@ public:
     unsigned f2Priority() const { return f2Priority_; } // MeterPreferences::f2Priority.
     MeterProperties &f2Priority(unsigned priority) { f2Priority_ = uint8_t(priority); return *this; }
     MeterProperties &voltageWarning(bool enabled) { warning_ = enabled; return *this; } // Voltage warning's value.
+    bool qc() const { return qc_; }
+    MeterProperties &qc(bool enabled) { qc_ = enabled; return *this; } // QC check's value (MeterMenu::QcCheck).
+
     MeterProperties &currentLoop(const dmm::CurrentLoopSettings &settings) { currentLoop_ = settings; return *this; }
+    dmm::CurrentClamp::Scale clamp() const { return clamp_; }
+    MeterProperties &clamp(dmm::CurrentClamp::Scale scale) { clamp_ = scale; return *this; }
     bool diodeTones() const { return diodeTones_; }
     MeterProperties &diodeTones(bool enabled) { diodeTones_ = enabled; return *this; }
     // Diode tones on, but no Wireless Module buzzer to play them: its value says so.
@@ -89,9 +94,10 @@ private:
     bool ranged() const; // The function shown has ranges (dmm::Ranges::selectable): else Range is Info, "None".
     dmm::Result result_;
     unsigned display_, face_, palette_;
-    bool statistics_, relative_, logging_,serial_,jackBusy_, bar_ = true, barUnit_ = true, session_ = false, warning_ = true, diodeTones_ = false;
+    bool statistics_, relative_, logging_,serial_,jackBusy_, bar_ = true, barUnit_ = true, session_ = false, warning_ = true, diodeTones_ = false, qc_ = false;
     bool large_ = true, remember_ = false, tonesSilent_ = false;
     uint8_t f2Priority_ = 0;
+    dmm::CurrentClamp::Scale clamp_ = dmm::CurrentClamp::Off;
     MeterF4 f4_;
     uint32_t elapsedS_ = 0;
     const Theme *theme_;

@@ -35,11 +35,12 @@ if gd32 and image_kind == "application":
     # Materialize constants in instructions instead of loading literal pools
     # via the data cache during flash instruction fetches. Apply at LTO too.
     env.Append(CCFLAGS=["-mslow-flash-data"], LINKFLAGS=["-mslow-flash-data"])
-    # Resolve the memory routines before the application objects
-    # introduce other references. Keep nano.specs for printf and the rest.
+if image_kind == "application":
+    # The nano library copies and clears memory byte by byte. Resolve these routines before the
+    # application objects introduce other references. Keep nano.specs for printf and the rest.
     env.Append(LINKFLAGS=["-Wl,-u,memcpy,-u,memset,-l:libc.a"])
 
-    def check_gd32_libc(source, target, env):
+    def check_libc(source, target, env):
         # A link order change could silently mix incompatible newlib and
         # nano stdio state. Only pull in the standalone memory routines.
         try:
@@ -52,7 +53,7 @@ if gd32 and image_kind == "application":
             Path(str(target[0])).unlink(missing_ok=True)
             raise
 
-    env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", check_gd32_libc)
+    env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", check_libc)
 
 generated = Path(env.subst("$BUILD_DIR")) / "generated"
 try:
@@ -91,12 +92,11 @@ if image_kind == "application":
     # The localized faces: their metrics and English's bitmaps into this build, the others into the
     # package's font pack.
     fonts = generated / "fonts"
-    catalog = root / "src/i18n"
+    catalog = generated / "i18n"
     try:
-        locales = i18n.build_locales(os.environ)  # None: the committed catalog of every language.
+        locales = i18n.build_locales(os.environ)
         if gd32:
             # The replacement MCU uses 400 MHz for USB/fallback and 600 MHz for the guarded profile.
-            locales = locales or i18n.load()
             for locale in locales:
                 for key in ("header_performance", "msg_clock_did_not_lock_200_mhz_fallback",
                             "msg_360_mhz_not_started_boot_guard_unavailable",
@@ -106,19 +106,17 @@ if image_kind == "application":
                     if entry:
                         entry.variants = {name: text.replace("200", "400").replace("360", "600")
                                           for name, text in entry.variants.items()}
-        if locales is not None:
-            catalog = generated / "i18n"
-            header, source, _ = i18n.render(locales)
-            header_path = catalog / "openosc/i18n/text_id.hpp"
-            header_path.parent.mkdir(parents=True, exist_ok=True)
-            for path, content in ((header_path, header), (catalog / "catalog.cpp", source)):
-                if not path.exists() or path.read_text(encoding="utf-8") != content:
-                    path.write_text(content, encoding="utf-8")
-            env.Prepend(CPPPATH=[str(catalog)])
+        header, source, _ = i18n.render(locales)
+        header_path = catalog / "openosc/i18n/text_id.hpp"
+        header_path.parent.mkdir(parents=True, exist_ok=True)
+        for path, content in ((header_path, header), (catalog / "catalog.cpp", source)):
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
+                path.write_text(content, encoding="utf-8")
+        env.Prepend(CPPPATH=[str(catalog)])
         font_pack.generate(fonts, locales=locales)
         # LVGL's bidi pass buffers every drawn line, LTR ones too: only a catalog with an Arabic-script
         # language (its own name in that script) builds it in.
-        if any(arabic_script.uses_script(locale.name) for locale in locales or i18n.load()):
+        if any(arabic_script.uses_script(locale.name) for locale in locales):
             env.Append(CPPDEFINES=[("LV_USE_BIDI", 1)])
     except (OSError, i18n.LocaleError, font_pack.PackError) as error:
         sys.exit(f"Localized firmware: {error}")

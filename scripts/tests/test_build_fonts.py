@@ -29,6 +29,26 @@ def served(data):
     return mock.patch.object(build_fonts.urllib.request, "urlopen", return_value=response)
 
 
+class Compression(unittest.TestCase):
+    def test_checked_in_faces_follow_the_manifest(self):
+        for source in build_fonts.manifest()["fonts"]:
+            for instance in source["instances"]:
+                text = (build_fonts.OUTPUT / f"{instance['name']}.c").read_text(encoding="utf-8")
+                self.assertEqual(".bitmap_format = 1," in text, instance.get("compress", False), instance["name"])
+                self.assertEqual("--no-compress" not in text.split("*/", 1)[0], instance.get("compress", False), instance["name"])
+
+    def test_look_ahead_follows_the_last_glyph(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "face.c"
+            path.write_text("glyph_bitmap[] = {\n    0x4, 0x80\n};\nother[] = {\n    0x1\n};\n", encoding="utf-8")
+            build_fonts.look_ahead(path)
+            text = path.read_text(encoding="utf-8")
+            self.assertRegex(text, r"0x4, 0x80,\n\n    /\*.*\*/\n    0x0\n\};\nother\[\] = \{\n    0x1\n\};")
+            path.write_text("other[] = {\n    0x1\n};\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                build_fonts.look_ahead(path)
+
+
 class Cache(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -101,11 +121,11 @@ class Cache(unittest.TestCase):
                         self.assertFalse(icons.exists())
 
 
-class Compression(unittest.TestCase):
+class CompressionPolicy(unittest.TestCase):
     """The manifest's compression policy: RLE (lv_font_conv --compress, LV_USE_FONT_COMPRESSED) exactly
     where config/fonts.json marks an instance "compress": true, and never anywhere else. Every CJK
-    subset (12, 14 and 24 px) is compressed for flash; the localized faces (ui_*, mono_*) stay
-    uncompressed for drawing speed."""
+    subset (12, 14 and 24 px) and every 24 px and larger face is compressed for flash; the 11 to
+    14 px localized faces (ui_11c, ui_12, ui_14, mono_12, mono_14) stay uncompressed for drawing speed."""
 
     def setUp(self):
         self.manifest = build_fonts.manifest()
@@ -115,12 +135,14 @@ class Compression(unittest.TestCase):
             for instance in source["instances"]:
                 yield instance
 
-    def test_compressed_instances_are_exactly_the_cjk_subsets(self):
+    def test_compressed_instances_are_exactly_the_cjk_subsets_and_large_faces(self):
         marked = {instance["name"] for instance in self.instances() if instance.get("compress")}
         self.assertEqual(marked, {"cjk_12", "cjk_14", "cjk_24", "hangul_12", "hangul_14", "hangul_24",
-                                  "arabic_12", "arabic_14", "arabic_24"})
-        localized = set(self.manifest["localized"]["faces"])
-        self.assertFalse(localized & marked, "a localized face must stay uncompressed for drawing speed")
+                                  "arabic_12", "arabic_14", "arabic_24", "ui_24", "ibm_52", "ibm_64",
+                                  "mono_24", "numeric_32", "numeric_40", "numeric_56", "mono_64"})
+        small = {instance["name"] for instance in self.instances()
+                 if instance["name"] in self.manifest["localized"]["faces"] and instance["size"] < 24}
+        self.assertFalse(small & marked, "a small localized face must stay uncompressed for drawing speed")
 
     def test_generate_compressed_only_where_marked(self):
         commands = []

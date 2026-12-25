@@ -14,6 +14,7 @@
 #include "openosc/ui/settings/menu.hpp"
 #include "openosc/ui/settings/properties.hpp"
 #include "openosc/ui/settings/view.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -389,6 +390,41 @@ void test_dmm_continuity_flash_setting_round_trip() {
         TEST_ASSERT_EQUAL_UINT(0, decoded.continuityFlash);
         TEST_ASSERT_TRUE(decoded.valid());
     }
+// Measurement > Current clamp (GitHub #741): in the file as the clamp's mV/A, only while it is on; a file
+// without the key, or with a clamp this firmware does not know, reads as Off.
+void test_meter_current_clamp_round_trip() {
+    using Clamp = dmm::CurrentClamp;
+    Preferences initial, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    TEST_ASSERT_EQUAL_UINT(Clamp::Off, initial.meter.clamp);
+    const char *const stored[] = {"", "\"clamp_mv_per_a\":100", "\"clamp_mv_per_a\":10", "\"clamp_mv_per_a\":1"};
+    for (const auto scale : {Clamp::MillivoltsPerAmpere100, Clamp::MillivoltsPerAmpere10, Clamp::MillivoltsPerAmpere1, Clamp::Off}) {
+        initial.meter.clamp = scale;
+        const size_t bytes = PreferencesJson::encode(initial, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        std::string text(json, bytes);
+        text.erase(std::remove_if(text.begin(), text.end(), [](char c) { return std::strchr(" \r\n", c); }), text.end());
+        const auto at = text.find("\"clamp_mv_per_a\"");
+        TEST_ASSERT_EQUAL(scale != Clamp::Off, at != std::string::npos);
+        if (scale != Clamp::Off) {
+            const std::string key = stored[scale];
+            TEST_ASSERT_EQUAL_STRING_LEN(key.c_str(), text.c_str() + at, key.size());
+            TEST_ASSERT_TRUE(text[at + key.size()] == ',' || text[at + key.size()] == '}');
+        }
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT(scale, decoded.meter.clamp);
+    }
+    initial.meter.clamp = Clamp::MillivoltsPerAmpere100;
+    const std::string base(json, PreferencesJson::encode(initial, json, sizeof json));
+    const auto key = base.find("\"clamp_mv_per_a\""), value = base.find("100", key);
+    TEST_ASSERT_TRUE(key != std::string::npos && value != std::string::npos);
+    for (const char *unknown : {"50", "0", "-10", "\"100\"", "true"}) {
+        const std::string file = std::string(base).replace(value, 3, unknown);
+        TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(file.c_str(), file.size(), decoded), unknown);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(Clamp::Off, decoded.meter.clamp, unknown);
+    }
+    initial.meter.clamp = Clamp::Count;
+    TEST_ASSERT_FALSE(initial.valid());
 }
 
 // Wireless Module retention: the last confirmed power and Wi-Fi mode in companion.power/wifi_mode, written
@@ -688,6 +724,25 @@ void test_scope_hold_assignments() {
         TEST_ASSERT_EQUAL_STRING(name, guide);
         if (key == ScopeKeys::F1) TEST_ASSERT_EQUAL_STRING("AC/DC / MATH", name);
     }
+    // #681: Recorder is a destination of any of the four keys, saved by its name. A file that names it
+    // keeps the default destinations of the other keys.
+    TEST_ASSERT_TRUE(ScopeKeys::available(Shortcut::Recorder));
+    TEST_ASSERT_TRUE(rows.choose(ScopeKeys::F3, unsigned(Shortcut::Recorder)));
+    {
+        char name[96], guide[96];
+        rows.value(ScopeKeys::F3, name, sizeof name);
+        ui::KeyGuide::value(2 * ScopeKeys::F3 + 1, MeasurementMode::Oscilloscope, rows.preferences().scope.keys, guide, sizeof guide);
+        TEST_ASSERT_EQUAL_STRING("Recorder", name);
+        TEST_ASSERT_EQUAL_STRING(name, guide);
+        const auto size = PreferencesJson::encodeFile(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_TRUE(size && std::strstr(json, "\"recorder\"") && PreferencesJson::parse(json, size, decoded));
+        TEST_ASSERT_EQUAL(int(Shortcut::Recorder), int(decoded.scope.keys.destination(ScopeKeys::F3)));
+        const char only[] = R"({"schema":1,"scope":{"keys":{"f1_hold":"recorder"}}})";
+        TEST_ASSERT_TRUE(PreferencesJson::parse(only, sizeof only - 1, decoded));
+        TEST_ASSERT_EQUAL(int(Shortcut::Recorder), int(decoded.scope.keys.destination(ScopeKeys::F1)));
+        for (unsigned key = ScopeKeys::F2; key < ScopeKeys::FunctionCount; ++key)
+            TEST_ASSERT_EQUAL(int(ScopeKeys::Defaults[key]), int(decoded.scope.keys.destination(key)));
+    }
     const char bad[] = R"({"schema":1,"scope":{"keys":{"f1_hold":"unknown","f2_hold":"coupling","f3_hold":true,"f4_hold":"probe"}}})";
     TEST_ASSERT_TRUE(PreferencesJson::parse(bad, sizeof bad - 1, decoded));
     TEST_ASSERT_EQUAL(int(Shortcut::Probe), int(decoded.scope.keys.destination(ScopeKeys::F1)));
@@ -968,6 +1023,7 @@ int main() {
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_dmm_continuity_flash_setting_round_trip);
+    RUN_TEST(test_meter_current_clamp_round_trip);
     RUN_TEST(test_companion_retention_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);

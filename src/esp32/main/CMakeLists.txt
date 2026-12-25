@@ -7,11 +7,13 @@ if(OPENOSC_COMPANION_RECOVERY)
 else()
     idf_component_register(
         SRCS ${common_sources} "main.cpp" "network.cpp" "portal.cpp" "file_portal.cpp" "bluetooth.cpp" "buzzer.cpp"
-             "scpi_websocket.cpp" "scpi_trusted_hosts.cpp" "remote_scpi.cpp"
+             "scpi_websocket.cpp" "scpi_trusted_hosts.cpp" "module_hostname.cpp" "remote_scpi.cpp"
              "swd/dap_probe.cpp" "swd/swd_service.cpp" "swd/arm/DAP.c" "swd/arm/SW_DP.c"
         INCLUDE_DIRS "." "../../../include" "swd" "swd/arm"
         REQUIRES ${common_requires} esp_driver_uart bt PRIV_REQUIRES tcp_transport mbedtls http_parser esp_driver_ledc)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE OPENOSC_WEB_I18N=1)
+    # The SWD clock comes from these loops: the project's debug optimization takes most of each cycle.
+    set_source_files_properties("swd/arm/DAP.c" "swd/arm/SW_DP.c" PROPERTIES COMPILE_OPTIONS -O2)
     if(DEFINED OPENOSC_PANEL_BUNDLE_FILE)
         # The path is relative to the PlatformIO project, as in board_build.embed_files.
         get_filename_component(panel "${OPENOSC_PANEL_BUNDLE_FILE}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")

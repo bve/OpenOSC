@@ -9,6 +9,7 @@
 #include "capture_lanes.hpp"
 #include "openosc/acquisition/history_schedule.hpp"
 #include "openosc/acquisition/sample_plan.hpp"
+#include "openosc/acquisition/soft_start.hpp"
 #include "openosc/acquisition/trigger_record.hpp"
 #include <algorithm>
 
@@ -63,6 +64,12 @@ bool CaptureDma::quiesce(bool stopAdc) {
     stopEvents();
     // Every stream is stopped even when another would not: stop as much as possible, then report it.
     bool stopped = true;
+#ifdef OPENOSC_GD32H737
+    if (!staging_.drain()) {
+        captureFault(1U << 20);
+        stopped = false;
+    }
+#endif
     // A split ring's copies stop first: no MDMA block runs past the lanes' end.
     if (!history_.stop()) {
         captureFault(1U << 20);
@@ -172,10 +179,16 @@ bool CaptureDma::start(FrameMetadata metadata, const FrontendSettings &settings,
     capture_dma::SampleTimer->CR1 = 0;
     capture_dma::SampleTimer->CR2 = 0;
     capture_dma::triggerConfig() = 0; // Ignore updates during ADC clock warm-up.
+    // Only a gated ring may begin with the climb's uneven samples: the gate fills its history after them.
+    const bool soft = soft_ && gated && SoftStart::applies(timing.prescaler, timing.period);
+    if (soft) clock_.climb(timing.period);
     // The ADCs convert once per sample; a rate change updates TIM1 (TRGO) only now TIM3 ignores it.
     clock_.configure(timing.prescaler, timing.period, TimerClock::apb2(), interleaved); // TIM1 is on APB2.
     capture_dma::SampleTimer->PSC = timing.prescaler;
-    capture_dma::SampleTimer->ARR = timing.period * 4 - 1;
+    // The period that serves the four lanes once; every step of a soft start serves them all as well.
+    const auto lanePeriod = [&](uint32_t step) { return SoftStart::period(timing.period * 4, timing.period, step) - 1; };
+    if (soft) capture_dma::SampleTimer->CR1 = TIM_CR1_ARPE; // A step takes over at the timer's update.
+    capture_dma::SampleTimer->ARR = lanePeriod(soft ? 1 : SoftStart::Steps);
     capture_dma::SampleTimer->CCR1 = timing.laneCompare(0);
     capture_dma::SampleTimer->CCR2 = timing.laneCompare(1);
     capture_dma::SampleTimer->CCR3 = timing.laneCompare(2);
@@ -224,21 +237,27 @@ bool CaptureDma::start(FrameMetadata metadata, const FrontendSettings &settings,
         if (freshDma) lease_.release();
         mailbox_.cancel(); active_=nullptr; status_=DataStatus::HardwareError; return false;
     }
-    const bool bytes=buffer.format==SampleFormat::Bytes, doubleBuffered=buffer.segments()>1;
+#ifdef OPENOSC_GD32H737
+    staging_.configure(buffer_, gated_ && !timing.prescaler && timing.period == 2);
+#endif
+    const bool bytes=buffer_.format==SampleFormat::Bytes, doubleBuffered=buffer_.segments()>1;
     for (unsigned i = 0; i < 4; ++i) {
         auto *stream = streams[i];
         mux[i]->CCR = FirstRequest + i;
         // One channel reads its own ADC byte: GPIOD bits 0-7 are CH1, 8-15 CH2.
         stream->PAR = uint32_t(reinterpret_cast<uintptr_t>(&GPIOD->IDR)) + (bytes && buffer.byteChannel == Channel::Ch2 ? 1U : 0U);
-        stream->M0AR = uint32_t(reinterpret_cast<uintptr_t>(buffer.lanes[i]));
-        // A lane longer than NDTR alternates between two segment registers (DBM).
-        if (doubleBuffered) stream->M1AR = uint32_t(reinterpret_cast<uintptr_t>(buffer.lanes[i])) + buffer.segmentBytes();
-        stream->NDTR = buffer.segmentTransfers;
+        auto *target = buffer_.lanes[i];
+#ifdef OPENOSC_GD32H737
+        if (staging_.staged(i)) target = staging_.lane(i);
+#endif
+        const auto base = uint32_t(reinterpret_cast<uintptr_t>(target));
+        stream->M0AR = base;
+        if (doubleBuffered) stream->M1AR = base + buffer_.segmentBytes();
+        stream->NDTR = buffer_.segmentTransfers;
         // Finite/triggered records freeze and drain before readers see RAM.
         // Roll reads the live NDTR prefix and therefore needs direct mode.
 #ifdef OPENOSC_GD32H737
-        // Pack into single 32-bit writes. Halfword writes overrun at the
-        // full dual-channel rate and INCR4 to AXI can stall the GD32.
+        // Keep the capture FIFOs draining in packed single-word writes.
         const uint32_t memoryWidth = rolling ? DMA_SxCR_MSIZE_0 : DMA_SxCR_MSIZE_1;
         constexpr uint32_t memoryBurst = 0;
 #else
@@ -267,18 +286,27 @@ bool CaptureDma::start(FrameMetadata metadata, const FrontendSettings &settings,
     const uint32_t duration = uint32_t(1000.0 * metadata.samples / pointRate.value());
     deadline_ = Board::milliseconds() + duration + 1000;
     uint64_t segmentTicks=0; // TC marks the end of each segment of every lane.
-    TriggerDelayPlan::sampleTicks(buffer.segmentTransfers*4,timing.sampleRate,SystemCoreClock,segmentTicks);
-    cycleGuard_.begin(segmentTicks,DWT->CYCCNT);
+    TriggerDelayPlan::sampleTicks(buffer_.segmentTransfers*4,timing.sampleRate,SystemCoreClock,segmentTicks);
+    cycleGuard_.begin(segmentTicks,DWT->CYCCNT+(soft ? SystemCoreClock/1000000*SoftStart::LateUs : 0));
     __DMB();
     // One step for the DMA IRQs: an error at enable must find the capture started with its armed
     // gate, so its quiesce stops both. Between EN and begin() it would quiesce the capture, and the
     // lines below would then restart TIM3 requests and arm the gate over the stopped capture.
-    CriticalSection guard;
-    for (auto *stream : streams)
-        stream->CR |= DMA_SxCR_EN;
-    capture_dma::SampleTimer->DIER = TIM_DIER_CC1DE | TIM_DIER_CC2DE | TIM_DIER_CC3DE | TIM_DIER_CC4DE;
-    capture_dma::triggerConfig() = capture_dma::StartOnUpdate;
-    if (gated_) gate_.begin(*this);
+    {
+        CriticalSection guard;
+        for (auto *stream : streams)
+            stream->CR |= DMA_SxCR_EN;
+        capture_dma::SampleTimer->DIER = TIM_DIER_CC1DE | TIM_DIER_CC2DE | TIM_DIER_CC3DE | TIM_DIER_CC4DE;
+        capture_dma::triggerConfig() = capture_dma::StartOnUpdate;
+        if (gated_ && !soft) gate_.begin(*this);
+    }
+    if (soft) {
+        for (uint32_t step = 1; step <= SoftStart::Steps; ++step) {
+            capture_dma::SampleTimer->ARR = lanePeriod(step);
+            SoftStart::hold();
+        }
+        gate_.begin(*this); // Does nothing if an error quiesced the capture, and so the gate, meanwhile.
+    }
     return true;
 }
 OPENOSC_GD32_HOT_CODE("service") void CaptureDma::interrupt(unsigned bank) {
@@ -325,6 +353,15 @@ bool CaptureDma::advanceSegment(unsigned lane,uint64_t completed) {
     auto *stream=streams[lane];
     const bool secondCurrent=stream->CR & DMA_SxCR_CT;
     if (secondCurrent!=bool(completed&1)) return false; // A completion was missed: the ring is ambiguous.
+#ifdef OPENOSC_GD32H737
+    if (staging_.staged(lane)) {
+        // The AHB pair alternates in hardware. Copy a half only once both
+        // controllers have left it and there is time before its next use.
+        if (cycles_[lane ^ 1] != completed) return true;
+        const uint32_t first = streams[0]->NDTR, second = streams[1]->NDTR;
+        return staging_.copy(buffer_, completed - 1, std::min(first, second));
+    }
+#endif
     const uint32_t address=uint32_t(buffer_.segmentAddress(lane,completed+1));
     if (secondCurrent) stream->M0AR=address; else stream->M1AR=address;
     return true;

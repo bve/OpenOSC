@@ -40,21 +40,27 @@ void stepTimebase(ScopeRequest &request, uint32_t keys) {
 }
 bool stepMathScale(plot::MathView &view, const plot::Model &model, int direction) {
     if (!direction || !model.hasFrame() || !model.storage().traces[plot::MathView::TraceIndex].enabled) return false;
-    if (model.metadata().channels[0].calibrated) {
+    const auto &o = model.options();
+    if (model.metadata().channels[o.mathReference()].calibrated && plot::mathInVolts(o.math)) {
         const int current = view.scaleStep ? view.scaleStep : int(model.mathScaleStep());
         const int next = std::clamp(current + direction, 1, int(plot::MathScale::Count));
         if (next == current) return false;
         view.scaleStep = uint8_t(next);
         return true;
     }
-    // An uncalibrated record still displays raw counts and adjusts their digital gain.
-    static constexpr uint16_t Gains[] = {1, 2, 3, 6, 12, 25, 50, 100, 200, 400, 800, 1600, 3200, 6400};
-    const auto before = view.gainPercent;
-    if (direction > 0 && before > Gains[0])
-        view.gainPercent = *std::prev(std::lower_bound(std::begin(Gains), std::end(Gains), before));
-    if (direction < 0 && before < Gains[std::size(Gains) - 1])
-        view.gainPercent = *std::upper_bound(std::begin(Gains), std::end(Gains), before);
-    return view.gainPercent != before;
+    // Two adjacent gain settings can round to the same 1-2-5 division.
+    // Skip that duplicate so each key press visibly changes the scale.
+    static constexpr uint16_t gains[] = {1, 2, 3, 6, 12, 25, 50, 100, 200, 400, 800, 1600, 3200, 6400};
+    auto gain = view.gainPercent;
+    do {
+        if (direction > 0 && gain > gains[0])
+            gain = *std::prev(std::lower_bound(std::begin(gains), std::end(gains), gain));
+        else if (direction < 0 && gain < gains[std::size(gains) - 1])
+            gain = *std::upper_bound(std::begin(gains), std::end(gains), gain);
+        else return false;
+    } while (!plot::mathInVolts(o.math) && model.mathScaleAtGain(gain) == model.mathPerDivision());
+    view.gainPercent = gain;
+    return true;
 }
 }
 void ApplicationController::setScopeFocus(plot::Focus focus) {
@@ -69,11 +75,16 @@ void ApplicationController::cycleScopeTrace(plot::Focus focus) {
     const auto &channelView = view_.channelView();
     if (mathSelected_) {
         mathSelected_ = false;
-        selectedChannel_ = channelView.input(0);
-    } else if (view_.waveform().options().showsMath() && channelShown(0) && channelShown(1) &&
-               channelView.slot(selectedChannel_) == 1) {
+        selectedChannel_ = channelView.input(channelShown(channelView.input(0)) ? 0 : 1);
+    } else if (view_.waveform().options().showsMath() && mathInputsShown() &&
+               (channelView.slot(selectedChannel_) == 1 || !channelShown(selectedChannel_ ^ 1))) {
         mathSelected_ = true;
     } else if (channelShown(selectedChannel_ ^ 1)) selectedChannel_ ^= 1;
+}
+// MATH's inputs on screen: both for CH1 with CH2, the chosen one for the one-input operations.
+bool ApplicationController::mathInputsShown() {
+    const auto &o = view_.waveform().options();
+    return plot::mathOfBoth(o.math) ? channelShown(0) && channelShown(1) : channelShown(o.mathReference());
 }
 void ApplicationController::openMath() { openDisplaySection(plot::Controls::Group::Math, plot::Controls::MathCoupling); }
 // The active line has to be one that is drawn: follow every change of the cursor mode or view.
@@ -167,30 +178,33 @@ int ApplicationController::triggerStep(int direction, bool fine) {
 // and RUN keeps it; the record's metadata, lease and capture are untouched. FFT keeps its own axis.
 // Issue #93: so is each channel's V/div (its range and probe, F1 Up/Down, the Channel menu, a host),
 // for a calibrated record (an uncalibrated one has no volts to rescale: the change stays pending).
-void ApplicationController::followNextCapture() {
+// Issues #725, #743: a running capture may take seconds to bring its first record at a new time/div or
+// V/div (Normal or Single waiting, a slow Auto). Until then a finite record on show follows both too, with
+// the zoom kept. `record`: the one the view shows, or a new one just before its projection, which then
+// needs no second one.
+void ApplicationController::followNextCapture(const scope::FrameMetadata &record) {
     const auto &model = view_.waveform().model();
-    const auto &m = model.metadata();
     const auto &request = data_.scopeRequest();
     const auto &next = data_.scopeMetadata();
     const auto &current = view_.waveform().options();
     const bool held = data_.scopeHeld() && model.hasFrame() && !current.spectrumOnly();
-    if (!held && !current.heldTimebaseNs && !current.channels[0].heldMillivoltsAtTip && !current.channels[1].heldMillivoltsAtTip)
-        return;
-    auto options = current;
-    options.heldTimebaseNs = held && m.timebaseNs && request.timebaseNs != m.timebaseNs ? request.timebaseNs : 0;
-    bool scales = false;
+    const bool live = !data_.scopeHeld() && !autoBusy() && !data_.zeroBusy() && !request.rolling() && !record.rolling && current.timeView();
+    const uint64_t timebase = (held || live) && record.timebaseNs && request.timebaseNs != record.timebaseNs ? request.timebaseNs : 0;
+    const bool time = timebase != current.heldTimebaseNs;
+    float millivolts[2]{};
     for (unsigned c = 0; c < 2; ++c) {
-        const auto &own = m.channels[c];
+        const auto &own = record.channels[c];
         const auto &target = next.channels[c];
-        const bool differs = held && own.enabled && own.calibrated &&
+        if ((held || live) && own.enabled && own.calibrated &&
             (target.millivoltsPerDivision != own.millivoltsPerDivision || target.probeNumerator != own.probeNumerator ||
-             target.probeDenominator != own.probeDenominator);
-        auto &o = options.channels[c];
-        o.heldMillivoltsAtTip = differs ? float(plot::DisplayScale::nominalMillivolts(target)) : 0;
-        scales |= o.heldMillivoltsAtTip != current.channels[c].heldMillivoltsAtTip;
+             target.probeDenominator != own.probeDenominator))
+            millivolts[c] = float(plot::DisplayScale::nominalMillivolts(target));
     }
-    const bool time = options.heldTimebaseNs != current.heldTimebaseNs;
+    const bool scales = millivolts[0] != current.channels[0].heldMillivoltsAtTip || millivolts[1] != current.channels[1].heldMillivoltsAtTip;
     if (!time && !scales) return;
+    auto options = current;
+    options.heldTimebaseNs = timebase;
+    for (unsigned c = 0; c < 2; ++c) options.channels[c].heldMillivoltsAtTip = millivolts[c];
     if (held) beginHeldView();
     if (held && time && !prefs_.scope.keys.keepZoom) { // By default the new time/div replaces the zoom.
         options.zoom = options.zoomOut = 1;
@@ -199,14 +213,17 @@ void ApplicationController::followNextCapture() {
     view_.waveform().configure(options);
     dataRefresh_ = true;
 }
-// A press must not change the view unseen (issue #89): with no record on show, or one whose memory a
-// capture waiting for its trigger (WAIT) took, nothing redraws it. A running capture that waits for
-// no edge brings its next record in the new view, also when it reuses the shown record's memory
-// meanwhile, as a single slot does on the ZT703S (issue #106). Roll redraws itself; HOLD keeps its record.
+// A press must not change the view unseen (issue #89): with no record on show nothing redraws it. A
+// time view of a finite record always follows, from its stored samples or its drawn columns (issue #725).
+// Any other view needs the samples, which a capture waiting for its trigger (WAIT) may have taken. A
+// running capture that waits for no edge brings its next record in the new view, also when it reuses
+// the shown record's memory meanwhile, as a single slot does on the ZT703S (issue #106). Roll redraws
+// itself; HOLD keeps its record.
 bool ApplicationController::viewFollows() const {
     const auto &model = view_.waveform().model();
     if (!model.hasFrame()) return false;
-    return model.metadata().rolling || data_.scopeRecordStored() || (!data_.scopeHeld() && !data_.scopeWaiting());
+    return model.metadata().rolling || model.windowFollows() || data_.scopeRecordStored() ||
+           (!data_.scopeHeld() && !data_.scopeWaiting());
 }
 void ApplicationController::moveTrace(uint32_t keys, uint32_t now, bool fine) {
     const bool held = data_.scopeHeld();
@@ -427,7 +444,7 @@ void ApplicationController::scaleKeys(uint32_t keys, uint32_t now, uint32_t repe
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgFinishDataTransferFirst), now);
         return;
     }
-    if (held) followNextCapture();
+    if (held) followNextCapture(view_.waveform().model().metadata());
     if (!scopeAdjustmentsEnabled()) return;
     const auto &active = data_.scopeRequest();
     const auto activeRange = active.frontend.range[selectedChannel_];
@@ -517,6 +534,7 @@ void ApplicationController::runShortcut(ScopeKeys::Shortcut destination, uint32_
     case Shortcut::Acquisition: case Shortcut::RecordMemory:
         openAcquisition(destination == Shortcut::RecordMemory ? ui::AcquisitionEditor::Memory : ui::AcquisitionEditor::Timebase);
         return;
+    case Shortcut::Recorder: openRecorder(now); return; // As HOLD + MODE, with the same refusals.
     case Shortcut::Interleave: // Settings > Device > Performance, where the board has that control.
         state_.settingsOpen = true;
         settingsMenu_.open(ui::SettingsPage::Performance, ui::SettingsAction::Interleave);

@@ -1,4 +1,7 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/application/theme_browser.hpp"
+#include "openosc/ui/editors/theme_list.hpp"
+#include <climits>
 #include "openosc/i18n/text.hpp"
 #include "openosc/decode/table_text.hpp"
 #include "openosc/ui/scope/column_cache.hpp"
@@ -100,6 +103,8 @@ void ApplicationController::refreshSoftKeys() {
     else if (panel_ == Panel::Images) keys = imageSoftKeys();
     else if (panel_ == Panel::Captures) keys = captureSoftKeys();
     else if (panel_ == Panel::Sessions) keys = sessionSoftKeys();
+    else if (panel_ == Panel::QcFiles) keys = qcFilesSoftKeys();
+    else if (panel_ == Panel::QcStatistics) keys = qcStatisticsSoftKeys();
     else if (panel_ == Panel::AwgFiles) keys = awgSoftKeys();
     else if (panel_ == Panel::Generator || panel_ == Panel::Frequency) {
         using Generator = ui::GeneratorKeys::Panel;
@@ -111,6 +116,14 @@ void ApplicationController::refreshSoftKeys() {
 #if defined(__arm__)
     } else if (panel_ == Panel::Companion && companionSoftKeys(keys)) {
 #endif
+    } else if (panel_ == Panel::Themes) { // F1 deletes the theme framed; F3 puts back the one in force, F4 keeps the one shown.
+        keys = Keys::list(false);
+        if (themeBrowser_ && !themeBrowser_->loading) {
+            const ui::ThemeList list(themeBrowser_->catalog, UINT_MAX);
+            if (list.theme(navigator_.row())) keys.keys[0] = {TextId::MsgDelete, "", true}; // Empty on Built-in, Reload.
+            keys.keys[2] = {TextId::Cancel, "", true};
+            keys.keys[3] = {TextId::ThemeKeep, "", true};
+        }
     } else if (panel_ != Panel::None) keys = Keys::list(editing);
     else { // Decoder: Protocol, View, Jump (HOLD only), then Off or Detail back.
         static constexpr TextId views[] = {TextId::DecodeViewWave, TextId::DecodeViewSplit, TextId::MsgTable};
@@ -170,7 +183,7 @@ void ApplicationController::nominalNotice(uint32_t now) {
 // Bode (#72): the sweep's own service takes its records. Settings and these panels: no readouts, no
 // decoder, no trace meanwhile.
 bool ApplicationController::scopeDataPaused() const {
-    return state_.settingsOpen || panel_ == Panel::Images || panel_ == Panel::Captures || panel_ == Panel::Sessions ||
+    return state_.settingsOpen || panel_ == Panel::Images || panel_ == Panel::Captures || panel_ == Panel::Sessions || panel_ == Panel::QcFiles ||
            panel_ == Panel::AwgFiles || panel_ == Panel::Zero || panel_ == Panel::InterleaveMatch ||
            panel_ == Panel::GainMatch || panel_ == Panel::Bode;
 }
@@ -273,7 +286,7 @@ void ApplicationController::displayData(uint32_t now) {
                 options.restoreHeldView(heldView_);
                 view_.waveform().configure(options); heldViewActive_=false; dataRefresh_=true;
             }
-            followNextCapture(); // A timebase or channel change staged by keys, a menu or a host.
+            followNextCapture(view_.waveform().model().metadata()); // A timebase or channel change staged by keys, a menu or a host.
         }
         options=view_.waveform().options();
         // The next capture's settings do not change what a held record contains.
@@ -346,6 +359,7 @@ void ApplicationController::displayData(uint32_t now) {
             if (dataRefresh_ || lastScopeSequence_ != sequence || lastScopeHold_ != data_.scopeHeld() ||
                 lastScopeStatus_ != data_.status() || view_.waveform().needsFrame()) {
                 dataAt_ = now;
+                followNextCapture(frame.view().metadata());
                 showTrigger(&frame.view().metadata());
                 view_.capture(frame.view(), data_.scopeHeld(), selectedChannel_, data_.status());
                 if (following) tracePacing_.projected(sequence, display_.presented(), now);
@@ -359,10 +373,12 @@ void ApplicationController::displayData(uint32_t now) {
             view_.captureStatus(data_.status(), data_.scopeHeld());
             lastScopeStatus_ = data_.status();
         }
-        // A position edit can discard the raw record. Move its cached traces, and keep that
+        // An edit can discard the raw record. Move its cached traces, and keep that
         // position if HOLD is waiting for the replacement. Staged settings are for the next RUN.
+        view_.previewScopeWindow();
         if (!data_.scopeHoldPending() || frame.valid())
-            view_.waveform().previewPositions(data_.scopeHeld() || autoBusy() || data_.zeroBusy() ? nullptr : &data_.scopeMetadata());
+            view_.waveform().previewPositions(data_.scopeHeld() || autoBusy() || data_.zeroBusy() ? nullptr : &data_.scopeMetadata(),
+                                              &data_.scopeRequest().trigger);
         // The delay and zoom factor depend on the record actually displayed, including the first frame.
         view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
         showDecoder(now); // After the trace took its record: the annotations and the table are of it.
@@ -388,14 +404,23 @@ void ApplicationController::displayData(uint32_t now) {
         const bool currentLoop = meter.currentLoop();
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
             lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning ||
-            lastMeterContinuity_ != continuity || lastMeterCurrentLoop_ != currentLoop) {
-            const ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
+            lastMeterContinuity_ != continuity || lastMeterCurrentLoop_ != currentLoop || lastQcVerdict_ != qcVerdict_ || lastQcChecks_ != qcPasses_ + qcFails_) {
+            ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
                                           bool(prefs_.meter.statistics), prefs_.meter.shownFace(), prefs_.meter.shownPalette(),
                                           &prefs_.meter.shownAppearance(), word, bool(prefs_.meter.bar),
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
                                           warning, prefs_.meter.voltageWarningColor, &gauge, continuity, prefs_.continuityFlash, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
+            context.qcActive = qc_.enabled;
+            context.qcVerdict = qcVerdict_;
+            if (qc_.directional && qcVerdict_ != dmm::QcVerdict::None) {
+                double low, high;
+                if (qc_.bounds(low, high))
+                    context.qcLabel = qcVerdict_ == dmm::QcVerdict::Pass ? "OK" : tr(reading.primary.si < low ? TextId::LevelLow : TextId::LevelHigh);
+            }
+            if (qc_.enabled) { qcPrepare(reading); context.qcLimits = qcLimits_; context.qcCounts = qcCounts_; context.qcTag = qcTag_; }
             view_.multimeter(reading, meter.holding(), status, context);
+            lastQcVerdict_ = qcVerdict_; lastQcChecks_ = qcPasses_ + qcFails_;
             lastMeterSelecting_ = selecting;
             lastMeterSequence_ = reading.sequence;
             lastMeterGaugeSequence_ = gauge.sequence;

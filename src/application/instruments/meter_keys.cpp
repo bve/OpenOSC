@@ -77,6 +77,9 @@ void ApplicationController::meterKeys(uint32_t keys, uint32_t now) {
     }
     if (keys & Keypad::HoldSave) meterHoldKey(now);
     if (!functionKey) return;
+    // QC check (Nikonist): an F1-F4 press only ends the check (its checks saved as a log file); the function in
+    // use stays (V DC stays V DC). The next press changes it as usual.
+    if (qc_.enabled) { qcExit(now); return; }
     // A function press in the same key batch as HOLD still belongs to the held display.
     if (wasHeld || meter.functionLockedByHold()) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgReleaseHoldToChangeFunction), now);
@@ -230,9 +233,9 @@ ui::MeterProperties ApplicationController::meterProperties() const {
         prefs_.meter.readingFace(), prefs_.meter.shownPalette(), &activeTheme(), prefs_.meter.hold.mode)
         .barGraph(prefs_.meter.bar).barUnit(prefs_.meter.barUnit).temperature(prefs_.meter.temperature).mcuJunction(meter.mcuJunction())
         .session(session.recording(), session.recording() ? uint32_t(session.log().elapsedUs(data_.nowUs()) / 1000000) : 0)
-        .voltageWarning(prefs_.meter.voltageWarning.enabled).currentLoop(prefs_.meter.currentLoop).diodeTones(prefs_.meter.diodeTones)
+        .voltageWarning(prefs_.meter.voltageWarning.enabled).currentLoop(prefs_.meter.currentLoop).clamp(prefs_.meter.clamp).diodeTones(prefs_.meter.diodeTones)
         .readingLarge(prefs_.meter.largeReading).rememberFunction(prefs_.meterRememberFunction).f2Priority(prefs_.meter.f2Priority).f4(prefs_.meter.f4)
-        .tonesSilent(diodeTonesSilent());
+        .tonesSilent(diodeTonesSilent()).qc(qc_.enabled);
 }
 // The open DMM panel after the instrument changed on its own (output stopped, logging ended, new function).
 void ApplicationController::refreshMeterPanel() {
@@ -272,6 +275,7 @@ void ApplicationController::meterPanelKeys(uint32_t keys, uint32_t now) {
             return;
         }
         const auto entry = meterMenu_.entry(row);
+        if (entry == ui::MeterMenu::QcCheck) { if (meterMenu_.page() == ui::MeterMenu::Page::Root) meterRootEntry_ = uint8_t(entry); openMeterQc(false); return; }
         if (entry == ui::MeterMenu::SavedSessions || entry == ui::MeterMenu::CsvFiles) {
             sessionsFromLogging_ = true;
             openSessions(now, entry == ui::MeterMenu::CsvFiles ? dmm::LogFileKind::Csv : dmm::LogFileKind::Session);
@@ -432,6 +436,11 @@ bool ApplicationController::meterChanged(unsigned row, uint32_t now) {
     case Row::RememberFunction: prefs_.meterRememberFunction=meterEditor_.rememberFunction(); break;
     case Row::F4Temperature: case Row::F4CurrentLoop: prefs_.meter.f4 = meterEditor_.f4(); break;
     case Row::F2Priority: prefs_.meter.f2Priority=uint8_t(meterEditor_.f2Priority()); break;
+    case Row::CurrentClamp: // The same clamp again restarts nothing.
+        prefs_.meter.clamp = meterEditor_.clamp();
+        data_.meter().configureClamp(prefs_.meter.clamp);
+        meterEditor_ = meterProperties(); // The reading's quantity changed with it.
+        break;
     case Row::DiodeTones:
         if (!ui::MeterProperties::Features.diodeTones || meterEditor_.diodeTones() == prefs_.meter.diodeTones) return true;
         prefs_.meter.diodeTones = meterEditor_.diodeTones();

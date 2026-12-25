@@ -52,6 +52,7 @@ PreferencesResult ApplicationController::applyDataPreferences() {
     result.meterRequested = data_.meterEnabled();
     data_.meter().configureTemperature(prefs_.meter.temperature, data_.nowUs());
     data_.meter().configureCurrentLoop(prefs_.meter.currentLoop);
+    data_.meter().configureClamp(prefs_.meter.clamp);
     if (result.meterRequested) {
         result.meter = selectSavedMeterFunction();
         meterRestore_.arm(result.meter);
@@ -107,6 +108,8 @@ ApplicationController::ModeChange ApplicationController::selectMode(MeasurementM
     prefs_.mode = uint32_t(state_.mode);
     changed(now);
     if (uiReady_) view_.measurement(state_);
+    // Leaving the DMM (Scope, generator) ends the QC check: its checks are saved as a log file (on the new screen's notice).
+    if (qc_.enabled && state_.mode != MeasurementMode::Multimeter) qcExit(now);
     return ModeChange::Selected;
 }
 bool ApplicationController::setParallel(bool enabled, uint32_t now) {
@@ -194,7 +197,7 @@ bool ApplicationController::channelShown(unsigned channel) {
 // settings at start-up, a new frame after RUN): it stays on a channel that is shown. The cards
 // and context follow at once, without waiting for a new sequence (a held frame keeps its own).
 bool ApplicationController::followShownChannel() {
-    if (mathSelected_ && (!view_.waveform().options().showsMath() || !channelShown(0) || !channelShown(1))) {
+    if (mathSelected_ && (!view_.waveform().options().showsMath() || !mathInputsShown())) {
         mathSelected_ = false;
         dataRefresh_ = true;
     }
@@ -329,6 +332,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     switch (panel_) {
     case Panel::Trigger: triggerKeys(keys, now, fine); break;
     case Panel::Analyze: analyzeKeys(keys, now); break;
+    case Panel::Clone: cloneKeys(keys, now); break;
     case Panel::Decoder: decoderPanelKeys(keys, now); break;
     case Panel::Bode: bodeKeys(KeyEvents{}, keys, now); break; // onKeys hands it on first (MODE included).
     default: editorKeys(keys, now, fine, repeated); break;
@@ -344,14 +348,18 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::Meter: meterPanelKeys(keys, now); break;
     case Panel::MeterAppearance: meterAppearanceKeys(keys, now); break;
     case Panel::MeterHold: meterHoldKeys(keys, now); break;
+    case Panel::MeterQc: meterQcKeys(keys, now); break;
     case Panel::MeterVoltageWarning: meterVoltageWarningKeys(keys, now); break;
     case Panel::MeterCurrentLoop: meterCurrentLoopKeys(keys, now); break;
     case Panel::MeterLog: meterLogKeys(keys, now); break;
     case Panel::Sessions: break; // onKeys hands it its keys (sessionKeys).
+    case Panel::QcFiles: break;  // onKeys hands it its keys (qcFilesKeys).
+    case Panel::QcStatistics: qcStatisticsKeys(keys, now); break;
     case Panel::MeterLayout: meterLayoutKeys(keys, now); break;
     case Panel::ScopeLayout: scopeLayoutKeys(keys, now); break;
     case Panel::GeneratorLayout: generatorLayoutKeys(keys, now); break;
     case Panel::ScopeColors: scopeColorsKeys(keys, now); break;
+    case Panel::Themes: themeKeys(keys, now); break;
     case Panel::Channel:
     case Panel::Acquisition: scopeEditorKeys(keys, now); break;
     case Panel::Measurements: measurementKeys(keys, now); break;

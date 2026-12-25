@@ -15,7 +15,7 @@ CursorReadout Model::cursors() const {
         }
         if (cursor.voltage && spectrum().valid) {
             const double delta=(int(cursor.yA)-cursor.yB)/1000.0;
-            if (options_.spectrum.scale==scope::SpectrumScale::Dbfs) {
+            if (scope::logarithmic(options_.spectrum.scale)) {
                 out.deltaDecibels=80*delta; out.decibelsValid=true;
             } else {
                 out.deltaCodes=spectrum().maximum/.85*delta; out.codesValid=true;
@@ -40,7 +40,7 @@ CursorReadout Model::cursors() const {
     const auto &channel = metadata_.channels[cursor.channel];
     if (cursor.voltage && channel.enabled && options_.channels[cursor.channel].visible &&
         axes_[cursor.channel].factor) {
-        const auto &axis = axes_[cursor.channel];
+        const auto axis = shownAxis(cursor.channel);
         out.deltaCodes = axis.code(cursorPixel(cursor.yB, viewport_.height - 1)) -
                          axis.code(cursorPixel(cursor.yA, viewport_.height - 1));
         out.codesValid = std::isfinite(out.deltaCodes);

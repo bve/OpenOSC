@@ -1,3 +1,4 @@
+#include "openosc/gd32h737/hot_code.h"
 #include "openosc/acquisition/capture.hpp"
 #include "openosc/acquisition/capture_faults.hpp"
 #include "openosc/acquisition/trigger_record.hpp"
@@ -13,7 +14,7 @@
 #include <cmath>
 
 namespace openosc::scope {
-uint64_t CaptureDma::triggerCursor() const {
+OPENOSC_GD32_HOT_CODE("service") uint64_t CaptureDma::triggerCursor() const {
     uint64_t lanes[4]; laneCounts(lanes);
     return CircularProgress::prefix(lanes);
 }
@@ -22,7 +23,7 @@ void CaptureDma::triggerArmed() {
     CriticalSection guard;
     armCursor_=triggerCursor();
 }
-void CaptureDma::triggerEvent(bool external) {
+OPENOSC_GD32_HOT_CODE("service") void CaptureDma::triggerEvent(bool external) {
     CriticalSection guard;
     eventCursor_=triggerCursor();
     comparatorEvent_=external;
@@ -99,6 +100,12 @@ void CaptureDma::publishTriggered() {
         captureFault(1U << 22 | uint32_t(std::min<uint64_t>(stopped_.size(), 0x3fffff)));
         mailbox_.cancel(); status_=DataStatus::Overflow; return;
     }
+#ifdef OPENOSC_GD32H737
+    if (!staging_.finish(buffer_, stopped_.end)) {
+        captureFault(1U << 19);
+        mailbox_.cancel(); status_=DataStatus::Overflow; return;
+    }
+#endif
     // The DMA cursors count transfers (the first missing one ends a window); the record counts
     // points, pointsPerTransfer() of them per transfer: transfer t holds points k*t .. k*t+k-1.
     const uint64_t k=buffer_.pointsPerTransfer();

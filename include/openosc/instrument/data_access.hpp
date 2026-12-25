@@ -25,6 +25,7 @@
 #include "openosc/measurement/dmm/function.hpp"
 #include "openosc/measurement/dmm/link_watchdog.hpp"
 #include "openosc/measurement/dmm/meter_commands.hpp"
+#include "openosc/measurement/dmm/exit_voltage.hpp"
 #include "openosc/measurement/dmm/ranges.hpp"
 #include "openosc/calibration/zero_operation.hpp"
 #include "openosc/calibration/zero_file.hpp"
@@ -131,6 +132,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // enumerates, a fast capture stops and fast ones do not start; true once that holds. Apart from
     // the overlay pause (pauseCapture): frame demand never ends it.
     bool quietCapture(bool quiet);
+    void softCapture(bool on) { capture_.softStart(on); } // Fast captures start gradually (usb::ClockPolicy).
 #ifdef OPENOSC_GD32H737
     // PNG encoding and NOR writes can stall the AXI bus with live ADC DMA and USB.
     bool pauseForScreenshot(bool pause);
@@ -384,6 +386,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     void describeChannels(scope::FrameMetadata &metadata);
     // The DMM control word follows what the generator's output needs (generator::controlBits).
     void followMeterGenerator();
+    bool meterStarting() const; // Powered on (or about to be), no function reported yet.
     // The capture's share of the bus with the ZT703S DAC stream (bus_load.cpp, Q-14).
     bool dacStreamStarting() override;
     void followBusLoad();
@@ -410,10 +413,11 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool internalCapture() const;
     bool zeroTrial() const; // A zero calibration's trial phase: its captures alone are untriggered.
     bool reserveCapture(bool rolling, scope::CaptureBuffer &buffer);
-    // Issue #89: a change of the trigger alone from Auto or Normal into Normal or Single keeps the
-    // record on show for the view (acquireShownScope) when the capture has a second slot: it is from
-    // before the arm, so acquireScope, the trigger inspection and hosts refuse it. A one-slot geometry
-    // (Compact, Split, 512K) has no room for it: the store drops it as before.
+    // Issues #89, #725: a change into a Normal or Single capture keeps the record on show for the
+    // view (acquireShownScope), which projects it again while the capture waits. The record lies in one
+    // slot and the next capture takes the other. It is from before the arm, so acquireScope, the trigger
+    // inspection and hosts refuse it. A one-slot geometry (Compact, Split, 512K) has no room for it: the
+    // store drops it, and the view moves the columns it has drawn (plot::Model::previewWindow).
     bool retainsShown(const ScopeRequest &next) const;
     // A record from before the arm of a Normal or Single capture (Auto takes any).
     bool beforeArm(uint32_t sequence) const {
@@ -423,10 +427,12 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool samplePlan(scope::SamplePlan &plan, const scope::CaptureBuffer &buffer, bool rolling) const;
     bool planCapture(scope::SamplePlan &plan, scope::CaptureBuffer &buffer, bool &rolling) const;
     // A timed video search uses the whole arena, while the requested budget still controls the record.
-    uint32_t recordBufferBudget() const {
-        return request_.trigger.videoSearchMs() ? scope::RecordBudget::Maximum : request_.recordPoints;
+    static uint32_t recordBufferBudget(const ScopeRequest &request) {
+        return request.trigger.videoSearchMs() ? scope::RecordBudget::Maximum : request.recordPoints;
     }
-    scope::AcquisitionArena::Geometry recordGeometry() const;
+    uint32_t recordBufferBudget() const { return recordBufferBudget(request_); }
+    scope::AcquisitionArena::Geometry recordGeometry(const ScopeRequest &request) const;
+    scope::AcquisitionArena::Geometry recordGeometry() const { return recordGeometry(request_); }
     // ZT706S interleave (InterleavePolicy): whether a request gets it, the front end it then sets and
     // the frequency tracking for the range correction and gain (the HIGH ADC's correction:
     // interleaveOffset, public above).
@@ -467,6 +473,12 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     // DmmCloseMs; past that, or a UART fault, the commands are abandoned and the UART stops all the same.
     void serviceDmmClose(uint32_t now);
     void stopDmmUart();
+    // Both a mode change and leaving parallel operation can turn off the meter under Scope.
+    bool needsExitToVoltage() const;
+    void beginExitToVoltage();
+    void serviceExitToVoltage(uint32_t now);
+    void finishExitToVoltage(uint32_t now);
+    dmm::ExitToVoltage exitToVoltage_;
     void serviceDmmWatchdog(uint32_t now);
     void restartDmmUart();
     static_assert(dmm::LinkWatchdog::OffMs <= dmm::FunctionSelector::PowerOnWaitMs, "A selection's deadline covers the power-on wait");
@@ -546,7 +558,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
 #else
     DmmSessionRecorder session_;
 #endif
-    dmm::Function meterFunction() const; // The function a reading is of (thermocouple: Temperature).
+    dmm::Function meterFunction() const; // The logs' function of a reading (thermocouple: Temperature, current clamp: DC or AC current).
     dmm::ThermocoupleType thermocoupleType() const; // The curve of a thermocouple reading; Count otherwise.
     scope::FrameLease heldFrame_;
     scope::HeldTrigger heldTrigger_;

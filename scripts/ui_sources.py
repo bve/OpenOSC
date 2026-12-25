@@ -8,19 +8,20 @@ I18N = ["src/i18n/text.cpp", "src/i18n/utf8.cpp", "src/i18n/catalog.cpp"]
 
 # The views and what they read: settings, records, measurements, the DMM and generator models.
 COMMON = [*I18N, "src/settings/theme_defaults.cpp", "src/settings/meter_appearance.cpp", "src/settings/color_value.cpp",
-          "src/settings/scope_appearance.cpp", "src/acquisition/frame.cpp", "src/acquisition/rolling.cpp",
+          "src/settings/scope_appearance.cpp", "src/settings/theme_catalog_text.cpp", "src/acquisition/frame.cpp", "src/acquisition/rolling.cpp",
           "src/data/decimal.cpp", "src/data/fixed_decimal.cpp", "src/data/units.cpp", "src/data/csv.cpp",
           "src/data/session_log.cpp", "src/data/trend_window.cpp", "src/data/trend_graph.cpp", "src/ui/application_view.cpp", "src/ui/settings_view.cpp",
           "src/ui/property_panel.cpp", "src/ui/image_browser.cpp", "src/acquisition/analysis.cpp", "src/acquisition/trigger_settings.cpp",
           "src/acquisition/record_moments.cpp", "src/acquisition/record_readouts.cpp", "src/dsp/sample_moments.cpp",
           "src/acquisition/measurements.cpp", "src/acquisition/auto_setup.cpp", "src/acquisition/signal_band.cpp",
           "src/acquisition/tone_estimate.cpp", "src/acquisition/spectrum.cpp", "src/acquisition/spectrum_peak.cpp",
-          "src/acquisition/spectrum_thd.cpp",
+          "src/acquisition/spectrum_thd.cpp", "src/acquisition/waveform_clone.cpp",
           "src/generator/waveform.cpp",
           "src/platform/timer_plan.cpp", "src/measurement/dmm/session.cpp", "src/measurement/dmm/hold.cpp",
           "src/measurement/dmm/statistics.cpp", "src/measurement/dmm/function.cpp", "src/measurement/dmm/key_command.cpp",
           "src/measurement/dmm/ranges.cpp", "src/measurement/dmm/decoder.cpp", "src/measurement/dmm/packet.cpp",
-          "src/measurement/dmm/thermocouple.cpp", "src/measurement/dmm/current_loop.cpp"]
+          "src/measurement/dmm/thermocouple.cpp", "src/measurement/dmm/current_loop.cpp",
+          "src/measurement/dmm/qc_statistics.cpp"]
 
 
 # The decoder's result sets (a harness that builds its own decoder links its own).

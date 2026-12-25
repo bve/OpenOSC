@@ -1,6 +1,7 @@
 // Round-trip extended settings while preserving values understood by older firmware.
 #include "openosc/measurement/dmm/function.hpp"
 #include "openosc/settings/preferences_json.hpp"
+#include "openosc/settings/plot_json.hpp"
 #include "openosc/settings/setting_paths.hpp"
 #include <cstdlib>
 #include <initializer_list>
@@ -124,6 +125,30 @@ void test_long_backlight_timeout_is_written_for_older_builds() {
     }
 }
 
+// The gas-discharge digits (GitHub #732) are written as Segment, which older builds have, and by number
+// under a key they ignore: builds before them refuse a file with an unknown "face".
+void test_tube_face_is_written_for_older_builds() {
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned face = MeterPreferences::LegacyFaces + i;
+        const auto key = "\"tube\": " + std::to_string(i + 1);
+        Preferences prefs = changed();
+        prefs.meter.face = uint8_t(face);
+        prefs.meter.appearance[MeterRole::Reading].font = uint8_t(MeterAppearanceCatalog::ReadingPanaplex + i);
+        const auto json = encode(prefs);
+        TEST_ASSERT_TRUE(json.find("\"face\": \"segment\"") != std::string::npos);
+        const auto read = parse(replaced(json, key, key)); // The key is there.
+        TEST_ASSERT_EQUAL_UINT32(face, read.meter.face);
+        TEST_ASSERT_EQUAL_UINT32(face, read.meter.appearance[MeterRole::Reading].font);
+        TEST_ASSERT_EQUAL_UINT32(33, read.brightness);
+        // An older editor chose another face and left the key: its choice stands.
+        TEST_ASSERT_EQUAL_UINT32(1, parse(replaced(json, "\"face\": \"segment\"", "\"face\": \"mono\"")).meter.face);
+        // Without the key, or with a newer build's value: Segment, the rest of the file kept.
+        assertKept(parse(replaced(json, key, "\"tube_\": 0")));
+        for (const char *unknown : {"\"numitron\"", "0", "3", "-1", "null"}) assertKept(parse(replaced(json, key, std::string("\"tube\": ") + unknown)));
+    }
+    TEST_ASSERT_TRUE(encode(changed()).find("\"tube\"") == std::string::npos); // Other faces: the plain key alone.
+}
+
 // SYST:SET reads and writes a backlight timeout in minutes as itself, never as older builds' 120 s.
 void test_long_backlight_timeout_through_setting_paths() {
     using Status = SettingPaths::Status;
@@ -184,14 +209,45 @@ void test_two_line_decoder_round_trip() {
     }
 }
 
+void test_math_settings_round_trip() {
+    StaticJsonDocument<16384> doc;
+    for (unsigned op = 0; op < unsigned(plot::Math::Count); ++op) {
+        plot::Options saved, loaded;
+        saved.math = plot::Math(op);
+        saved.mathInput = 1;
+        saved.mathCutoff(plot::MathFilter::CutoffCount - 1);
+        saved.mathPoints(plot::MathFilter::PointsCount - 1);
+        PlotJson::encode(doc.to<JsonObject>(), saved);
+        TEST_ASSERT_FALSE(doc.overflowed());
+        TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+        TEST_ASSERT_TRUE(loaded.math == saved.math);
+        TEST_ASSERT_EQUAL_UINT(saved.mathInput, loaded.mathInput);
+        TEST_ASSERT_EQUAL_UINT(saved.mathFilter, loaded.mathFilter);
+    }
+    plot::Options loaded;
+    loaded.mathInput = 1;
+    loaded.mathFilter = 0;
+    doc.to<JsonObject>()["math"] = "subtract";
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_TRUE(loaded.math == plot::Math::Subtract);
+    TEST_ASSERT_EQUAL_UINT(0, loaded.mathInput);
+    TEST_ASSERT_EQUAL_UINT(plot::MathFilter::DefaultPacked, loaded.mathFilter);
+    for (auto key : {"input", "cutoff_hz", "points"}) {
+        doc.to<JsonObject>().createNestedObject("math_filter")[key] = 3;
+        TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_base_function_is_rejected);
     RUN_TEST(test_stale_extension_cannot_override_the_base_function);
     RUN_TEST(test_current_loop_is_written_for_older_builds);
     RUN_TEST(test_long_backlight_timeout_is_written_for_older_builds);
+    RUN_TEST(test_tube_face_is_written_for_older_builds);
     RUN_TEST(test_long_backlight_timeout_through_setting_paths);
     RUN_TEST(test_wrong_type_still_refuses_the_file);
     RUN_TEST(test_two_line_decoder_round_trip);
+    RUN_TEST(test_math_settings_round_trip);
     return UNITY_END();
 }

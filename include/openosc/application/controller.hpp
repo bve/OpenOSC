@@ -28,6 +28,10 @@
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/meter_appearance_properties.hpp"
 #include "openosc/ui/editors/meter_hold_properties.hpp"
+#include "openosc/ui/editors/waveform_clone_properties.hpp"
+#include "openosc/application/qc_file_browser.hpp"
+#include "openosc/ui/editors/meter_qc_properties.hpp"
+#include "openosc/measurement/dmm/qc_check.hpp"
 #include "openosc/ui/editors/meter_log_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
@@ -58,6 +62,9 @@
 #include "openosc/ui/scope/display_properties.hpp"
 #include "openosc/platform/battery_monitor.hpp"
 #include "openosc/platform/mcu_temperature.hpp"
+#ifndef OPENOSC_GD32H737
+#include "openosc/platform/rail_guard.hpp"
+#endif
 #include "openosc/application/stall_log.hpp"
 #include "openosc/application/screen_lease.hpp"
 #include "openosc/ui/scope/counter_text.hpp"
@@ -67,6 +74,7 @@ class InstrumentBackend;
 class InstrumentUsb;
 namespace scpi { class Engine; enum class Menu : uint8_t; }
 struct MenuRequest;
+struct ThemeBrowser;
 class ApplicationController {
 public:
     ApplicationController(LvglDisplay &display, NorFlash &nor, Filesystem &fs, PreferencesFile &preferences,
@@ -74,6 +82,7 @@ public:
                           BatteryMonitor &battery, McuTemperature &mcuTemperature)
         : battery_(battery), mcuTemperature_(mcuTemperature), display_(display), nor_(nor), fs_(fs),
           preferences_(preferences), themes_(themes), shots_(shots), data_(data), images_(fs), imageReader_(fs) {}
+    ~ApplicationController() { if (qcProfiles_) lv_free(qcProfiles_); }
     // The 360 MHz guard and what the boot made of it (main.cpp, before run()).
     void bootGuard(BootGuard &guard, const BootGuard::Start &start) { guard_ = &guard; bootStart_ = start; }
     [[noreturn]] void run();
@@ -129,8 +138,8 @@ private:
     void settingsAction(ui::SettingsAction action, uint32_t now);
     void reloadPreferencesNotice(const PreferencesResult &applied, bool discarded, uint32_t now);
     // The run mode (core clock) changed in place (RunModeSwitch); the menu, SCPI and Remote share it.
-    // With `persist` the setting is stored when the target runs; Remote's changes are transient.
-    RunModeSwitch::Result changeRunMode(uint32_t mode, uint32_t now, bool persist = true);
+    // The setting is stored when the target runs.
+    RunModeSwitch::Result changeRunMode(uint32_t mode, uint32_t now);
     void runModeNotice(const RunModeSwitch::Result &result, uint32_t now); // applySettings: the outcome shown.
     void recoveryFromSettings(uint32_t now);
     void serviceRecovery(uint32_t now);
@@ -255,6 +264,9 @@ private:
     IdlePolicy idle_;
     BatteryMonitor &battery_;
     McuTemperature &mcuTemperature_;
+#ifndef OPENOSC_GD32H737
+    RailGuard railGuard_;
+#endif
     power::LowBatteryPolicy lowBattery_;
     bool dimmed_=false;
     bool shutdownBacklightOff_ = false; // A confirmed REL/Power hold, until a shutdown warning needs the display.
@@ -298,6 +310,7 @@ private:
     bool applyFound(const ScopeRequest &request, uint32_t now); // AUTO's result: its level is set (LevelIntent::Set).
     bool changePlotMode(plot::Options &options, plot::Mode before, uint32_t now);
     bool channelShown(unsigned channel);
+    bool mathInputsShown(); // MATH's inputs on screen (both, or the one-input operations' own).
     // Moves the scale/position selection off a channel that is not shown; true when it moved.
     bool followShownChannel();
     void panelKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated);
@@ -354,7 +367,9 @@ private:
     void showTrigger(const scope::FrameMetadata *shown);
     void beginHeldView();
     bool keepHeldPan(); // GitHub #514: an explicit Horizontal position in HOLD is also the one RUN returns to.
-    void followNextCapture(); // A held record is shown at the next capture's time/div and V/div (issues #7, #93).
+    // The record shown (or about to be) is drawn at the next capture's time/div and, held, at its V/div
+    // (issues #7, #93, #725).
+    void followNextCapture(const scope::FrameMetadata &record);
     void moveTrace(uint32_t keys, uint32_t now, bool fine);
     bool scopeAdjustmentsEnabled() const;
     void dismissDisabledAdjustment(); // The pop-up on screen goes once its screen's Adjustment pop-ups are off.
@@ -519,10 +534,22 @@ private:
     ui::SoftKeys awgSoftKeys() const;
     class AwgBrowser;
     AwgBrowser *awgFiles_ = nullptr;
+    // Analyze > Waveform clone (clone_keys.cpp, docs/WAVEFORM_CLONE.md): its draft on the LVGL heap while open.
+    struct CloneWorkspace;
+    CloneWorkspace *clone_ = nullptr;
+    void openClone(uint32_t now);
+    void closeClone();
+    void serviceClone();
+    void computeClone(bool newest = false);
+    void cloneKeys(uint32_t keys, uint32_t now);
+    void sendClone(uint32_t now);
+    void saveClone(uint32_t now);
     [[gnu::noinline]] bool restoreAwgFile();
     [[gnu::noinline]] void finishAwgFile(uint32_t rate, uint32_t now);
     uint32_t logShownAt_ = 0;
+    bool liveJunction() const; // The DMM runs with the MCU's live temperature as its cold junction.
     void serviceMcuTemperature(uint32_t now);
+    void serviceUsbSupply(uint32_t now);
     // The HOLD key in the DMM by the mode (docs/DMM_AUTO_HOLD.md): a manual or the DMM's own HOLD
     // released first; Manual: HOLD now; the others: the cycle armed, or (armed) cancelled.
     void meterHoldKey(uint32_t now);
@@ -542,7 +569,25 @@ private:
     const Theme &activeTheme() const;
     void buildView(const plot::Options *plot = nullptr);
     void rebuildView(); // Changes of look or language keep the live plot settings.
-    void useBuiltinTheme(uint32_t now);
+    // Settings > Display > Appearance > Theme (theme_keys.cpp): the themes of /openosc/UI (ThemeCatalog), the
+    // framed one shown live; F4 keeps what is shown, any other way out leaves the theme in force as it was.
+    void openThemes(uint32_t now);
+    void closeThemes();
+    void leaveThemes(); // Back to Settings on its row.
+    void serviceThemes(uint32_t now);
+    void listThemes(uint32_t now);
+    void showThemes();
+    void themeKeys(uint32_t keys, uint32_t now);
+    bool previewTheme(unsigned row, uint32_t now);
+    void keepTheme(uint32_t now);
+    void reloadThemeFile(uint32_t now);
+    void askDeleteTheme();
+    void deleteTheme(uint32_t now);
+    void saveThemeColors(uint32_t now);
+    unsigned activeThemeRow() const;
+    ThemeBrowser *themeBrowser_ = nullptr;
+    const Theme *themePreview_ = nullptr; // The theme shown by the list (nullptr: the one in force).
+    bool confirmationThemes_ = false;
     void refreshMeterPanel();
     void analyzeKeys(uint32_t keys, uint32_t now);
     // The protocol decoder (docs/SCOPE_PROTOCOL_DECODERS_PLAN.md; decoder_keys.cpp). Its job and
@@ -557,7 +602,7 @@ private:
     void decoderSummary(); // Save CSV's and Detect baud's values in the panel.
     void recordResult(DataStatus status, char *text, size_t capacity); // Analyze -> Save RAW / CSV's toast.
     void baudAction(uint32_t now);                         // Detect baud: search the held record, or apply its hint.
-    bool baudHintReady() const;                            // A confirmed hint for the settings in force.
+    uint32_t baudHintRate() const;                         // A confirmed hint for the settings in force: its rate (0: none).
     void baudHintText(char *out, size_t capacity) const;
     void baudSearchOutcome(uint32_t now);                  // A search that ended without a sure rate: why, once.
     void applyDecoder(const decoding::Settings &settings, uint32_t now); // Saved, the job and the view follow.
@@ -618,7 +663,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterQc, QcStatistics, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, QcFiles, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder, Clone, Themes };
     Panel panel_ = Panel::None;
     // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
     // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's
@@ -729,6 +774,69 @@ private:
     bool sessionsFromLogging_ = false, sessionsFromSettings_ = false;
     ui::MeterAppearanceProperties appearanceEditor_;
     ui::MeterHoldProperties holdEditor_;
+    // Measurement > QC check (meter_qc.cpp, docs/DMM_QC_CHECK.md): the check of the mode the user holds the
+    // key of, its limits, the verdict of the reading now and the counts of the session. Every settled
+    // check is appended to a working log file and Save log (or leaving QC) makes it a QCnnnnn.CSV, so
+    // nothing of the results is kept in RAM. The saved files' list is QcFileBrowser (LVGL heap, only
+    // while its panel is open).
+    ui::MeterQcProperties qcEditor_;
+    dmm::QcSettings qc_;
+    // Allocate only for an instrument with saved or edited limits. The controller lives on the main stack.
+    struct QcProfiles {
+        dmm::QcSettings byFunction[unsigned(dmm::Function::Unknown)]{};
+    };
+    QcProfiles *qcProfiles_ = nullptr;
+    bool ensureQcProfiles();
+    dmm::QcTracker qcTracker_;
+    dmm::QcVerdict qcVerdict_ = dmm::QcVerdict::None, lastQcVerdict_ = dmm::QcVerdict::None;
+    uint32_t qcPasses_ = 0, qcFails_ = 0, qcSequence_ = 0, qcChangedAt_ = 0, lastQcChecks_ = 0, qcLogRows_ = 0, qcLiveSequence_ = 0;
+    bool qcDirty_ = false, qcFromHold_ = false, confirmationQcFiles_ = false, qcSetupLogged_ = false;
+    bool qcLoaded_ = false, qcWorkChecked_ = false, qcSaveFailed_ = false, qcLogFailed_ = false;
+    uint32_t qcRetryAt_ = 0;
+    char qcLimits_[56] = "", qcCounts_[72] = "", qcTag_[48] = "";
+    QcFileBrowser *qcFiles_ = nullptr;
+    // QC check > Statistics (meter_qc_statistics.cpp): the parts counted since the limits were set, and a
+    // saved log's (QC log files, F1) while its page is open.
+    dmm::QcStatistics qcStats_;
+    dmm::QcStatistics *qcFileStats_ = nullptr; // A saved log's, while its Statistics page is open (lv_malloc).
+    uint8_t qcFileWindow_ = 0; // Its parts: all, or the last 25 .. 200 (QcStatistics::Windows).
+    char qcCp_[12] = "--", qcCpk_[12] = "--"; // The Statistics page's Cp and Cpk, on F2 and F3, coloured by grade.
+    dmm::QcStatistics::Capability qcCpGrade_ = dmm::QcStatistics::Capability::None, qcCpkGrade_ = dmm::QcStatistics::Capability::None;
+    dmm::Function qcFileFunction_ = dmm::Function::Unknown;
+    bool qcStatsFile_ = false, qcFileTolerance_ = false;
+    char qcFileName_[24] = "";
+    void openQcStatistics();
+    void openQcFileStatistics(uint32_t now);
+    bool loadQcFileStatistics(uint32_t now);
+    void freeQcFileStatistics();
+    void showQcStatisticsView(const ui::QcStatisticsView &view);
+    static void qcSource(char *output, size_t capacity, unsigned window, bool parts);
+    void showQcStatistics();
+    void qcStatisticsKeys(uint32_t keys, uint32_t now);
+    ui::SoftKeys qcStatisticsSoftKeys() const;
+    dmm::Function qcFunction() const;
+    ui::MeterQcProperties meterQc() const;
+    void openMeterQc(bool fromHold, unsigned row = 0);
+    void meterQcKeys(uint32_t keys, uint32_t now);
+    bool meterQcHold(uint32_t holds, uint32_t now);
+    void applyMeterQc(const dmm::QcSettings &settings, uint32_t now);
+    void meterQcAction(ui::MeterQcProperties::Row row, uint32_t now);
+    bool qcLive(double &si) const;
+    void qcExit(uint32_t now);
+    bool commitQcLog(char *name, size_t size);
+    bool appendQcRow(uint32_t number, dmm::Function function, bool pass, double value, double low, double high);
+    void selectQcProfile(dmm::Function function);
+    bool loadQc();
+    bool storeQc();
+    void qcPrepare(const dmm::Result &reading);
+    [[gnu::noinline]] void serviceMeterQc(uint32_t now); // Settings loaded and saved; the reading's verdict; a settled part counted.
+    void openQcFiles(uint32_t now);
+    void closeQcFiles(bool toPanel);
+    void showQcFiles();
+    void qcFilesKeys(const KeyEvents &events, uint32_t keys, uint32_t now);
+    void deleteQcFile(uint32_t now);
+    void clearQcFiles(uint32_t now);
+    ui::SoftKeys qcFilesSoftKeys() const;
     ui::MeterVoltageWarningProperties warningEditor_;
     ui::MeterCurrentLoopProperties currentLoopEditor_;
     ui::MeterLogProperties logEditor_;

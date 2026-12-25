@@ -1,8 +1,10 @@
 #include "openosc/ui/scope/painter.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/render_idle.hpp"
+#include "openosc/ui/components/elements.hpp"
 #include "trace_geometry.hpp"
 #include "src/draw/lv_draw_private.h"
+#include <algorithm>
 
 namespace openosc::plot {
 namespace {
@@ -17,6 +19,8 @@ struct TraceTask {
     Style style;
     bool center;
     int16_t offset;
+    ColumnMap at;
+    RowMap rows;
 
     // Release the two path buffers before entering the render idle service.
     __attribute__((noinline)) void draw(lv_draw_task_t *task) const {
@@ -24,7 +28,7 @@ struct TraceTask {
         origin.y1 += offset;
         Path path(task, origin, color, *statistics);
         Path extrema(task, origin, color, *statistics);
-        traceGeometry(*trace, columns, style, center, path, extrema);
+        traceGeometry(*trace, columns, style, center, at, rows, path, extrema);
     }
 
     static void render(lv_draw_task_t *task, const lv_draw_sw_callback_dsc_t *descriptor) {
@@ -37,29 +41,30 @@ struct TraceTask {
 } // namespace
 
 void Painter::trace(const Trace &trace, uint32_t color, uint8_t opacity, unsigned width, Style style,
-                    int offset, bool center) {
+                    int offset, bool center, const ColumnMap &at, const RowMap &rows) {
     if (!trace.enabled || !opacity)
         return;
     if (width == 1 && opacity == LV_OPA_COVER && layer_->color_format == LV_COLOR_FORMAT_RGB565) {
         // The projected trace stays alive and stable throughout this refresh.
-        TraceTask task{{}, &trace, &model_.statistics(), color, model_.viewport().width, style, center, int16_t(offset)};
+        TraceTask task{{}, &trace, &model_.statistics(), color, model_.viewport().width, style, center, int16_t(offset), at, rows};
         task.descriptor.base.dsc_size = sizeof(task);
         task.descriptor.render = TraceTask::render;
         lv_draw_sw_callback(layer_, &area_, &task.descriptor);
         return;
     }
-    queueTrace(trace, color, opacity, width, style, offset, center);
+    queueTrace(trace, color, opacity, width, style, offset, center, at, rows);
 }
 
 // Submission can dispatch the callback immediately. Keep the queued path
 // buffers off that call stack when the callback path is selected.
 __attribute__((noinline)) void Painter::queueTrace(const Trace &trace, uint32_t color, uint8_t opacity,
-                                                   unsigned width, Style style, int offset, bool center) {
+                                                   unsigned width, Style style, int offset, bool center,
+                                                   const ColumnMap &at, const RowMap &rows) {
     auto origin = area_;
     origin.y1 += offset;
     Path path(layer_, origin, color, opacity, width, model_.statistics());
     Path extrema(layer_, origin, color, opacity, width, model_.statistics());
-    traceGeometry(trace, model_.viewport().width, style, center, path, extrema);
+    traceGeometry(trace, model_.viewport().width, style, center, at, rows, path, extrema);
 }
 // Out of line: its path buffer stays off WaveformWidget::draw's frame, which the spectrum's queued
 // trace and a draw wait run under.
@@ -88,12 +93,13 @@ void Painter::traces() {
               model_.referenceOffset(), true);
     // Each layer back to front: the selected channel last, over the other.
     const auto order = model_.traceOrder();
+    const ColumnMap at = model_.columnMap(); // A new window clears the reference and the peaks.
     if (o.glow)
         for (const unsigned c : order)
             if (c < 2 && !densityShown(c)) glow(c);
     for (const unsigned c : order) {
         if (c == MathView::TraceIndex) {
-            if (o.showsMath()) trace(s.traces[c], palette_.math, 220, 1, o.style);
+            if (o.showsMath()) trace(s.traces[c], palette_.math, 220, 1, o.style, 0, false, at);
             continue;
         }
         const auto &channel = o.channels[c];
@@ -104,10 +110,18 @@ void Painter::traces() {
         // A graded channel is its density, the newest record included; with none yet (cleared by a
         // change of the view, or held before a record), its trace.
         if (densityShown(c)) density(c);
-        else trace(s.traces[c], color, channel.opacity, channel.width, o.style, offset);
+        else trace(s.traces[c], color, channel.opacity, channel.width, o.style, offset, false, at, model_.rowMap(c));
     }
-    if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled)
-        text(tr(TextId::PlotMathUnavailable), 8, 3 + counterHeight_, palette_.math, 120);
+    if (o.showsMath() && !s.traces[MathView::TraceIndex].enabled) { // Why, for the advanced operations.
+        const auto issue = model_.mathIssue();
+        const TextId id = issue == MathIssue::Cutoff ? TextId::PlotMathCutoff :
+                          issue == MathIssue::Period ? TextId::PlotMathPeriod : TextId::PlotMathUnavailable;
+        const int top = std::max(counterHeight_, noteHeight_);
+        const int width = model_.viewport().width - 16 - (model_.hasReference() && !top ? 28 : 0);
+        const char *hint = tr(id);
+        if (ui::Elements::textWidth(hint, 12) > width) hint = tr(id, i18n::Variant::Short);
+        text(hint, 8, 3 + top, palette_.math, width);
+    }
     if (model_.hasReference())
         text("REF", model_.viewport().width - 28, 3, palette_.reference, 28);
     if (o.averaging > 1)
