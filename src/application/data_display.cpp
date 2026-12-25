@@ -408,6 +408,7 @@ void ApplicationController::displayData(uint32_t now) {
                                           data_.meterLogger().active() || data_.meterSession().recording(),
                                           selecting, &meter.charge(), prefs_.meter.barUnit, prefs_.meter.largeReading, meter.trendTime(data_.nowUs()),
                                           warning, prefs_.meter.voltageWarningColor, &gauge, currentLoop, prefs_.meter.currentLoop, prefs_.meter.f4, meter.trendArchive()};
+            context.dbmOhms = prefs_.meter.dbm().ohms;
             context.qcActive = qc_.enabled;
             context.qcVerdict = qcVerdict_;
             if (qc_.directional && qcVerdict_ != dmm::QcVerdict::None) {
