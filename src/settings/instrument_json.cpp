@@ -236,6 +236,11 @@ dmm::CurrentClamp::Scale clamp(JsonVariantConst value) {
     }
     return dmm::CurrentClamp::Off;
 }
+// meter.dbm_ohms, meter.dbm_custom_ohms (GitHub #747): the dBm reference in force and the user's own, each
+// absent at its default. Any other value than whole ohms in the range keeps the default.
+void dbmOhms(JsonVariantConst value, uint16_t &output) {
+    if (value.is<uint32_t>() && dmm::DbmReference::inRange(value.as<uint32_t>())) output = uint16_t(value.as<uint32_t>());
+}
 // scope.decoder: every field optional; an invalid one (type, name, range) keeps the decoder's
 // defaults whole, never rejects the file (the decoder is not worth losing the Scope's settings).
 // The protocols' own parameters in an object each; LIN's lengths as 64 hex digits (one an ID).
@@ -510,6 +515,10 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     if (meter["voltage_warning"].is<JsonArrayConst>()) voltageWarning(meter["voltage_warning"].as<JsonArrayConst>(), output.meter);
     if (meter["current_loop"].is<JsonArrayConst>()) currentLoop(meter["current_loop"].as<JsonArrayConst>(), output.meter.currentLoop);
     output.meter.clamp = clamp(meter["clamp_mv_per_a"]);
+    dmm::DbmReference dbm;
+    dbmOhms(meter["dbm_ohms"], dbm.ohms);
+    dbmOhms(meter["dbm_custom_ohms"], dbm.custom);
+    output.meter.dbm(dbm);
     // meter.diode_tones (GitHub #49): only on a board with the capability; a wrong type keeps it off.
     if (board::Current::Features.diodeTones && meter["diode_tones"].is<bool>()) output.meter.diodeTones = meter["diode_tones"].as<bool>();
     if (const auto temperature = meter["temperature"].as<JsonObjectConst>(); !temperature.isNull()) {
@@ -688,6 +697,9 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
     voltageWarning(meter, values.meter);
     currentLoop(meter, values.meter.currentLoop);
     if (values.meter.clamp != dmm::CurrentClamp::Off) meter["clamp_mv_per_a"] = dmm::CurrentClamp::millivoltsPerAmpere(values.meter.clamp);
+    const auto dbm = values.meter.dbm();
+    if (dbm.ohms != dmm::DbmReference::Default) meter["dbm_ohms"] = dbm.ohms;
+    if (dbm.custom != dmm::DbmReference::DefaultCustom) meter["dbm_custom_ohms"] = dbm.custom;
     if (board::Current::Features.diodeTones && values.meter.diodeTones) meter["diode_tones"] = true; // Absent while off.
     const auto &temperature = values.meter.temperature;
     if (!(temperature == dmm::TemperatureSettings{})) {
