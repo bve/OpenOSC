@@ -390,6 +390,7 @@ void test_dmm_continuity_flash_setting_round_trip() {
         TEST_ASSERT_EQUAL_UINT(0, decoded.continuityFlash);
         TEST_ASSERT_TRUE(decoded.valid());
     }
+}
 // Measurement > Current clamp (GitHub #741): in the file as the clamp's mV/A, only while it is on; a file
 // without the key, or with a clamp this firmware does not know, reads as Off.
 void test_meter_current_clamp_round_trip() {
