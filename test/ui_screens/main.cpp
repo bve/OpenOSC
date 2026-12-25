@@ -1790,6 +1790,8 @@ int main(int argc, char **argv) {
             view.sessions(list, "QC00007.CSV");
             shot(display);
         }
+        fresh();
+        view.measurement(state); // The QC menus closed: the DMM again.
         begin("dmm-high-voltage-analog"); // The default: the sign only.
         warningContext.warningColor = MeterPreferences::DefaultWarningColor;
         warningContext.display = 3;
