@@ -210,6 +210,7 @@ WebAccess::Result WebAccess::setPassword(const char *password) {
     if (size < 8 || size > PasswordBytes) return Result::Invalid;
     Credentials value{};
     esp_fill_random(value.salt, sizeof value.salt);
+    esp_fill_random(value.key, sizeof value.key);
     const bool derived = derive(password, value.salt, value.verifier);
     std::lock_guard lock(mutex_);
     const bool ok = derived && store(value);
@@ -227,7 +228,7 @@ bool WebAccess::clearPassword() {
     return true;
 }
 
-WebAccess::Result WebAccess::login(const char *password, Cookie &cookie) {
+WebAccess::Result WebAccess::login(const char *password, bool persistent, Cookie &cookie) {
     uint8_t salt[16];
     uint32_t revision;
     {
@@ -256,10 +257,10 @@ WebAccess::Result WebAccess::login(const char *password, Cookie &cookie) {
     }
     Token value{};
     value[0] = '1';
-    value[1] = 't';
+    value[1] = persistent ? 'p' : 't';
     encode(nonce, sizeof nonce, value.data() + 2);
-    if (!sign(temporaryKey_, value)) return Result::Failed;
-    sessionCookie(value, cookie);
+    if (!sign(persistent ? credentials_.key : temporaryKey_, value)) return Result::Failed;
+    renew(value, cookie);
     return Result::Ok;
 }
 
@@ -286,14 +287,15 @@ WebAccess::Token WebAccess::token(httpd_req_t *req) const {
 
 bool WebAccess::session(const Token &value) const {
     std::lock_guard lock(mutex_);
-    if (!usable_ || value[0] != '1' || value[1] != 't' || !temporarySeeded_) return false;
+    if (!usable_ || value[0] != '1' || (value[1] != 'p' && (value[1] != 't' || !temporarySeeded_))) return false;
     Token expected = value;
-    return sign(temporaryKey_, expected) &&
+    return sign(value[1] == 'p' ? credentials_.key : temporaryKey_, expected) &&
            mbedtls_ct_memcmp(value.data() + PayloadSize, expected.data() + PayloadSize, MacSize * 2) == 0;
 }
 
-void WebAccess::sessionCookie(const Token &value, Cookie &cookie) {
-    std::snprintf(cookie, sizeof cookie, "%s%s; Path=/; HttpOnly; SameSite=Strict", CookieName, value.data());
+void WebAccess::renew(const Token &value, Cookie &cookie) {
+    std::snprintf(cookie, sizeof cookie, "%s%s; Path=/; HttpOnly; SameSite=Strict%s", CookieName, value.data(),
+                  value[1] == 'p' ? "; Max-Age=2592000" : "");
 }
 
 void WebAccess::signOut(const Token &value) {

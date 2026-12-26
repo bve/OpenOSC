@@ -126,7 +126,14 @@ esp_err_t Portal::serve(httpd_req_t *req) {
 
     if (route == "/web-password" || route == "/web-password/clear" || route == "/logout" || route == "/scpi-prefixes") return accessSettings(req, token);
 
-    if (authenticated) httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    WebAccess::Cookie refreshed;
+    if (authenticated) {
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        if (token[1] == 'p') {
+            WebAccess::renew(token, refreshed);
+            httpd_resp_set_hdr(req, "Set-Cookie", refreshed);
+        }
+    }
     if (req->method == HTTP_GET) {
 #if OPENOSC_PANEL_BUNDLE
         const auto path = route;
@@ -239,12 +246,13 @@ esp_err_t Portal::serve(httpd_req_t *req) {
 esp_err_t Portal::login(httpd_req_t *req) {
     auto &access = network_.webAccess();
     if (!access.enabled()) return web::redirectTo(req, "/");
-    char form[3 * WebAccess::PasswordBytes + 64], password[WebAccess::PasswordBytes + 1]{}, shape[2]{};
+    char form[3 * WebAccess::PasswordBytes + 64], password[WebAccess::PasswordBytes + 1]{}, shape[2]{}, stay[2]{};
     if (!readForm(req, form, sizeof form) || !field(form, "password", password, sizeof password))
         return web::signInPage(req, 'a', "400 Bad Request", "Enter the web password.");
     const char target = field(form, "target", shape, sizeof shape) && (shape[0] == 'p' || shape[0] == 'd') ? shape[0] : 'a';
+    const bool persistent = field(form, "persistent", stay, sizeof stay) && stay[0] == '1';
     WebAccess::Cookie cookie;
-    const auto result = access.login(password, cookie);
+    const auto result = access.login(password, persistent, cookie);
     mbedtls_platform_zeroize(password, sizeof password);
     mbedtls_platform_zeroize(form, sizeof form);
     if (result == WebAccess::Result::Limited)
@@ -275,6 +283,11 @@ esp_err_t Portal::accessSettings(httpd_req_t *req, const WebAccess::Token &token
             return web::fail(req, "400 Bad Request", "Enter valid IPv4 or IPv6 prefixes, one per line.", "/#services");
         if (result != WebAccess::Result::Ok)
             return web::fail(req, "500 Internal Server Error", "Could not save the allowed IPs.", "/#services");
+        WebAccess::Cookie cookie;
+        if (token[1] == 'p') {
+            WebAccess::renew(token, cookie);
+            httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+        }
         return web::redirectTo(req, "/#services");
     }
 

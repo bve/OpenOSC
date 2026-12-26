@@ -120,11 +120,11 @@ Use **Save AP password** in the web admin to choose an 8–63 character WPA2 pas
 
 Under **Wi-Fi → Web UI password**, set a password to protect the admin page, files, firmware updates, and the built-in Panel in Station and Access Point modes. **Clear** disables the requirement. The access point password is a separate Wi-Fi setting.
 
-A browser session ends when the Wireless Module restarts. **Sign out** clears the current browser's cookie. Changing or clearing the web password revokes previously issued cookies. If the built-in Panel cannot reconnect after a session ends, reload the page to sign in.
+**Stay logged in** is checked by default. The browser keeps the session for 30 days from its last authenticated HTTP request, and the session survives Wireless Module restarts and updates. A temporary session ends when the module restarts. **Sign out** clears the current browser's cookie. Changing or clearing the web password revokes previously issued cookies. If the built-in Panel cannot reconnect after a session ends, reload the page to sign in.
 
 With a web password set, add the PCs that use raw TCP SCPI to **Services → Wi-Fi SCPI client IPs**. Use one IPv4 or IPv6 prefix per line. A bare IPv4 address means `/32`, and a bare IPv6 address means `/128`. For example, `192.168.1.42` and `fe80::1234` each allow one client, and `fd12:3456:789a::/64` allows a network. The module ignores interface suffixes on link-local IPv6 addresses. The list grants Wi-Fi SCPI access only. A signed-in browser can use the built-in Panel without an allowlist entry.
 
-Use this feature on a trusted LAN. The HTTP, WebSocket, and raw SCPI connections are plaintext. The password and session cookie travel over HTTP, and a copied cookie can be reused until revoked on the module.
+Use this feature on a trusted LAN. The HTTP, WebSocket, and raw SCPI connections are plaintext. The password and session cookie travel over HTTP, and a copied cookie can be reused until revoked on the module. The 30-day lifetime is enforced by the browser.
 
 ### Startup and status bar
 

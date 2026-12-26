@@ -21,10 +21,10 @@ public:
     uint32_t revision() const { return revision_.load(); }
     Result setPassword(const char *password);
     bool clearPassword();
-    Result login(const char *password, Cookie &cookie);
+    Result login(const char *password, bool persistent, Cookie &cookie);
     Token token(httpd_req_t *req) const;
     bool session(const Token &token) const;
-    static void sessionCookie(const Token &token, Cookie &cookie);
+    static void renew(const Token &token, Cookie &cookie);
     void signOut(const Token &token);
     uint32_t trackPanel(const Token &token);
     uint32_t signOutSequence() const { return signOutSequence_.load(); }
@@ -35,7 +35,7 @@ public:
 
 private:
     struct Credentials {
-        uint8_t salt[16], verifier[32];
+        uint8_t salt[16], verifier[32], key[32];
     };
     mutable std::mutex mutex_;
     nvs_handle_t nvs_ = 0;

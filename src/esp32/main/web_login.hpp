@@ -32,6 +32,7 @@ inline esp_err_t signInPage(httpd_req_t *req, char target, const char *status, c
 <div class="fields">
 <label>Web UI password <input name="password" type="password" autocomplete="current-password" required autofocus></label>
 </div>
+<label class="check"><input type="checkbox" name="persistent" value="1" checked> <span>Stay logged in</span></label>
 )html") != ESP_OK) return ESP_FAIL;
     char field[] = "<input type=\"hidden\" name=\"target\" value=\"a\">";
     field[sizeof field - 4] = target;

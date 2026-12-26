@@ -29,6 +29,7 @@ inline constexpr char DictionaryZhCn[] = R"json({
   "Save IP allowlist": "保存 IP 白名单",
   "Sign in": "登录",
   "Sign out": "退出登录",
+  "Stay logged in": "保持登录",
   "Wi-Fi SCPI client IPs": "Wi-Fi SCPI 客户端 IP 地址",
   "IP addresses and networks": "IP 地址和网络",
   "Password": "密码",

@@ -29,6 +29,7 @@ inline constexpr char DictionaryDe[] = R"json({
   "Save IP allowlist": "IP-Freigabeliste speichern",
   "Sign in": "Anmelden",
   "Sign out": "Abmelden",
+  "Stay logged in": "Angemeldet bleiben",
   "Wi-Fi SCPI client IPs": "IP-Adressen der WLAN-SCPI-Clients",
   "IP addresses and networks": "IP-Adressen und Netzwerke",
   "Password": "Passwort",
