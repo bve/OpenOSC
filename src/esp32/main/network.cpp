@@ -91,6 +91,7 @@ bool Network::initialize() {
     commands_ = xQueueCreateStatic(2, sizeof(PortalRequest), commandsStorage_, &commandsControl_);
     if (!commands_ || nvs_open(SettingsNamespace, NVS_READWRITE, &nvs_) != ESP_OK ||
         !networkName(name_)) return false;
+    webAccess_.load(nvs_);
     bootloader_random_enable();
     passkey_ = esp_random() % 1000000;
     bootloader_random_disable();
@@ -423,13 +424,20 @@ void Network::serveTcp(uint32_t now) {
         if (listener_ >= 0 && listen(listener_, 1) != 0) release(listener_);
     }
     if (client_ < 0 && listener_ >= 0) {
+        tcpPolicy_ = webAccess_.revision();
         client_ = accept(listener_, nullptr, nullptr);
-        if (client_ >= 0 && (fcntl(client_, F_SETFL, O_NONBLOCK) != 0 || !bridge_.open(Owner::Tcp, now))) release(client_);
+        if (client_ >= 0 && ((!debug_ && !webAccess_.allowsRaw(client_)) ||
+            fcntl(client_, F_SETFL, O_NONBLOCK) != 0 || !bridge_.open(Owner::Tcp, now))) release(client_);
         if (client_ >= 0) configureClientSocket(client_);
     }
     if (client_ < 0) return;
     if (!bridge_.active(Owner::Tcp)) { release(client_); return; }
     const auto drop = [&] { bridge_.close(Owner::Tcp); release(client_); };
+    const auto policy = webAccess_.revision();
+    if (!debug_ && policy != tcpPolicy_) {
+        if (!webAccess_.allowsRaw(client_)) { drop(); return; }
+        tcpPolicy_ = policy;
+    }
     // Everything that has arrived and everything that waits: a piece per pass would cost a tick each.
     uint8_t bytes[512];
     while (const auto capacity = std::min(sizeof bytes, bridge_.space(Owner::Tcp))) {

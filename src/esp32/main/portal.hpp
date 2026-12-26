@@ -25,6 +25,8 @@ private:
     static esp_err_t redirect(httpd_req_t *request, httpd_err_code_t);
     esp_err_t serve(httpd_req_t *request);
     esp_err_t settingsPage(httpd_req_t *request);
+    esp_err_t login(httpd_req_t *request);
+    esp_err_t accessSettings(httpd_req_t *request, const WebAccess::Token &token);
     esp_err_t remoteSettings(httpd_req_t *request);
     esp_err_t scpiHostSettings(httpd_req_t *request);
     esp_err_t hostnameSettings(httpd_req_t *request);

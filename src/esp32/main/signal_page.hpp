@@ -46,6 +46,7 @@ inline constexpr char SignalScript[] = R"html(
     busy = true;
     try {
       const response = await fetch('/signal', {cache: 'no-store', signal: AbortSignal.timeout?.(4000)});
+      if (window.openoscSessionRequired(response.status)) throw new Error('Sign in required.');
       if (!response.ok) throw new Error(response.statusText);
       render(await response.json());
     } catch {

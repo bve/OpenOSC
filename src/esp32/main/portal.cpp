@@ -11,6 +11,7 @@
 #include "target.hpp"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "mbedtls/platform_util.h"
 #include <cstring>
 #include <iterator>
 #include <memory>
@@ -103,9 +104,32 @@ esp_err_t Portal::redirect(httpd_req_t *req, httpd_err_code_t) {
 }
 esp_err_t Portal::serve(httpd_req_t *req) {
     const std::string_view uri(req->uri);
-    const auto path = uri.substr(0, uri.find('?'));
+    const auto route = uri.substr(0, uri.find('?'));
+    const auto &access = network_.webAccess();
+    if (req->method == HTTP_POST && !httpSameOrigin(req)) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_sendstr(req, "Invalid origin");
+        return ESP_FAIL; // Close the connection without consuming the POST body.
+    }
+    if (route == "/login") return login(req);
+    const auto token = access.token(req);
+    const bool authenticated = access.session(token);
+    if (access.enabled() && !authenticated) {
+        const bool status = route == "/update/status";
+        if (route == "/signal" || status || route == "/files" || route == "/language" ||
+            route == "/update" || route == "/update/recovery") return web::sessionRequired(req, status);
+        // Form submissions must never be retried after sign-in.
+        const char target = route == "/panel/download" ? 'd' : route.substr(0, 6) == "/panel" ? 'p' : 'a';
+        const auto result = web::signInPage(req, target, "401 Unauthorized");
+        return req->method == HTTP_POST ? ESP_FAIL : result;
+    }
+
+    if (route == "/web-password" || route == "/web-password/clear" || route == "/logout" || route == "/scpi-prefixes") return accessSettings(req, token);
+
+    if (authenticated) httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     if (req->method == HTTP_GET) {
 #if OPENOSC_PANEL_BUNDLE
+        const auto path = route;
         if (path == "/panel/") return panelPage(req, false);
         if (path == "/panel/download") return panelPage(req, true);
         if (path == "/language.json") return web::i18n::sendChosenLanguage(req);
@@ -115,15 +139,10 @@ esp_err_t Portal::serve(httpd_req_t *req) {
             return httpd_resp_send(req, nullptr, 0);
         }
 #endif
-        if (path == "/signal") return web::signalLevels(req, signal_.load());
-        return path != "/" ? ota::updateStatus(req, "application") : settingsPage(req);
+        if (route == "/signal") return web::signalLevels(req, signal_.load());
+        return route != "/" ? ota::updateStatus(req, "application") : settingsPage(req);
     }
-    if (!httpSameOrigin(req)) {
-        httpd_resp_set_status(req, "403 Forbidden");
-        httpd_resp_sendstr(req, "Invalid origin");
-        return ESP_FAIL; // Close the connection without consuming the POST body.
-    }
-    if (path == "/language") {
+    if (route == "/language") {
         char form[32], tag[8];
         const auto *language = readForm(req, form, sizeof form) && field(form, "lang", tag, sizeof tag) ? web::i18n::find(tag) : nullptr;
         if (!language) return web::fail(req, "400 Bad Request", "Unknown language");
@@ -131,13 +150,13 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         httpd_resp_set_status(req, "204 No Content");
         return httpd_resp_send(req, nullptr, 0);
     }
-    if (path == "/files") return serveFiles(req, files_);
-    if (path == "/update") return update(req, false);
-    if (path == "/update/recovery") return update(req, true);
-    if (path == "/remote") return remoteSettings(req);
-    if (path == "/scpi-hosts") return scpiHostSettings(req);
-    if (path == "/hostname") return hostnameSettings(req);
-    if (path == "/roaming") {
+    if (route == "/files") return serveFiles(req, files_);
+    if (route == "/update") return update(req, false);
+    if (route == "/update/recovery") return update(req, true);
+    if (route == "/remote") return remoteSettings(req);
+    if (route == "/scpi-hosts") return scpiHostSettings(req);
+    if (route == "/hostname") return hostnameSettings(req);
+    if (route == "/roaming") {
         if (!localAdmin(req)) return localAdminOnly(req, "configure Wi-Fi roaming");
         char form[128];
         RoamingSettings settings;
@@ -147,7 +166,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
             return web::fail(req, "500 Internal Server Error", "Could not save roaming settings.");
         return web::accepted(req, "Roaming settings saved.", "network");
     }
-    if (path == "/swd") {
+    if (route == "/swd") {
         if (req->content_len) return web::fail(req, "400 Bad Request", "Unexpected request body");
         if (!network_.developmentEnabled()) {
             return web::fail(req, "403 Forbidden", "Enable Development Mode before starting Wireless SWD.");
@@ -159,7 +178,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         if (sent == ESP_OK) network_.submit({PortalRequest::Action::StartSwd});
         return sent;
     }
-    const bool development = path == "/development";
+    const bool development = route == "/development";
     if (development && !network_.developmentAllowed()) {
         return web::fail(req, "403 Forbidden", "Development Mode requires an active RDP0/SPC=0xAA instrument link.");
     }
@@ -168,33 +187,33 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     PortalRequest command{};
     uint32_t a = 0, b = 0, c = 0;
     bool valid = false;
-    if (path == "/mode") {
+    if (route == "/mode") {
         command.action = PortalRequest::Action::Mode;
         valid = number(form, "mode", a, 2);
         command.mode = a;
-    } else if (path == "/join") {
+    } else if (route == "/join") {
         command.action = PortalRequest::Action::Join;
         valid = field(form, "ssid", command.ssid, sizeof command.ssid) && *command.ssid &&
                 field(form, "password", command.password, sizeof command.password) &&
                 (!*command.password || std::strlen(command.password) >= 8);
-    } else if (path == "/services") {
+    } else if (route == "/services") {
         command.action = PortalRequest::Action::Services;
         valid = number(form, "tcp", a, UINT8_MAX) && (a <= 1 || a == UINT8_MAX) &&
                 number(form, "ble", b, UINT8_MAX) && (b <= 1 || b == UINT8_MAX) &&
                 number(form, "idle", c, UINT8_MAX) && (c == UINT8_MAX || idleValid(c));
         command.tcp = a; command.ble = b; command.idle = c;
-    } else if (path == "/tx-power") {
+    } else if (route == "/tx-power") {
         command.action = PortalRequest::Action::WifiPower;
         valid = number(form, "power", a, UINT8_MAX) && wifiPowerValid(a);
         command.power = a;
-    } else if (path == "/ap-password") {
+    } else if (route == "/ap-password") {
         command.action = PortalRequest::Action::ApPassword;
         valid = field(form, "password", command.password, sizeof command.password) && validApPassword(command.password);
     } else if (development) {
         command.action = PortalRequest::Action::Development;
         valid = number(form, "mode", a, 1);
         command.mode = a;
-    } else if (path == "/time") {
+    } else if (route == "/time") {
         command.action = PortalRequest::Action::Time;
         valid = number(form, "epoch", command.epoch, UINT32_MAX);
     }
@@ -217,6 +236,73 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     return sent;
 }
 
+esp_err_t Portal::login(httpd_req_t *req) {
+    auto &access = network_.webAccess();
+    if (!access.enabled()) return web::redirectTo(req, "/");
+    char form[3 * WebAccess::PasswordBytes + 64], password[WebAccess::PasswordBytes + 1]{}, shape[2]{};
+    if (!readForm(req, form, sizeof form) || !field(form, "password", password, sizeof password))
+        return web::signInPage(req, 'a', "400 Bad Request", "Enter the web password.");
+    const char target = field(form, "target", shape, sizeof shape) && (shape[0] == 'p' || shape[0] == 'd') ? shape[0] : 'a';
+    WebAccess::Cookie cookie;
+    const auto result = access.login(password, cookie);
+    mbedtls_platform_zeroize(password, sizeof password);
+    mbedtls_platform_zeroize(form, sizeof form);
+    if (result == WebAccess::Result::Limited)
+        return web::signInPage(req, target, "429 Too Many Requests", "Wait a moment before trying again.");
+    if (result == WebAccess::Result::Invalid)
+        return web::signInPage(req, target, "401 Unauthorized", "Incorrect password.");
+    if (result != WebAccess::Result::Ok)
+        return web::signInPage(req, target, "500 Internal Server Error", "Could not start a session.");
+    httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+    return web::redirectTo(req, web::loginDestination(target));
+}
+
+esp_err_t Portal::accessSettings(httpd_req_t *req, const WebAccess::Token &token) {
+    auto &access = network_.webAccess();
+    const std::string_view uri(req->uri);
+    const auto path = uri.substr(0, uri.find('?'));
+    if (path == "/scpi-prefixes") {
+        // A browser can encode every character as three bytes plus a second byte for each newline.
+        constexpr size_t Capacity = 6 * WebAccess::PrefixTextBytes + 16;
+        const auto form = std::unique_ptr<char[]>(new (std::nothrow) char[Capacity]);
+        const auto prefixes = std::unique_ptr<char[]>(new (std::nothrow) char[2 * WebAccess::PrefixTextBytes]);
+        if (!form || !prefixes) return web::fail(req, "500 Internal Server Error", "Could not read the allowed IPs.", "/#services");
+        if (!readForm(req, form.get(), Capacity) ||
+            !field(form.get(), "prefixes", prefixes.get(), 2 * WebAccess::PrefixTextBytes))
+            return web::fail(req, "400 Bad Request", "Invalid allowed IP list.", "/#services");
+        const auto result = access.savePrefixes(prefixes.get());
+        if (result == WebAccess::Result::Invalid)
+            return web::fail(req, "400 Bad Request", "Enter valid IPv4 or IPv6 prefixes, one per line.", "/#services");
+        if (result != WebAccess::Result::Ok)
+            return web::fail(req, "500 Internal Server Error", "Could not save the allowed IPs.", "/#services");
+        return web::redirectTo(req, "/#services");
+    }
+
+    if (path == "/web-password") {
+        char form[3 * WebAccess::PasswordBytes + 16], password[WebAccess::PasswordBytes + 1];
+        if (!readForm(req, form, sizeof form) || !field(form, "password", password, sizeof password))
+            return web::fail(req, "400 Bad Request", "Enter a web password of 8 to 128 bytes.");
+        const auto result = access.setPassword(password);
+        mbedtls_platform_zeroize(password, sizeof password);
+        mbedtls_platform_zeroize(form, sizeof form);
+        if (result == WebAccess::Result::Invalid)
+            return web::fail(req, "400 Bad Request", "Enter a web password of 8 to 128 bytes.");
+        if (result != WebAccess::Result::Ok)
+            return web::fail(req, "500 Internal Server Error", "Could not save the web password.");
+    } else if (req->content_len) {
+        // These actions are submitted by forms with no named controls.
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_sendstr(req, "Unexpected request body");
+        return ESP_FAIL;
+    } else if (path == "/web-password/clear" && !access.clearPassword()) {
+        return web::fail(req, "500 Internal Server Error", "Could not clear the web password.");
+    } else if (path == "/logout") {
+        access.signOut(token);
+    }
+    httpd_resp_set_hdr(req, "Set-Cookie", web::ClearSessionCookie);
+    return web::redirectTo(req, "/");
+}
+
 esp_err_t Portal::settingsPage(httpd_req_t *req) {
     char hosts[ScpiTrustedHosts::TextBytes];
     trustedScpiHosts_.text(hosts);
@@ -224,7 +310,7 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
     hostname_.text(host);
     return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), signal_.load(),
                          network_.developmentAllowed(), network_.developmentEnabled(),
-                         swdReady_.load(), swdCheck_.load(), remote_.enabled(), remote_.connected(), hosts);
+                         swdReady_.load(), swdCheck_.load(), remote_.enabled(), remote_.connected(), hosts, network_.webAccess());
 }
 
 // The name is saved here, where a storage failure can still be reported. The main loop then moves the
@@ -325,6 +411,7 @@ void Portal::poll(bool up, bool swdReady) {
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/hostname", "/development", "/swd", "/time",
         "/tx-power", "/roaming", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/login", "/web-password", "/web-password/clear", "/logout", "/scpi-prefixes",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download", "/language.json",
 #endif

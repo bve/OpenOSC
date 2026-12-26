@@ -5,6 +5,7 @@
 #include "hostname.hpp"
 #include "ota/web_page.hpp"
 #include "scpi_trusted_hosts.hpp"
+#include "web_login.hpp"
 #include "roaming_settings.hpp"
 #include "signal_page.hpp"
 #include "swd/swd_check.hpp"
@@ -240,14 +241,15 @@ inline esp_err_t swdFailure(httpd_req_t *req, SwdCheck check) {
 inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming,
                           const SignalSnapshot::Reading &signal, bool development,
                           bool developmentEnabled, bool swdReady, SwdCheck check, bool relayEnabled, bool relayConnected,
-                          const char *scpiHosts) {
+                          const char *scpiHosts, const WebAccess &access) {
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_wifi_get_mode(&mode);
-    if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
+    if (begin(req, access.enabled()) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
         option(req, 2, mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA, "Access point") != ESP_OK ||
         option(req, 1, mode == WIFI_MODE_STA, "Station") != ESP_OK ||
         option(req, 0, mode == WIFI_MODE_NULL, "Off") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, PowerStart) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, SessionScript) != ESP_OK || passwordSettings(req, access) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, HostnameStart) != ESP_OK || hostnameField(req, host) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, PowerRow) != ESP_OK) return ESP_FAIL;
     for (const auto &level : WifiPowerLevels) {
@@ -256,7 +258,7 @@ inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, con
     if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || roamingRow(req, roaming) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
-        trustedScpiHosts(req, scpiHosts) != ESP_OK ||
+        scpiAllowlistSettings(req, access) != ESP_OK || trustedScpiHosts(req, scpiHosts) != ESP_OK ||
         relayAccess(req, relayEnabled, relayConnected) != ESP_OK ||
         (development && developmentMode(req, developmentEnabled) != ESP_OK)) return ESP_FAIL;
     if (developmentEnabled &&

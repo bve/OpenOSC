@@ -6,7 +6,7 @@ if(OPENOSC_COMPANION_RECOVERY)
         INCLUDE_DIRS "." "../../../include" REQUIRES ${common_requires})
 else()
     idf_component_register(
-        SRCS ${common_sources} "main.cpp" "network.cpp" "portal.cpp" "file_portal.cpp" "bluetooth.cpp" "buzzer.cpp"
+        SRCS ${common_sources} "main.cpp" "network.cpp" "portal.cpp" "file_portal.cpp" "web_access.cpp" "bluetooth.cpp" "buzzer.cpp"
              "scpi_websocket.cpp" "scpi_trusted_hosts.cpp" "module_hostname.cpp" "remote_scpi.cpp"
              "swd/dap_probe.cpp" "swd/swd_service.cpp" "swd/arm/DAP.c" "swd/arm/SW_DP.c"
         INCLUDE_DIRS "." "../../../include" "swd" "swd/arm"

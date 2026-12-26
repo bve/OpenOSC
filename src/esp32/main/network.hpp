@@ -23,8 +23,9 @@ struct PortalRequest {
 class Network {
 public:
     Network(Bridge &bridge, const ScpiTrustedHosts &trustedScpiHosts, const ModuleHostname &hostname)
-        : bridge_(bridge), hostname_(hostname), webScpi_(bridge, trustedScpiHosts, hostname) {}
+        : bridge_(bridge), hostname_(hostname), webScpi_(bridge, trustedScpiHosts, hostname, webAccess_) {}
     bool initialize();
+    WebAccess &webAccess() { return webAccess_; }
     void shutdown();
     void poll(uint32_t now, int8_t stationRssi = SignalUnavailable);
     bool canSubmit() const { return uxQueueSpacesAvailable(commands_) != 0; }
@@ -83,6 +84,7 @@ private:
     void announceHostname(); // The station's DHCP client name (for its next lease) and the .local address.
     Bridge &bridge_;
     const ModuleHostname &hostname_;
+    WebAccess webAccess_;
     ScpiWebSocket webScpi_;
     LocalName localName_;
     esp_netif_t *sta_ = nullptr, *ap_ = nullptr;
@@ -105,6 +107,7 @@ private:
     char name_[ApNameBytes + 1]{}, ssid_[SsidBytes + 1]{}, password_[PasswordBytes + 1]{};
     char apPassword_[PasswordBytes + 1]{};
     wifi_ap_record_t networks_[Networks]{};
+    uint32_t tcpPolicy_ = 0;
     int listener_ = -1, client_ = -1, dns_ = -1;
 };
 }

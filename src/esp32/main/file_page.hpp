@@ -148,6 +148,7 @@ inline constexpr char FilesScript[] = R"html(
       body: requestBody(path, extra),
       cache: 'no-store'
     });
+    if (window.openoscSessionRequired(response.status)) throw new Error('Sign in required.');
     if (!response.ok) throw new Error(await response.text() || 'File operation failed.');
     return response;
   }
@@ -160,7 +161,11 @@ inline constexpr char FilesScript[] = R"html(
         if (event.lengthComputable) status.textContent = event.loaded === event.total
           ? 'Saving to SPI flash…' : t('Uploading {percent}%…', {percent: Math.floor(event.loaded * 100 / event.total)});
       };
-      xhr.onload = () => xhr.status === 200 ? resolve() : reject(new Error(xhr.responseText || 'Could not save the file.'));
+      xhr.onload = () => {
+        if (window.openoscSessionRequired(xhr.status)) return reject(new Error('Sign in required.'));
+        if (xhr.status === 200) resolve();
+        else reject(new Error(xhr.responseText || 'Could not save the file.'));
+      };
       xhr.onerror = () => reject(new Error('The connection was interrupted.'));
       xhr.send(requestBody(child(name), file ? [file] : []));
     });

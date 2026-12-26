@@ -62,6 +62,16 @@ h3{font-size:.95rem;font-weight:650}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0}
 .row{display:grid;gap:.6rem 1rem;padding:.8rem .9rem;border-top:1px solid var(--line);min-width:0}
 .row:first-child{border-top:0}
+.login{max-width:32rem;padding:.9rem;margin-top:.9rem}
+.login .fields{display:block}
+.login .check{margin-top:.75rem}
+.login>button{margin-top:.75rem}
+.header-signout{display:contents}
+.header-signout button{font-weight:400}
+.password-actions{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.password-actions form{display:contents}
+.check{display:flex;align-items:center;gap:.5rem;white-space:nowrap}
+input[type=checkbox]{width:auto;min-height:auto;accent-color:var(--accent)}
 .fields{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));min-width:0}
 @media(min-width:42rem){.frame{padding:0 1.25rem 2.5rem}}
 @container(min-width:39.5rem){
@@ -101,7 +111,9 @@ progress{width:100%;height:.5rem;accent-color:var(--accent)}
 <div class="brand"><a href="/">OpenOSC</a><h1>Wireless Module</h1></div>
 )html";
 inline constexpr char HeadEnd[] = R"html(<a class="github" href="https://github.com/bve/OpenOSC" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-</header>
+)html";
+inline constexpr char HeaderSignOut[] = R"html(<form class="header-signout" method="post" action="/logout"><button class="quiet">Sign out</button></form>)html";
+inline constexpr char HeaderEnd[] = R"html(</header>
 )html";
 inline constexpr char NavigationScript[] = R"html(
 <script>
@@ -148,7 +160,7 @@ inline constexpr char NavigationScript[] = R"html(
 </script>
 )html";
 
-inline esp_err_t begin(httpd_req_t *req) {
+inline esp_err_t begin(httpd_req_t *req, bool showSignOut = false) {
 #if OPENOSC_WEB_I18N
     // Before the first chunk: sending it purges the request headers (the cookie and Accept-Language).
     const auto &language = i18n::requestLanguage(req);
@@ -159,7 +171,9 @@ inline esp_err_t begin(httpd_req_t *req) {
 #if OPENOSC_WEB_I18N
     if (i18n::selector(req, language) != ESP_OK) return ESP_FAIL;
 #endif
-    if (httpd_resp_sendstr_chunk(req, HeadEnd) != ESP_OK) return ESP_FAIL;
+    if (httpd_resp_sendstr_chunk(req, HeadEnd) != ESP_OK ||
+        (showSignOut && httpd_resp_sendstr_chunk(req, HeaderSignOut) != ESP_OK) ||
+        httpd_resp_sendstr_chunk(req, HeaderEnd) != ESP_OK) return ESP_FAIL;
 #if OPENOSC_WEB_I18N
     return i18n::script(req, language);
 #else
@@ -171,12 +185,13 @@ inline esp_err_t end(httpd_req_t *req) {
     return httpd_resp_sendstr_chunk(req, nullptr);
 }
 // A refused request, as a page in the chosen language instead of a bare text body.
-inline esp_err_t fail(httpd_req_t *req, const char *status, const char *message) {
+inline esp_err_t fail(httpd_req_t *req, const char *status, const char *message,
+                      const char *destination = "/") {
     char content[496];
     const int size = std::snprintf(content, sizeof content,
         "<main><div class=\"panel note\" role=\"alert\"><h3>Error</h3><p class=\"hint\">%s</p>"
-        "<a class=\"button\" href=\"/\">Back to settings</a></div></main>",
-        message);
+        "<a class=\"button\" href=\"%s\">Back to settings</a></div></main>",
+        message, destination);
     if (size < 0 || size >= int(sizeof content)) return ESP_FAIL;
     httpd_resp_set_status(req, status);
     if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, content) != ESP_OK) return ESP_FAIL;
