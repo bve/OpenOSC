@@ -249,7 +249,8 @@ esp_err_t Portal::login(httpd_req_t *req) {
     char form[3 * WebAccess::PasswordBytes + 64], password[WebAccess::PasswordBytes + 1]{}, shape[2]{}, stay[2]{};
     if (!readForm(req, form, sizeof form) || !field(form, "password", password, sizeof password))
         return web::signInPage(req, 'a', "400 Bad Request", "Enter the web password.");
-    const char target = field(form, "target", shape, sizeof shape) && (shape[0] == 'p' || shape[0] == 'd') ? shape[0] : 'a';
+    const bool knownTarget = field(form, "target", shape, sizeof shape) && shape[0] && std::strchr("pdnsuf", shape[0]);
+    const char target = knownTarget ? shape[0] : 'a';
     const bool persistent = field(form, "persistent", stay, sizeof stay) && stay[0] == '1';
     WebAccess::Cookie cookie;
     const auto result = access.login(password, persistent, cookie);

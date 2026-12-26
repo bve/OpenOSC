@@ -12,6 +12,10 @@ inline const char *loginDestination(char target) {
     case 'p': return "/panel/";
     case 'd': return "/panel/download";
 #endif
+    case 'n': return "/#network";
+    case 's': return "/#services";
+    case 'u': return "/#firmware";
+    case 'f': return "/#files";
     default: return "/";
     }
 }
@@ -41,6 +45,15 @@ inline esp_err_t signInPage(httpd_req_t *req, char target, const char *status, c
                      httpd_resp_sendstr_chunk(req, message) != ESP_OK ||
                      httpd_resp_sendstr_chunk(req, "</p>") != ESP_OK)) ||
         httpd_resp_sendstr_chunk(req, "<button>Sign in</button></form></main>") != ESP_OK) return ESP_FAIL;
+    if (httpd_resp_sendstr_chunk(req, R"html(
+<script>
+(() => {
+  const target = document.querySelector('form[action="/login"] input[name="target"]');
+  const section = {'#network':'n', '#services':'s', '#firmware':'u', '#files':'f'};
+  if (target.value === 'a' && Object.hasOwn(section, location.hash)) target.value = section[location.hash];
+})();
+</script>
+)html") != ESP_OK) return ESP_FAIL;
     return end(req);
 }
 
