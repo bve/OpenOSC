@@ -8,6 +8,7 @@
 #include "web_network.hpp"
 #include "web_page.hpp"
 #include "web_layout.hpp"
+#include "web_access_storage.hpp"
 #include "wifi_settings.hpp"
 #include "target.hpp"
 #include "driver/gpio.h"
@@ -31,12 +32,19 @@ constexpr char Page[] = R"html(
 <h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Update</h2>
 <p class="hint">After an interrupted update, reconnect to the same Wi-Fi network and upload the module application again from this page.</p>
 )html";
-esp_err_t recoveryPage(httpd_req_t *req, bool unsafeTable) {
+esp_err_t recoveryPage(httpd_req_t *req, bool unsafeTable, bool forced) {
     if (unsafeTable)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Partition table verification failed. Follow the Wireless Module USB installation instructions.");
     if (web::begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, Page) != ESP_OK ||
-        ota::updateControls(req, false) != ESP_OK || httpd_resp_sendstr_chunk(req, "</section></main>") != ESP_OK)
+        ota::updateControls(req, false) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
+        (forced && httpd_resp_sendstr_chunk(req, R"html(
+<form class="panel row" method="post" action="/reset-web-password">
+<div><h3>Web UI password</h3><p class="hint">Clear the application password and sign out all browsers.</p></div>
+<button>Clear web password</button>
+</form>
+)html") != ESP_OK) || httpd_resp_sendstr_chunk(req, "</main>") != ESP_OK)
         return ESP_FAIL;
     return web::end(req);
 }
@@ -84,7 +92,8 @@ public:
         config.stack_size = 6144;
         if (httpd_start(&server_, &config) != ESP_OK) return false;
         return route("/", HTTP_GET) && route("/update/status", HTTP_GET) &&
-               route("/firmware", HTTP_POST) && route("/boot", HTTP_POST);
+               route("/firmware", HTTP_POST) && route("/boot", HTTP_POST) &&
+               (!forcedRecovery_ || route("/reset-web-password", HTTP_POST));
     }
     void recoverFromStartupFailure() {
         if (unsafeTable_) return;
@@ -161,13 +170,29 @@ private:
         const std::string_view uri(req->uri);
         const auto path = uri.substr(0, uri.find('?'));
         if (req->method == HTTP_GET)
-            return path != "/" ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
+            return path != "/" ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_, forcedRecovery_);
         if (!httpSameOrigin(req)) {
             httpd_resp_set_status(req, "403 Forbidden");
             httpd_resp_sendstr(req, "A matching Origin header is required.");
             return ESP_FAIL; // Close the connection without consuming the POST body.
         }
-        if (unsafeTable_) return recoveryPage(req, true);
+        if (unsafeTable_) return recoveryPage(req, true, forcedRecovery_);
+        if (path == "/reset-web-password" && forcedRecovery_) {
+            if (req->content_len) {
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unexpected request body.");
+                return ESP_FAIL;
+            }
+            nvs_handle_t nvs;
+            if (nvs_open(SettingsNamespace, NVS_READWRITE, &nvs) != ESP_OK)
+                return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not open settings.");
+            const bool cleared = clearWebCredentials(nvs);
+            nvs_close(nvs);
+            if (!cleared)
+                return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not clear the web password.");
+            httpd_resp_set_status(req, "303 See Other");
+            httpd_resp_set_hdr(req, "Location", "/");
+            return httpd_resp_send(req, nullptr, 0);
+        }
         if (busy_.exchange(true)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Update already in progress.");
         const bool upload = path == "/firmware";
         const auto result = upload && ota::uploadApplication(req) != ESP_OK ? ESP_FAIL :
