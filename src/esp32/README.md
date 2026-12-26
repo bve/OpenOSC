@@ -9,8 +9,9 @@ This ESP-IDF project runs on the ESP32-C3 SuperMini and the ESP32-S3 SuperMini. 
 | ESP32-C6 (DFRobot Beetle ESP32-C6) | `OpenOSC-ESP32-C6-vX.Y.Z.zip` | ESP32-C6 | 4 MiB embedded flash |
 
 The ESP32-S3 images leave any PSRAM unused and run the application on one core. Each module accepts only application and Recovery images built for its own chip.
-The ESP32-C6 images use their own partition table, `partitions_esp32c6.csv`, with a larger Recovery partition than the C3 and S3 share in `partitions.csv`. The ESP32-C6 is tested on the DFRobot Beetle ESP32-C6 with the ZT706S; the OpenOSC Panel build for it is not tested.
+The ESP32-C6 images use their own partition table, `partitions_esp32c6.csv`, with a larger Recovery partition than the C3 and S3 share in `partitions.csv`. The ESP32-C6, including its Panel build, is tested on the DFRobot Beetle ESP32-C6 with the ZT706S.
 
+The ESP32-C6 is not part of the default build or release. Build it on request with `python3 scripts/build_firmware.py --esp32-only --esp32-target esp32c6`; add `--panel` for the Panel build.
 ## Wiring
 
 | ESP32-C3 SuperMini | ESP32-S3 SuperMini | ZT703S / ZT706S | Direction |
