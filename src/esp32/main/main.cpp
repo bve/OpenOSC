@@ -8,6 +8,8 @@
 #include "openosc/companion/protocol.hpp"
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "bootloader_random.h"
+#include "esp_random.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
@@ -102,6 +104,10 @@ public:
         sleep();
     }
     [[noreturn]] void run(Mode resume, bool developmentBoot) {
+        // Seed the link IDs from ADC noise before Wi-Fi or Bluetooth can start.
+        bootloader_random_enable();
+        files_.seedLinkSessions(esp_random());
+        bootloader_random_disable();
         remote_.initialize();
         const auto boot = milliseconds();
         uint32_t reconnectAt = boot;
@@ -426,6 +432,7 @@ private:
         bool ok = true;
         switch (r.command) {
         case Command::Hello:
+            files_.instrumentHello();
             bridge_.close();
             buzzer_.stop();
             network_.clearDevelopmentAccess();

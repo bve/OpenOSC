@@ -81,6 +81,13 @@ esp_err_t error(httpd_req_t *req, Status result) {
     return httpd_resp_sendstr(req, message);
 }
 
+esp_err_t sendLinkSession(httpd_req_t *req, unsigned session) {
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%08x", session);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, text);
+}
+
 esp_err_t list(httpd_req_t *req, Session &session) {
     const auto opened = session.call(Operation::List);
     if (opened != Status::Ok) return error(req, opened);
@@ -165,6 +172,8 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
     char action[16];
     if (httpd_req_get_hdr_value_str(req, "X-OpenOSC-Operation", action, sizeof action) != ESP_OK)
         return error(req, Status::Invalid);
+    if (!std::strcmp(action, "link"))
+        return req->content_len ? error(req, Status::Invalid) : sendLinkSession(req, mailbox.linkSession());
     Session session(mailbox);
     size_t left = req->content_len;
     if (const auto result = session.path(req, left, 0); result != Status::Ok) return error(req, result);
@@ -173,12 +182,13 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
     Status result = Status::Invalid;
     if (!std::strcmp(action, "upload")) result = upload(req, session, left);
     else if (!left && !std::strcmp(action, "check-install")) {
+        const auto linkSession = mailbox.linkSession();
         result = session.call(Operation::CheckInstall);
         if (result == Status::Ok) {
             if (session.reply().size != 6) return error(req, Status::Io);
             char response[48];
-            std::snprintf(response, sizeof response, "{\"ticket\":%u}",
-                          unsigned(get32(session.reply().data + 2)));
+            std::snprintf(response, sizeof response, "{\"link\":\"0x%08x\",\"ticket\":%u}",
+                          linkSession, unsigned(get32(session.reply().data + 2)));
             httpd_resp_set_type(req, "application/json");
             httpd_resp_set_hdr(req, "Cache-Control", "no-store");
             return httpd_resp_sendstr(req, response);

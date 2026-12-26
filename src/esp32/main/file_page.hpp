@@ -166,8 +166,9 @@ inline constexpr char FilesScript[] = R"html(
     const response = await fetch('/files', {
       method: 'POST',
       headers: {'X-OpenOSC-Operation': operation},
-      body: requestBody(path, extra),
-      cache: 'no-store'
+      body: path ? requestBody(path, extra) : undefined,
+      cache: 'no-store',
+      signal: operation === 'link' ? AbortSignal.timeout?.(4000) : undefined
     });
     if (!response.ok) {
       const error = new Error(await response.text() || 'File operation failed.');
@@ -434,8 +435,8 @@ inline constexpr char FilesScript[] = R"html(
   installDialog.addEventListener('close', () => {
     if (installDialog.returnValue !== 'install' || !installPath) return;
     perform('Checking firmware…', async () => {
-      const {ticket} = await (await command('check-install', installPath)).json();
-      if (!Number.isInteger(ticket) || ticket < 1 || ticket > 0xffffffff)
+      const {link: previousLink, ticket} = await (await command('check-install', installPath)).json();
+      if (!/^0x[0-9a-f]{8}$/.test(previousLink) || !Number.isInteger(ticket) || ticket < 1 || ticket > 0xffffffff)
         throw new Error('The instrument did not return a valid install confirmation.');
       const confirmation = new Uint8Array(4);
       new DataView(confirmation.buffer).setUint32(0, ticket, true);
@@ -446,7 +447,21 @@ inline constexpr char FilesScript[] = R"html(
         if (error.status) throw error;
       }
       status.textContent = accepted ? 'Firmware accepted. The instrument is restarting to install the update…'
-        : 'The install reply was interrupted. Check the instrument for the update status.';
+        : 'The install reply was interrupted. Waiting for the instrument to reconnect…';
+      const deadline = Date.now() + 120000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          const current = await (await command('link')).text();
+          if (/^0x[0-9a-f]{8}$/.test(current) && current !== '0x00000000' && current !== previousLink) {
+            status.textContent = 'The instrument is back online.';
+            return;
+          }
+        } catch {
+          // The module can briefly leave the network during the instrument restart.
+        }
+      }
+      status.textContent = 'The instrument has not reconnected yet. Check the instrument for the update status.';
     });
   });
   function uploadFiles(files) {

@@ -14,6 +14,13 @@ public:
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
     void online(bool value) { online_ = value; }
+    void seedLinkSessions(unsigned seed) { nextLinkSession_ = seed; }
+    void instrumentHello() {
+        // Zero means the instrument has yet to send a Hello.
+        if (!nextLinkSession_) ++nextLinkSession_;
+        linkSession_.store(nextLinkSession_++);
+    }
+    unsigned linkSession() const { return linkSession_.load(); }
     bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply) {
         if (!online_ || (op != files::Operation::Write && size > files::Chunk)) return false;
         {
@@ -84,6 +91,8 @@ private:
     StaticSemaphore_t storage_{};
     SemaphoreHandle_t mutex_;
     std::atomic<bool> online_{false}, active_{false};
+    std::atomic<unsigned> linkSession_{0};
+    unsigned nextLinkSession_ = 0;
     Frame request_{}, reply_{};
     const uint8_t *next_ = nullptr;
     unsigned remaining_ = 0;
