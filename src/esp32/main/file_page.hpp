@@ -10,6 +10,7 @@ inline constexpr char FilesPage[] = R"html(
 .file-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
 .file-actions button{min-height:40px;padding:.3rem .6rem}
 .tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;padding:.6rem .9rem}
+#files .browser[data-file-drop]{outline:2px dashed var(--accent);outline-offset:-2px}
 .tools button{min-height:42px}
 @container(min-width:39.5rem){.tools{display:flex}.tools .quiet:last-of-type{margin-left:auto}}
 #file-path{gap:0;padding:.55rem .9rem;border-bottom:1px solid var(--line);font-size:.9rem}
@@ -113,6 +114,7 @@ inline constexpr char FilesScript[] = R"html(
 <script>
 (() => {
   const root = document.querySelector('#files');
+  const browser = root.querySelector('.browser');
   const list = root.querySelector('#file-list');
   const tree = root.querySelector('#file-tree');
   const pathBar = root.querySelector('#file-path');
@@ -416,6 +418,22 @@ inline constexpr char FilesScript[] = R"html(
     const files = [...chooser.files];
     chooser.value = '';
     uploadFiles(files);
+  });
+  browser.addEventListener('dragover', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    const allowed = !busy && initialized;
+    event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+    browser.toggleAttribute('data-file-drop', allowed);
+  });
+  browser.addEventListener('dragleave', event => {
+    if (!browser.contains(event.relatedTarget)) browser.removeAttribute('data-file-drop');
+  });
+  browser.addEventListener('drop', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    browser.removeAttribute('data-file-drop');
+    uploadFiles([...event.dataTransfer.files]);
   });
   showTree();
   window.addEventListener('openosc:section', event => {
