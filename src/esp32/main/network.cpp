@@ -37,6 +37,24 @@ int bound(int type, uint16_t port) {
         release(fd);
     return fd;
 }
+int scpiListener() {
+#if CONFIG_LWIP_IPV6
+    int fd = socket(AF_INET6, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    sockaddr_in6 address{};
+    address.sin6_family = AF_INET6;
+    address.sin6_port = htons(ScpiPort);
+    const int yes = 1, no = 0;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+    if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof no) != 0 ||
+        fcntl(fd, F_SETFL, O_NONBLOCK) != 0 ||
+        bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0) release(fd);
+    return fd;
+#else
+    return bound(SOCK_STREAM, ScpiPort);
+#endif
+}
+
 bool retry() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 
 void configureClientSocket(int fd) {
@@ -401,7 +419,7 @@ void Network::offerDns(uint32_t ip) {
 void Network::serveTcp(uint32_t now) {
     using Owner = Bridge::Owner;
     if (listener_ < 0) {
-        listener_ = bound(SOCK_STREAM, debug_ ? SwdPort : ScpiPort);
+        listener_ = debug_ ? bound(SOCK_STREAM, SwdPort) : scpiListener();
         if (listener_ >= 0 && listen(listener_, 1) != 0) release(listener_);
     }
     if (client_ < 0 && listener_ >= 0) {

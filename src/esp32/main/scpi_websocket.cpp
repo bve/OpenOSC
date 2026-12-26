@@ -17,8 +17,21 @@ bool allowedOrigin(httpd_req_t *req, uint32_t ipv4, const ScpiTrustedHosts &trus
     if (!httpd_req_get_hdr_value_len(req, "Origin")) return true;
     char origin[sizeof "http://" + 253];
     if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin) != ESP_OK) return false;
-    return !std::strcmp(origin, "https://fyfar.github.io") || hostname.matchesHttpOrigin(origin, ipv4) ||
-           trustedHosts.allows(origin);
+    if (!std::strcmp(origin, "https://fyfar.github.io") || hostname.matchesHttpOrigin(origin, ipv4) ||
+        trustedHosts.allows(origin)) return true;
+#if CONFIG_LWIP_IPV6
+    const size_t length = std::strlen(origin);
+    if (length < 10 || std::strncmp(origin, "http://[", 8) || origin[length - 1] != ']') return false;
+    origin[length - 1] = 0;
+    in6_addr address{};
+    sockaddr_in6 local{};
+    socklen_t size = sizeof local;
+    return inet_pton(AF_INET6, origin + 8, &address) == 1 &&
+           getsockname(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr *>(&local), &size) == 0 &&
+           local.sin6_family == AF_INET6 && std::memcmp(&address, &local.sin6_addr, sizeof address) == 0;
+#else
+    return false;
+#endif
 }
 
 esp_err_t reject(httpd_req_t *req, const char *status, const char *reason) {
