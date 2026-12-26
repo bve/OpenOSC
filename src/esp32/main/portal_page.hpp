@@ -47,9 +47,10 @@ inline constexpr char PowerStart[] = R"html(
 <button>Connect</button>
 </form>
 <form class="row" method="post" action="/ap-password">
-<div><h3>Access point</h3><p class="hint">Reconnect with the new password after saving.</p></div>
-<div class="fields"><label>Access point password <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required></label></div>
-<button>Save password</button>
+<div><h3>Access point</h3><p class="hint">Reconnect with the new password after saving.</p><p class="hint">Default: 12345678</p></div>
+<div class="fields"><label>Access point password <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required></label>
+</div>
+<button>Save AP password</button>
 </form>
 )html";
 // What Hostname::normalize takes, as the form's hint for a refused pattern and as the refusal's text.
