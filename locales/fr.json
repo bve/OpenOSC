@@ -706,6 +706,7 @@
         "msg_companion_off": "Module aux. inactif",
         "msg_companion_pins_or_clock_unavailable": "Broches ou horloge aux. indisponibles",
         "msg_waking_the_companion": "Réveil module aux.",
+        "msg_reconnecting_the_companion": "Reconnexion du module sans fil…",
         "msg_utc_synchronized": "UTC synchronisé",
         "msg_waiting_for_network_or_browser_time": "Attente heure réseau ou navigateur",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD actif sur Wi-Fi / Bluetooth",

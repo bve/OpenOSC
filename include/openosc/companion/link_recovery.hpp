@@ -11,7 +11,7 @@ namespace openosc::companion {
 // answered for StableMs after the last of them, or when the user starts the link.
 class LinkRecovery {
 public:
-    static constexpr unsigned Attempts = 3;
+    static constexpr unsigned Attempts = 4;
     static constexpr uint32_t StableMs = 30000;
     // An ordinary request expired in On: true when the link restarts.
     bool expired(Command command, uint32_t now) {
@@ -19,6 +19,10 @@ public:
     }
     // Hello expired while starting: true when the link restarts again.
     bool helloExpired(uint32_t now) { return restarting_ && restart(now); }
+    bool wakeDue(uint32_t now) const {
+        // Wait 1, 3, 5, and 7 seconds before the successive wake pulses.
+        return !restarting_ || uint32_t(now - restartedAt_) >= (2 * used_ - 1) * 1000u;
+    }
     // A reply while On.
     void replied(uint32_t now) {
         restarting_ = false;

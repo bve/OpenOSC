@@ -796,6 +796,7 @@
         "msg_companion_off": "Модуль вимкнено",
         "msg_companion_pins_or_clock_unavailable": "Виводи або такт модуля недоступні",
         "msg_waking_the_companion": "Пробудження модуля",
+        "msg_reconnecting_the_companion": "Повторне підключення до бездротового модуля…",
         "msg_utc_synchronized": "UTC синхронізовано",
         "msg_waiting_for_network_or_browser_time": "Очікування часу від мережі або браузера",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD активний через Wi-Fi / Bluetooth",

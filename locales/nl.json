@@ -684,6 +684,7 @@
         "msg_companion_off": "Companion uit",
         "msg_companion_pins_or_clock_unavailable": "Companion-pinnen of klok niet beschikbaar",
         "msg_waking_the_companion": "Companion wordt gewekt",
+        "msg_reconnecting_the_companion": "Draadloze module opnieuw verbinden…",
         "msg_utc_synchronized": "UTC gesynchroniseerd",
         "msg_waiting_for_network_or_browser_time": "Wachten op netwerk- of browsertijd",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD actief op Wi-Fi / Bluetooth",

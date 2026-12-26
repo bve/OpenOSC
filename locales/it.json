@@ -651,6 +651,7 @@
         "msg_companion_off": "Companion off",
         "msg_companion_pins_or_clock_unavailable": "Pin o clock del companion non disponibili",
         "msg_waking_the_companion": "Riattivazione del companion",
+        "msg_reconnecting_the_companion": "Riconnessione al modulo wireless…",
         "msg_utc_synchronized": "UTC sincronizzato",
         "msg_waiting_for_network_or_browser_time": "In attesa dell'ora di rete o del browser",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD attivo su Wi-Fi / Bluetooth",

@@ -62,7 +62,8 @@ bool Link::autoClockDue(uint32_t now) const {
 }
 bool Link::workDue(uint32_t now) const {
     if (state_ == State::Off || state_ == State::Unavailable || state_ == State::Debug) return false;
-    if (wakePending_ || pulsing_) return true;
+    if (wakePending_) return state_ == State::Stopping || recovery_.wakeDue(now);
+    if (pulsing_) return true;
     if (pending_ != Command{}) return transferActive_ || retry_.due(now) || retry_.expired(now);
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
@@ -595,6 +596,7 @@ void Link::expire(uint32_t now, InstrumentUsb &usb) {
 void Link::restart(InstrumentUsb &usb) {
     finish(usb, State::Off);
     begin();
+    notice_ = TextId::MsgReconnectingTheCompanion;
 }
 // The next request carries the reject flag, which ends the module's session (its client sees the
 // connection close and can connect again); the engine drops what it had for that session.
@@ -673,8 +675,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         if (state_ == State::Stopping && !powerOff_) { finish(usb, State::Off, TextId::MsgCompanionOff); return; }
     }
     if (wakePending_) {
-        wakePending_ = false;
         if (state_ == State::Stopping && !powerOff_) { finish(usb, State::Off); return; }
+        if (state_ != State::Stopping && !recovery_.wakeDue(now)) return;
+        wakePending_ = false;
         if (!uart_.open()) { finish(usb, State::Unavailable, TextId::MsgCompanionPinsOrClockUnavailable); return; }
         uart_.wake(true);
         pulsing_ = true;
