@@ -69,7 +69,7 @@ text-align:left;overflow-wrap:anywhere;max-width:100%}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:0;width:min(25rem,calc(100% - 1.5rem))}
 dialog form{display:grid;gap:.7rem;padding:1rem}
 dialog::backdrop{background:#070b0fcc}
-#file-dialog-note{overflow-wrap:anywhere;color:var(--ink);font-weight:600}
+#file-dialog-note,#file-install-image{overflow-wrap:anywhere;color:var(--ink);font-weight:600}
 </style>
 <section id="files" aria-labelledby="files-heading">
 <h2 id="files-heading">Files · SPI flash</h2>
@@ -108,6 +108,18 @@ dialog::backdrop{background:#070b0fcc}
     </div>
   </form>
 </dialog>
+<dialog id="file-install-dialog" aria-labelledby="file-install-title">
+  <form method="dialog">
+    <h3 id="file-install-title">Install instrument firmware</h3>
+    <p id="file-install-image" translate="no"></p>
+    <p class="hint" id="file-install-ready">The instrument will restart into Recovery to install the selected image. Keep it powered until installation finishes.</p>
+    <p class="hint" id="file-install-too-long" hidden></p>
+    <div class="file-actions">
+      <button value="install">Install</button>
+      <button value="cancel" class="quiet" formnovalidate autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
 </section>
 )html";
 inline constexpr char FilesScript[] = R"html(
@@ -121,6 +133,9 @@ inline constexpr char FilesScript[] = R"html(
   const status = root.querySelector('#file-status');
   const chooser = root.querySelector('#file-upload');
   const dialog = root.querySelector('#file-dialog');
+  const installDialog = root.querySelector('#file-install-dialog');
+  const installImage = root.querySelector('#file-install-image');
+  const installButton = installDialog.querySelector('button[value="install"]');
   const nameInput = root.querySelector('#file-name');
   const encoder = new TextEncoder();
   const home = '/';
@@ -133,6 +148,7 @@ inline constexpr char FilesScript[] = R"html(
   let initialized = false;
   let dialogAction;
   let selection;
+  let installPath;
 
   const join = (parent, name) => parent === home ? home + name : parent + '/' + name;
   const child = name => join(folder, name);
@@ -301,10 +317,18 @@ inline constexpr char FilesScript[] = R"html(
       const row = document.createElement('li');
       const identity = document.createElement('div');
       identity.className = 'entry-identity';
-      const label = directory
-        ? button(name, () => openFolder(child(name)), 'entry-name')
-        : document.createElement('span');
-      if (!directory) { label.textContent = name; label.className = 'entry-file'; }
+      const canInstall = !directory && path.toLowerCase() === '/openosc/update' &&
+        /\.osc$/i.test(name) && name.length > 4;
+      const label = document.createElement(directory || canInstall ? 'button' : 'span');
+      label.textContent = name;
+      label.className = directory || canInstall ? 'entry-name' : 'entry-file';
+      if (directory || canInstall) label.type = 'button';
+      if (directory) label.addEventListener('click', () => openFolder(child(name)));
+      if (canInstall) {
+        label.title = t('Install firmware');
+        label.setAttribute('aria-label', t('Install {name}', {name}));
+        label.addEventListener('click', () => askInstall(join(path, name), name));
+      }
       label.setAttribute('translate', 'no');
       const type = document.createElement('small');
       type.textContent = directory ? '—' : sizeLabel(size);
@@ -390,6 +414,41 @@ inline constexpr char FilesScript[] = R"html(
   root.querySelector('[data-file-action="new"]').addEventListener('click', () => ask('new'));
   root.querySelector('[data-file-action="folder"]').addEventListener('click', () => ask('folder'));
   root.querySelector('[data-file-action="refresh"]').addEventListener('click', () => perform('Loading…', () => browse(folder)));
+  function askInstall(path, name) {
+    if (busy) return;
+    const bytes = encoder.encode(name).length;
+    const tooLong = bytes > 47;
+    installPath = tooLong ? null : path;
+    installImage.textContent = name;
+    root.querySelector('#file-install-ready').hidden = tooLong;
+    const warning = root.querySelector('#file-install-too-long');
+    warning.hidden = !tooLong;
+    warning.textContent = tooLong
+      ? t('The firmware filename must be no longer than 47 bytes. This filename is {bytes} bytes long. Use "Rename" to shorten it first.', {bytes})
+      : '';
+    installButton.hidden = tooLong;
+    installButton.disabled = tooLong;
+    installDialog.returnValue = '';
+    installDialog.showModal();
+  }
+  installDialog.addEventListener('close', () => {
+    if (installDialog.returnValue !== 'install' || !installPath) return;
+    perform('Checking firmware…', async () => {
+      const {ticket} = await (await command('check-install', installPath)).json();
+      if (!Number.isInteger(ticket) || ticket < 1 || ticket > 0xffffffff)
+        throw new Error('The instrument did not return a valid install confirmation.');
+      const confirmation = new Uint8Array(4);
+      new DataView(confirmation.buffer).setUint32(0, ticket, true);
+      let accepted = false;
+      try {
+        accepted = (await command('install', installPath, [confirmation])).status === 200;
+      } catch (error) {
+        if (error.status) throw error;
+      }
+      status.textContent = accepted ? 'Firmware accepted. The instrument is restarting to install the update…'
+        : 'The install reply was interrupted. Check the instrument for the update status.';
+    });
+  });
   function uploadFiles(files) {
     if (!files.length || busy || !initialized) return;
     return perform('Uploading…', async () => {

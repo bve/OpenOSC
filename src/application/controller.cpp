@@ -206,7 +206,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         serviceBootGuard(now);
         usb.poll(now);
 #if defined(__arm__)
-        serviceCompanion(Board::milliseconds(), serialEngine);
+        serviceCompanion(Board::milliseconds(), serialEngine, serialBackend);
 #endif
         serviceUsbAuto(now); // USB controller Auto (GitHub #170): after the poll's host evidence.
 #ifdef OPENOSC_DIAG_MAILBOX

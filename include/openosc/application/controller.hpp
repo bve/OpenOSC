@@ -201,7 +201,7 @@ private:
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
     bool companionSoftKeys(ui::SoftKeys &keys) const; // False: not on the password keyboard.
-    void serviceCompanion(uint32_t now, scpi::Engine &engine);
+    void serviceCompanion(uint32_t now, scpi::Engine &engine, InstrumentBackend &backend);
 #endif
     ui::CalibrationDraft calibrationDraft_;
     // Only one confirmation can be open. Keep its formatted title (gain) or notice (file count) alive.

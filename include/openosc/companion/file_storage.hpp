@@ -2,16 +2,18 @@
 #include "openosc/companion/file_wire.hpp"
 #include "ff.h"
 
+namespace openosc { class InstrumentBackend; }
 namespace openosc::companion {
 class FileStorage {
 public:
     void admission(bool mayModify) { mayModify_ = mayModify; }
     bool expired(uint32_t now) const { return now - activity_ >= 8000; }
     bool close();
-    void answer(const Frame &request, Frame &reply, uint32_t now);
+    void answer(const Frame &request, Frame &reply, uint32_t now, InstrumentBackend &backend);
 private:
     using Status = files::Status;
-    Status perform(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply);
+    Status perform(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply, InstrumentBackend &backend);
+    Status install(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply, InstrumentBackend &backend);
     Status next(Frame &reply);
     Status readName(unsigned offset, Frame &reply) const;
     Status beginUpload(uint32_t bytes);
@@ -25,7 +27,7 @@ private:
     FILINFO entry_{};
     FIL file_{};
 };
-void serviceFileStorage(uint32_t now, bool mounted, bool mayModify);
+void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend);
 bool suspendFileStorage();
 bool releaseFileStorage();
 void answerFileStorage(const Frame &request, Frame &reply, uint32_t now);

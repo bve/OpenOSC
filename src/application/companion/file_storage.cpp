@@ -1,6 +1,9 @@
 #include "openosc/companion/file_storage.hpp"
+#include "openosc/application/scpi_backend.hpp"
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/storage/font_pack_file.hpp"
+#include "openosc/storage/layout.hpp"
+#include "openosc/update/image_file.hpp"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "lvgl.h"
 #include <algorithm>
@@ -47,7 +50,11 @@ bool validPath(const char *path, bool rootAllowed) {
 }
 namespace {
 FileStorage *workspace = nullptr;
-bool ready = false, mayWrite = false;
+InstrumentBackend *installBackend = nullptr;
+bool mayWrite = false;
+// The prepared request must survive the Close between the two HTTP requests.
+char preparedName[InstrumentBackend::UploadNameBytes]{};
+uint32_t preparedAt = 0, installTicket = 0;
 }
 bool releaseFileStorage() {
     if (!workspace) return true;
@@ -58,15 +65,17 @@ bool releaseFileStorage() {
     return closed;
 }
 bool suspendFileStorage() {
-    ready = mayWrite = false;
+    installBackend = nullptr;
+    mayWrite = false;
+    preparedName[0] = 0;
     return releaseFileStorage();
 }
-void serviceFileStorage(uint32_t now, bool mounted, bool mayModify) {
+void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend) {
     if (!mounted) {
         suspendFileStorage();
         return;
     }
-    ready = true;
+    installBackend = &backend;
     mayWrite = mayModify;
     if (workspace && workspace->expired(now)) releaseFileStorage();
 }
@@ -74,12 +83,12 @@ void answerFileStorage(const Frame &request, Frame &reply, uint32_t now) {
     reply = {};
     if (request.size < 3 || !request.data[1]) return;
     // Storage lives in the GUI heap only for an active request or transfer.
-    if (ready && !workspace && request.data[2] == uint8_t(Operation::Path)) {
+    if (installBackend && !workspace && request.data[2] == uint8_t(Operation::Path)) {
         if (void *memory = lv_malloc(sizeof(FileStorage))) workspace = new (memory) FileStorage;
     }
-    if (workspace && ready) {
+    if (workspace && installBackend) {
         workspace->admission(mayWrite);
-        workspace->answer(request, reply, now);
+        workspace->answer(request, reply, now, *installBackend);
         if (request.data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
     } else {
         reply.size = 2;
@@ -105,7 +114,7 @@ bool FileStorage::close() {
     entry_.fname[0] = 0;
     return closed;
 }
-void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now) {
+void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now, InstrumentBackend &backend) {
     // The first byte is the outer link result. The next byte identifies the one queued request.
     reply = {};
     if (request.size < 3 || !request.data[1]) return;
@@ -113,7 +122,7 @@ void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now) {
     reply.data[0] = request.data[1];
     activity_ = now;
     const auto operation = Operation(request.data[2]);
-    reply.data[1] = uint8_t(perform(operation, request.data + 3, request.size - 3, reply));
+    reply.data[1] = uint8_t(perform(operation, request.data + 3, request.size - 3, reply, backend));
 }
 FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
     const size_t length = std::strlen(entry_.fname);
@@ -165,7 +174,41 @@ FileStorage::Status FileStorage::finishUpload() {
     if (result == FR_OK) staged_ = false;
     return status(result);
 }
-FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, Frame &reply) {
+FileStorage::Status FileStorage::install(Operation operation, const uint8_t *data, unsigned size, Frame &reply,
+                                         InstrumentBackend &backend) {
+    const bool checking = operation == Operation::CheckInstall;
+    if (size != (checking ? 0u : 4u)) return Status::Invalid;
+    if (!mayModify_ || openDirectory_ || download_ || upload_ || storage::openReaders) return Status::Busy;
+    const auto length = std::strlen(storage::Layout::Update);
+    const char *path = path_[0];
+    if (strncasecmp(path, storage::Layout::Update, length) || path[length] != '/') return Status::Invalid;
+    const char *name = path + length + 1;
+    if (std::strchr(name, '/') || std::strlen(name) >= sizeof preparedName ||
+        ImageFile::kind(name) != ImageFile::Kind::Package) return Status::Invalid;
+    if (!backend.recoveryInstalls()) return Status::InstallUnsupported;
+    if (!checking && (!preparedName[0] || get32(data) != installTicket ||
+                      activity_ - preparedAt >= 15000 || std::strcmp(name, preparedName))) return Status::Invalid;
+    preparedName[0] = 0;
+    const int result = checking ? backend.checkRecoveryInstall(name) : backend.recoveryInstall(name);
+    switch (result) {
+    case 0:
+        if (checking) {
+            std::strcpy(preparedName, name);
+            preparedAt = activity_;
+            if (!++installTicket) ++installTicket;
+            put32(reply.data + 2, installTicket);
+            reply.size = 6;
+        }
+        return Status::Ok;
+    case -221: return Status::Busy;
+    case -230: return Status::InvalidImage;
+    case -256: return Status::Missing;
+    case -257: return Status::Invalid;
+    default: return Status::Io;
+    }
+}
+FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, Frame &reply,
+                                         InstrumentBackend &backend) {
     if (op == Operation::Close) return Status::Ok;
     if (op == Operation::Path) {
         if (size < 2 || (data[0] & 0x7e) || upload_ || download_ || openDirectory_) return Status::Invalid;
@@ -216,6 +259,7 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         return Status::Ok;
     }
     case Operation::Commit: return size ? Status::Invalid : finishUpload();
+    case Operation::CheckInstall: case Operation::Install: return install(op, data, size, reply, backend);
     case Operation::MakeDirectory: case Operation::Remove: case Operation::Rename:
         if (size || openDirectory_ || download_ || upload_) return Status::Invalid;
         if (!mayModify_ || storage::openReaders) return Status::Busy;

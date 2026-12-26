@@ -78,6 +78,7 @@ public:
     bool waitingForCapture() const { return waitingForCapture_; }
     bool active() const { return state_ == State::On || state_ == State::Starting; }
     bool engaged() const { return state_ != State::Off && state_ != State::Unavailable; }
+    bool fileReplyPending() const { return fileReply_.size != 0; }
     bool needsService(uint32_t now) const { return engaged() || clockDue(now); }
     // Link counters since the instrument started.
     struct Statistics {

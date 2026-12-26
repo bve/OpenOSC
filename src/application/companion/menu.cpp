@@ -6,6 +6,7 @@
 #include "openosc/ui/editors/text_keyboard.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
+#include "openosc/application/scpi_backend.hpp"
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/usb/instrument_usb.hpp"
@@ -404,7 +405,7 @@ bool ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
     keys.keys[3] = {TextId::Back, "", true};
     return true;
 }
-void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
+void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine, InstrumentBackend &backend) {
     auto &link = companion::link();
     if (companionRestore_) { // Boot restore: raise the Wireless Module back to the power it was left at.
         companionRestore_ = false;
@@ -420,12 +421,14 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         !imageReader_.busy() && panel_ != Panel::Images &&
 #else
         !data_.scopeRecording() && !data_.meterLogger().active() && !data_.meterSession().active() &&
-        !imageReader_.busy() && panel_ != Panel::Images && !capturesBrowsing() && !recorder_ && !sessionsBrowsing() && !awgFiles_ && !pluginsBrowsing() &&
+        !imageReader_.busy() && panel_ != Panel::Images && !capturesBrowsing() && !recorder_ && !sessionsBrowsing() &&
+        !awgFiles_ && !pluginsBrowsing() &&
 #endif
-        !upload_.open()); // An SCPI firmware upload owns its .TMP and the name it replaces in /openosc/UPDATE.
+        !upload_.open(), backend);
     now = Board::milliseconds(); // Storage work can precede the first wire poll of a reserved window.
     if (shutdown_ == Shutdown::PowerOff) link.powerOff(now);
-    else if (shutdown_ != Shutdown::None || recoveryPending_) link.stop(true);
+    // Let the module collect a pending file reply until the scheduled Recovery shutdown begins.
+    else if (shutdown_ != Shutdown::None || (recoveryPending_ && !link.fileReplyPending())) link.stop(true);
     auto &menu = rows();
     const auto previous = link.time(menu.now);
     link.poll(now, link.engaged() && data_.companionWindow(link.state() == companion::Link::State::Stopping,

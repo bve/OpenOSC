@@ -32,7 +32,8 @@ public:
         mailbox_.active(false);
     }
     Status call(Operation op, const uint8_t *bytes = nullptr, unsigned size = 0) {
-        if (!mailbox_.call(op, bytes, size, reply_) || reply_.size < 2) return Status::Busy;
+        received_ = mailbox_.call(op, bytes, size, reply_) && reply_.size >= 2;
+        if (!received_) return Status::Busy;
         answered_ = true;
         return Status(reply_.data[1]);
     }
@@ -55,10 +56,11 @@ public:
         return Status::Ok;
     }
     const Frame &reply() const { return reply_; }
+    bool received() const { return received_; }
 private:
     FileMailbox &mailbox_;
     Frame reply_{};
-    bool answered_ = false;
+    bool answered_ = false, received_ = false;
 };
 
 esp_err_t error(httpd_req_t *req, Status result) {
@@ -71,6 +73,8 @@ esp_err_t error(httpd_req_t *req, Status result) {
     case Status::Exists: code = "409 Conflict"; message = "A file or folder already uses this name."; break;
     case Status::Denied: code = "409 Conflict"; message = "The folder must be empty, or the item is read-only."; break;
     case Status::Full: code = "507 Insufficient Storage"; message = "SPI flash is full."; break;
+    case Status::InvalidImage: code = "422 Unprocessable Content"; message = "The file is not a valid firmware image for this instrument."; break;
+    case Status::InstallUnsupported: code = "409 Conflict"; message = "The instrument's Recovery does not support installation on request."; break;
     default: break;
     }
     httpd_resp_set_status(req, code);
@@ -168,7 +172,32 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
     if (!std::strcmp(action, "download") && !left) return download(req, session);
     Status result = Status::Invalid;
     if (!std::strcmp(action, "upload")) result = upload(req, session, left);
-    else if (!std::strcmp(action, "rename")) {
+    else if (!left && !std::strcmp(action, "check-install")) {
+        result = session.call(Operation::CheckInstall);
+        if (result == Status::Ok) {
+            if (session.reply().size != 6) return error(req, Status::Io);
+            char response[48];
+            std::snprintf(response, sizeof response, "{\"ticket\":%u}",
+                          unsigned(get32(session.reply().data + 2)));
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+            return httpd_resp_sendstr(req, response);
+        }
+        if (result == Status::Invalid) {
+            httpd_resp_set_status(req, "400 Bad Request");
+            return httpd_resp_sendstr(req, "Check that the instrument application supports wireless installation. "
+                                           "Hold F2 at startup to install it through Recovery.");
+        }
+    } else if (!std::strcmp(action, "install")) {
+        uint8_t ticket[4];
+        if (left != sizeof ticket || !receive(req, ticket, sizeof ticket)) return error(req, Status::Invalid);
+        result = session.call(Operation::Install, ticket, sizeof ticket);
+        if (!session.received()) {
+            // The request may already have reached the instrument even if its reply was lost.
+            httpd_resp_set_status(req, "202 Accepted");
+            return httpd_resp_send(req, nullptr, 0);
+        }
+    } else if (!std::strcmp(action, "rename")) {
         result = session.path(req, left, 1);
         if (result == Status::Ok) result = left ? Status::Invalid : session.call(Operation::Rename);
     } else if (!left && !std::strcmp(action, "mkdir")) result = session.call(Operation::MakeDirectory);

@@ -107,6 +107,7 @@ public:
     void calibrationAbort() override;
     bool calibrationStatus(CalibrationStatus &) override;
     bool recovery() override;
+    int checkRecoveryInstall(const char *name);
     int recoveryInstall(const char *name) override;
     bool recoveryInstalls() const override;
     int uploadData(const char *name, uint32_t offset, const uint8_t *data, size_t size) override;
