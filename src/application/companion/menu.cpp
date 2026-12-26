@@ -140,7 +140,9 @@ public:
         if (item == Power) {
             static constexpr TextId states[] = {TextId::Off, TextId::CompanionStarting, TextId::On, TextId::CompanionStopping,
                                                 TextId::CompanionNoReply, TextId::CompanionSwd};
-            i18n::copy(out, size, link().waitingForCapture() ? TextId::CompanionWaitingCapture : states[unsigned(link().state()) % 6]);
+            i18n::copy(out, size, link().waitingForCapture() ? TextId::CompanionWaitingCapture
+                                : link().waitingForReply() ? TextId::CompanionNoReply
+                                : states[unsigned(link().state()) % 6]);
         } else if (item == Zone) {
             companion::TimeZone::format(link().zone(), out, size);
         } else if (item == BeeperPitch || item == BeeperDuty) {

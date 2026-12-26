@@ -15,6 +15,7 @@ namespace {
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+constexpr uint32_t ReplyNoticeMs = 500;
 constexpr uint32_t SpeedBackMs = 30000; // Without a missed reply this long, a fallback asks for the next speed again.
 constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
 // A power off's wait for the module: enough for one left at another speed to return to Baud and be asked there.
@@ -203,6 +204,7 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
     if (size) std::memcpy(request.data, data, size);
     outputSize_ = Wire::encode(request, output_);
     pending_ = command;
+    requestStartedAt_ = now;
     autoClockPending_ = autoClock;
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
                      : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
@@ -243,6 +245,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     state_ = next;
     if (next != State::Debug) status_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
+    waitingForReply_ = false;
     busBlocked_ = transferActive_ = powerOff_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
     reject_ = false;
@@ -279,6 +282,10 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     const bool autoClock = autoClockPending_;
     autoClockPending_ = false;
     ++statistics_.replies;
+    if (waitingForReply_) {
+        waitingForReply_ = false;
+        ++revision_;
+    }
     if (state_ == State::On) recovery_.replied(now);
     if (frame.command == Command::Sleep && frame.data[0] == uint8_t(Result::DevelopmentActive)) {
         state_ = State::On;
@@ -524,6 +531,12 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
         missed(now); // Keep the sequence and payload until the receiver acknowledges them.
     }
     if (retry_.expired(now)) { expire(now, usb); return; }
+    if (state_ == State::On && !waitingForReply_ &&
+        (pending_ == Command::Status || pending_ == Command::Exchange) &&
+        uint32_t(now - requestStartedAt_) >= ReplyNoticeMs) {
+        waitingForReply_ = true;
+        ++revision_;
+    }
     if (!retry_.due(now)) return;
     transferActive_ = transmit(retry_.full(), now);
 }
@@ -650,7 +663,11 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     if (busBlocked_ == busWindow) {
         busBlocked_ = !busWindow;
         if (busBlocked_) blockedAt_ = now;
-        else if (pending_ != Command{}) retry_.pause(now - blockedAt_);
+        else if (pending_ != Command{}) {
+            const uint32_t paused = now - blockedAt_;
+            retry_.pause(paused);
+            requestStartedAt_ += paused;
+        }
     }
     const bool waiting = captureWaitStarved(now);
     if (waitingForCapture_ != waiting) {
