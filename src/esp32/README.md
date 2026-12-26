@@ -150,6 +150,8 @@ complete. Uploading to a name that already exists is rejected. Press **HOLD** be
 uploads or if **Files** stalls while the scope is rolling or waiting for a trigger. At high
 sample rates, file transfers run between acquisitions.
 
+To upload one or more files, select **Upload file** in the destination folder.
+
 To stage a Recovery update, open `/firmware` and use **Upload file** to select the file for your
 instrument model. If the folder is missing, use **New folder** at the flash root to create
 `firmware`. The factory updater expects an uppercase `.ZTK` extension. Enter the

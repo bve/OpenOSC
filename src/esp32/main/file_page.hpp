@@ -79,7 +79,7 @@ dialog::backdrop{background:#070b0fcc}
     <button type="button" data-file-action="folder" class="quiet">New folder</button>
     <button type="button" data-file-action="new" class="quiet">New file</button>
     <button type="button" data-file-action="refresh" class="quiet">Refresh</button>
-    <input id="file-upload" type="file" hidden>
+    <input id="file-upload" type="file" multiple hidden>
   </div>
   <div class="explorer">
     <aside class="folder-pane" aria-label="Folder navigation">
@@ -388,16 +388,34 @@ inline constexpr char FilesScript[] = R"html(
   root.querySelector('[data-file-action="new"]').addEventListener('click', () => ask('new'));
   root.querySelector('[data-file-action="folder"]').addEventListener('click', () => ask('folder'));
   root.querySelector('[data-file-action="refresh"]').addEventListener('click', () => perform('Loading…', () => browse(folder)));
-  root.querySelector('[data-file-action="upload"]').addEventListener('click', () => { if (!busy) chooser.click(); });
-  chooser.addEventListener('change', () => {
-    const file = chooser.files[0];
-    chooser.value = '';
-    if (!file) return;
-    perform('Uploading…', async () => {
-      if (!nameOk(file.name)) throw new Error('This filename is not valid on the SPI flash.');
-      await writeFile(file.name, file);
+  function uploadFiles(files) {
+    if (!files.length || busy || !initialized) return;
+    return perform('Uploading…', async () => {
+      for (const file of files) {
+        if (!nameOk(file.name)) throw new Error('This filename is not valid on the SPI flash.');
+      }
+      let uploaded = 0;
+      try {
+        for (const file of files) {
+          try { await writeFile(file.name, file); }
+          catch (error) { throw new Error(file.name + ' — ' + error.message); }
+          ++uploaded;
+        }
+      } catch (error) {
+        if (uploaded) {
+          try { await browse(folder); }
+          catch { /* Preserve the upload error if the refresh is also interrupted. */ }
+        }
+        throw error;
+      }
       await browse(folder);
     });
+  }
+  root.querySelector('[data-file-action="upload"]').addEventListener('click', () => { if (!busy && initialized) chooser.click(); });
+  chooser.addEventListener('change', () => {
+    const files = [...chooser.files];
+    chooser.value = '';
+    uploadFiles(files);
   });
   showTree();
   window.addEventListener('openosc:section', event => {
