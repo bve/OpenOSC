@@ -12,7 +12,6 @@ namespace openosc::companion {
 namespace {
 using files::Operation;
 using files::Status;
-constexpr char Root[] = "/openosc";
 constexpr char Stage[] = "/openosc/.WEB-UPLOAD.TMP";
 
 Status status(FRESULT result) {
@@ -31,10 +30,9 @@ bool temporary(const char *name) {
     return length >= 4 && !strcasecmp(name + length - 4, ".TMP");
 }
 bool validPath(const char *path, bool rootAllowed) {
-    constexpr unsigned length = sizeof Root - 1;
-    if (std::strncmp(path, Root, length) || (path[length] != 0 && path[length] != '/')) return false;
-    if (!path[length]) return rootAllowed;
-    for (const char *p = path + length + 1; *p;) {
+    if (*path != '/') return false;
+    if (!path[1]) return rootAllowed;
+    for (const char *p = path + 1; *p;) {
         const auto *end = std::strchr(p, '/');
         if (!end) end = p + std::strlen(p);
         if (end == p || size_t(end - p) > FF_MAX_LFN || *p == ' ' ||
@@ -180,8 +178,8 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         path_[slot][offset] = 0;
         return Status::Ok;
     }
-    if (!pathSize_[0] || !validPath(path_[0], op == Operation::List || op == Operation::Next || op == Operation::Name))
-        return Status::Invalid;
+    const bool listing = op == Operation::List || op == Operation::Next || op == Operation::Name;
+    if (!pathSize_[0] || !validPath(path_[0], listing)) return Status::Invalid;
     switch (op) {
     case Operation::List:
         if (size || openDirectory_ || upload_ || download_) return Status::Invalid;

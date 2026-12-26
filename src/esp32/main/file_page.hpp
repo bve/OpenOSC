@@ -121,16 +121,19 @@ inline constexpr char FilesScript[] = R"html(
   const dialog = root.querySelector('#file-dialog');
   const nameInput = root.querySelector('#file-name');
   const encoder = new TextEncoder();
-  const home = '/openosc';
+  const home = '/';
+  const legacyHome = '/openosc';
   const folders = new Map();
   const expanded = new Set([home]);
+  let treeRoot = home;
   let folder = home;
   let busy = false;
   let initialized = false;
   let dialogAction;
   let selection;
 
-  const child = name => folder + '/' + name;
+  const join = (parent, name) => parent === home ? home + name : parent + '/' + name;
+  const child = name => join(folder, name);
   function nameOk(name) {
     return name && name !== '.' && name !== '..' && !/^ |[ .]$/.test(name) &&
       !/[\x00-\x1f/\\:*?"<>|]/.test(name) && !/\.tmp$/i.test(name);
@@ -148,7 +151,11 @@ inline constexpr char FilesScript[] = R"html(
       body: requestBody(path, extra),
       cache: 'no-store'
     });
-    if (!response.ok) throw new Error(await response.text() || 'File operation failed.');
+    if (!response.ok) {
+      const error = new Error(await response.text() || 'File operation failed.');
+      error.status = response.status;
+      throw error;
+    }
     return response;
   }
   function writeFile(name, file) {
@@ -182,9 +189,14 @@ inline constexpr char FilesScript[] = R"html(
   function openFolder(path) { perform('Loading…', () => browse(path)); }
   function showPath() {
     pathBar.replaceChildren();
-    let path = '';
-    for (const component of folder.slice(1).split('/')) {
-      path += '/' + component;
+    let path = treeRoot;
+    const components = folder === treeRoot ? [] : folder.slice(treeRoot.length).replace(/^\//, '').split('/');
+    const rootButton = button(treeRoot === home ? '/' : treeRoot.slice(1), () => openFolder(treeRoot));
+    rootButton.setAttribute('translate', 'no');
+    if (folder === treeRoot) rootButton.setAttribute('aria-current', 'location');
+    pathBar.append(rootButton);
+    for (const component of components) {
+      path = join(path, component);
       const directory = path;
       const item = button(component, () => openFolder(directory));
       item.setAttribute('translate', 'no');
@@ -197,7 +209,7 @@ inline constexpr char FilesScript[] = R"html(
       ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / (1024 * 1024)).toFixed(1) + ' MiB';
   }
   function forgetFolder(path) {
-    for (const name of folders.get(path) || []) forgetFolder(path + '/' + name);
+    for (const name of folders.get(path) || []) forgetFolder(join(path, name));
     folders.delete(path);
     expanded.delete(path);
   }
@@ -206,7 +218,7 @@ inline constexpr char FilesScript[] = R"html(
     entries.sort((a,b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]));
     const directories = new Set(entries.filter(entry => entry[1]).map(entry => entry[0]));
     for (const previous of folders.get(path) || []) {
-      if (!directories.has(previous)) forgetFolder(path + '/' + previous);
+      if (!directories.has(previous)) forgetFolder(join(path, previous));
     }
     folders.set(path, directories);
     return entries;
@@ -244,14 +256,14 @@ inline constexpr char FilesScript[] = R"html(
     branch.append(row);
     if (isOpen && directories?.size) {
       const group = document.createElement('ul');
-      for (const child of directories) group.append(treeBranch(path + '/' + child, child));
+      for (const child of directories) group.append(treeBranch(join(path, child), child));
       branch.append(group);
     }
     return branch;
   }
   function showTree() {
     const current = tree.contains(document.activeElement) ? document.activeElement : null;
-    tree.replaceChildren(treeBranch(home, home.slice(1)));
+    tree.replaceChildren(treeBranch(treeRoot, treeRoot === home ? '/' : treeRoot.slice(1)));
     if (current) {
       const path = current.dataset.path;
       const candidates = [...tree.querySelectorAll('button')].filter(item => item.dataset.path === path);
@@ -260,10 +272,26 @@ inline constexpr char FilesScript[] = R"html(
     }
   }
   async function browse(path) {
-    const entries = await readFolder(path);
+    let entries;
+    try {
+      entries = await readFolder(path);
+    } catch (error) {
+      if (initialized || path !== home || error.status !== 400) throw error;
+      path = legacyHome;
+      entries = await readFolder(path);
+      treeRoot = path;
+    }
+    if (!initialized && path === home) {
+      const entry = entries.find(([name, directory]) => directory && join(home, name).toLowerCase() === legacyHome);
+      if (entry) {
+        path = join(home, entry[0]);
+        entries = await readFolder(path);
+      }
+    }
     folder = path;
-    for (let visible = path; visible.length >= home.length; visible = visible.slice(0, visible.lastIndexOf('/')))
+    for (let visible = path; visible !== treeRoot; visible = visible.slice(0, visible.lastIndexOf('/')) || home)
       expanded.add(visible);
+    expanded.add(treeRoot);
     showPath();
     showTree();
     list.replaceChildren();

@@ -140,13 +140,21 @@ With Development Mode on, use **Services → Start Wireless SWD** in the web adm
 
 ## Browse instrument files
 
-Open **Files** in the web admin to browse the instrument's external SPI flash under `/openosc`.
+Open **Files** in the web admin to browse the instrument's external SPI flash.
+The browser starts in `/openosc` when it exists. Select `/` in the folder tree or path bar
+to browse the whole volume on an instrument application that supports it.
 Expand folders in the tree and select one to see its contents. Use the path above the list to move back up.
-The browser can download, upload, create, rename and delete files. It can also create, rename
-and delete empty folders. An upload uses a temporary file until it is complete. Uploading to a name
-that already exists is rejected. Press **HOLD** before large uploads or if **Files** stalls while
-the scope is rolling or waiting for a trigger. At high sample rates, file transfers run between
-acquisitions.
+Across the volume, the browser can download, upload, create, rename, and delete files. It can also
+create and rename folders, and delete empty folders. An upload uses a temporary file until it is
+complete. Uploading to a name that already exists is rejected. Press **HOLD** before large
+uploads or if **Files** stalls while the scope is rolling or waiting for a trigger. At high
+sample rates, file transfers run between acquisitions.
+
+To stage a Recovery update, open `/firmware` and use **Upload file** to select the file for your
+instrument model. If the folder is missing, use **New folder** at the flash root to create
+`firmware`. The factory updater expects an uppercase `.ZTK` extension. Enter the
+[factory update mode](https://github.com/bve/OpenOSC/wiki/Installation#step-1-install-recovery)
+to install it.
 
 ## Built-in OpenOSC Panel
 
