@@ -118,7 +118,11 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         if (!std::strcmp(req->uri, "/signal")) return web::signalLevels(req, signal_.load());
         return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "application") : settingsPage(req);
     }
-    if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin");
+    if (!httpSameOrigin(req)) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_sendstr(req, "Invalid origin");
+        return ESP_FAIL; // Close the connection without consuming the POST body.
+    }
     if (!std::strcmp(req->uri, "/language")) {
         char form[32], tag[8];
         const auto *language = readForm(req, form, sizeof form) && field(form, "lang", tag, sizeof tag) ? web::i18n::find(tag) : nullptr;

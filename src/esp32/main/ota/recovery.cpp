@@ -159,7 +159,11 @@ private:
     esp_err_t handle(httpd_req_t *req) {
         if (req->method == HTTP_GET)
             return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
-        if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin.");
+        if (!httpSameOrigin(req)) {
+            httpd_resp_set_status(req, "403 Forbidden");
+            httpd_resp_sendstr(req, "A matching Origin header is required.");
+            return ESP_FAIL; // Close the connection without consuming the POST body.
+        }
         if (unsafeTable_) return recoveryPage(req, true);
         if (busy_.exchange(true)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Update already in progress.");
         const bool upload = !std::strcmp(req->uri, "/firmware");
