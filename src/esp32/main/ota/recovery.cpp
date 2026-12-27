@@ -66,6 +66,9 @@ public:
         if (forcedRecovery_) {
             ota::clearWebNetwork();
             handoff_ = {};
+            // The GPIO7 bootloader path clears the OTA selection. Restore a valid
+            // application for the next reset, while continuing to run Recovery now.
+            ota::selectApplication();
         }
         if (handoff_.mode != Mode::Off) {
             const auto layout = ota::expandLegacyPartition();
