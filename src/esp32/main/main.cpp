@@ -245,6 +245,7 @@ public:
                 } else apply(change, now);
                 sleepTimer.activity(now);
             }
+            signal_.linkBaud(linked ? Speeds[speed_] : 0);
             const auto signal = sampleSignal(now);
             network_.poll(now, portal_.updating() || files_.active() ? SignalUnavailable : signal.levels.wifi);
             const auto ip = network_.ipv4();

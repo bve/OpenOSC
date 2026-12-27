@@ -14,6 +14,7 @@ public:
         SignalLevels levels;
         Mode mode = Mode::Off;
         bool bluetooth = false;
+        unsigned linkBaud = 0;
     };
     // The radio state a reading belongs to. A change makes the reading stale at once.
     static uint8_t context(Mode mode, bool connected, bool clients, bool bluetooth, bool central) {
@@ -27,7 +28,12 @@ public:
         return true;
     }
     void store(const Reading &reading) { word_.store(pack(reading), std::memory_order_release); }
-    Reading load() const { return unpack(word_.load(std::memory_order_acquire)); }
+    void linkBaud(unsigned baud) { linkBaud_.store(baud); }
+    Reading load() const {
+        auto reading = unpack(word_.load(std::memory_order_acquire));
+        reading.linkBaud = linkBaud_.load();
+        return reading;
+    }
 
 private:
     static uint32_t pack(const Reading &r) {
@@ -44,6 +50,7 @@ private:
         return r;
     }
     std::atomic<uint32_t> word_{pack({})};
+    std::atomic<unsigned> linkBaud_{0};
     // Owned by the main loop.
     uint32_t sampledAt_ = 0;
     uint8_t context_ = 0;
