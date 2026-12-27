@@ -182,12 +182,40 @@ inline constexpr char FilesScript[] = R"html(
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/files');
       xhr.setRequestHeader('X-OpenOSC-Operation', 'upload');
-      xhr.upload.onprogress = event => {
-        if (event.lengthComputable) status.textContent = event.loaded === event.total
-          ? 'Saving to SPI flash…' : t('Uploading {percent}%…', {percent: Math.floor(event.loaded * 100 / event.total)});
+      const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+      xhr.setRequestHeader('X-Upload-ID', String(id));
+      let finished = false;
+      let loaded = false;
+      let timer;
+      async function poll() {
+        try {
+          const response = await fetch('/files', {
+            method: 'POST', headers: {'X-OpenOSC-Operation': 'progress'},
+            cache: 'no-store', signal: AbortSignal.timeout?.(4000)
+          });
+          const [current, count] = (await response.text()).split(':');
+          const bytes = Number(count);
+          if (!finished && response.ok && current === String(id) && Number.isInteger(bytes) &&
+              bytes >= 0 && bytes <= file.size) {
+            status.textContent = bytes === file.size ? 'Saving to SPI flash…'
+              : t('Uploading {percent}%…', {percent: Math.floor(bytes * 100 / file.size)});
+          }
+        } catch {
+          // A missed poll does not interrupt the upload.
+        }
+        if (!finished) timer = setTimeout(poll, 1000);
+      }
+      xhr.onload = () => {
+        loaded = true;
+        if (xhr.status === 200) resolve();
+        else reject(new Error(xhr.responseText || 'Could not save the file.'));
       };
-      xhr.onload = () => xhr.status === 200 ? resolve() : reject(new Error(xhr.responseText || 'Could not save the file.'));
-      xhr.onerror = () => reject(new Error('The connection was interrupted.'));
+      xhr.onloadend = () => {
+        finished = true;
+        clearTimeout(timer);
+        if (!loaded) reject(new Error('The connection was interrupted.'));
+      };
+      if (file) timer = setTimeout(poll, 1000);
       xhr.send(requestBody(child(name), file ? [file] : []));
     });
   }

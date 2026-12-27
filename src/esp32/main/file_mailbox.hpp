@@ -13,6 +13,7 @@ public:
     FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)) {}
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
+    bool online() const { return online_.load(); }
     void online(bool value) { online_ = value; }
     void seedLinkSessions(unsigned seed) { nextLinkSession_ = seed; }
     void instrumentHello() {

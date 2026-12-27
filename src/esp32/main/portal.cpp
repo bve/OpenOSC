@@ -2,6 +2,7 @@
 #include "http_origin.hpp"
 #include "http_fields.hpp"
 #include "file_portal.hpp"
+#include "watchdog.hpp"
 #include "network_identity.hpp"
 #include "ota/boot.hpp"
 #include "ota/upload.hpp"
@@ -315,8 +316,11 @@ esp_err_t Portal::update(httpd_req_t *req, bool recovery) {
 }
 
 void Portal::poll(bool up, bool swdReady) {
+    if (!up || (server_ && !files_.online())) {
+        stop(false);
+        if (!up || server_) return;
+    }
     swdReady_.store(up && swdReady);
-    if (!up) { stop(); return; }
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/hostname", "/development", "/swd", "/time",
@@ -350,10 +354,15 @@ void Portal::poll(bool up, bool swdReady) {
     httpd_register_err_handler(server_, HTTPD_404_NOT_FOUND, redirect);
     files_.online(true);
 }
-void Portal::stop() {
+void Portal::stop(bool waitForUploads) {
     swdReady_.store(false);
     if (server_) {
-        files_.online(false);
+        if (files_.online()) files_.online(false);
+        if (!waitForUploads && uploadPending()) return;
+        while (uploadPending()) {
+            Watchdog::feed();
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
         httpd_stop(server_);
         server_ = nullptr;
     }

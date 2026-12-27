@@ -1,25 +1,17 @@
 #include "file_portal.hpp"
+#include "portal.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <new>
+#include <sys/socket.h>
 
 namespace openosc::companion {
 namespace {
 using files::Operation;
 using files::Status;
-
-bool receive(httpd_req_t *req, void *out, size_t size) {
-    auto *bytes = static_cast<char *>(out);
-    while (size) {
-        const int got = httpd_req_recv(req, bytes, size);
-        if (got <= 0) return false;
-        size -= got;
-        bytes += got;
-    }
-    return true;
-}
 
 class Session {
 public:
@@ -36,6 +28,17 @@ public:
         if (!received_) return Status::Busy;
         answered_ = true;
         return Status(reply_.data[1]);
+    }
+    bool receive(httpd_req_t *req, void *out, size_t size) const {
+        auto *bytes = static_cast<char *>(out);
+        while (size) {
+            if (!mailbox_.online()) return false;
+            const int got = httpd_req_recv(req, bytes, size);
+            if (got <= 0) return false;
+            size -= got;
+            bytes += got;
+        }
+        return true;
     }
     Status path(httpd_req_t *req, size_t &left, unsigned slot) {
         uint8_t header[2];
@@ -149,6 +152,8 @@ esp_err_t download(httpd_req_t *req, Session &session) {
     }
     return httpd_resp_sendstr_chunk(req, nullptr);
 }
+std::atomic<unsigned> uploadId{0}, acceptedBytes{0};
+std::atomic<unsigned> uploadWorkers{0};
 Status upload(httpd_req_t *req, Session &session, size_t left) {
     constexpr size_t BatchBytes = 1024; // Several wire writes from one HTTP read and mailbox call.
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[std::min(left, BatchBytes)]);
@@ -156,17 +161,30 @@ Status upload(httpd_req_t *req, Session &session, size_t left) {
     uint8_t length[4];
     put32(length, left);
     auto result = session.call(Operation::Upload, length, sizeof length);
+    if (result == Status::Exists) {
+        // Closing with unread request bytes can turn the HTTP 409 into a TCP reset.
+        uint8_t discard[512];
+        while (left) {
+            const auto take = std::min(left, sizeof discard);
+            if (!session.receive(req, discard, take)) return Status::Io;
+            left -= take;
+        }
+        return result;
+    }
     if (result != Status::Ok) return result;
     while (left) {
         const unsigned take = std::min(BatchBytes, left);
-        if (!receive(req, bytes.get(), take)) return Status::Io;
+        if (!session.receive(req, bytes.get(), take)) return Status::Io;
         result = session.call(Operation::Write, bytes.get(), take);
         if (result != Status::Ok) return result;
         left -= take;
+        acceptedBytes.fetch_add(take);
     }
     return session.call(Operation::Commit);
 }
 }
+
+bool uploadPending() { return uploadWorkers.load() != 0; }
 
 esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
     char action[16];
@@ -174,14 +192,85 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
         return error(req, Status::Invalid);
     if (!std::strcmp(action, "link"))
         return req->content_len ? error(req, Status::Invalid) : sendLinkSession(req, mailbox.linkSession());
+    if (!std::strcmp(action, "progress")) {
+        const unsigned id = uploadId.load();
+        if (req->content_len || !id) return error(req, Status::Missing);
+        char text[32];
+        std::snprintf(text, sizeof text, "%u:%u", id, acceptedBytes.load());
+        return httpd_resp_sendstr(req, text);
+    }
+    if (!mailbox.online() || uploadId.load() || mailbox.active()) return error(req, Status::Busy);
+    if (!std::strcmp(action, "upload")) {
+
+        char id[12];
+        unsigned value = 0;
+        const auto header = httpd_req_get_hdr_value_str(req, "X-Upload-ID", id, sizeof id);
+        if (header == ESP_OK) {
+            for (const char *p = id; *p; ++p) {
+                if (*p < '0' || *p > '9') return error(req, Status::Invalid);
+                const unsigned digit = *p - '0';
+                if (value > (UINT32_MAX - digit) / 10) return error(req, Status::Invalid);
+                value = value * 10 + digit;
+            }
+            if (!value) return error(req, Status::Invalid);
+        } else if (header != ESP_ERR_NOT_FOUND) {
+            return error(req, Status::Invalid);
+        }
+        acceptedBytes = 0;
+        uploadId = value;
+        ++uploadWorkers;
+        httpd_req_t *async;
+        if (!mailbox.online() || httpd_req_async_handler_begin(req, &async) != ESP_OK) {
+            uploadId = 0;
+            --uploadWorkers;
+            return error(req, Status::Busy);
+        }
+        mailbox.active(true);
+        if (xTaskCreate([](void *arg) {
+            auto *request = static_cast<httpd_req_t *>(arg);
+            auto &files = static_cast<Portal *>(request->user_ctx)->files();
+            Status result;
+            {
+                Session session(files);
+                size_t left = request->content_len;
+                result = session.path(request, left, 0);
+                if (result == Status::Ok) result = upload(request, session, left);
+                uploadId = 0; // Clear progress before Session releases the file slot.
+            }
+            // The browser can request the next file as soon as it receives the response.
+            if (files.online() && result == Status::Ok) {
+                httpd_resp_sendstr(request, "OK");
+            } else if (files.online() && result == Status::Exists) {
+                error(request, result);
+            } else {
+                if (files.online()) {
+                    httpd_resp_set_hdr(request, "Connection", "close");
+                    error(request, result);
+                }
+                // Leave socket cleanup to the server after relinquishing the async request.
+                shutdown(httpd_req_to_sockfd(request), SHUT_RDWR);
+            }
+            httpd_req_async_handler_complete(request);
+            --uploadWorkers;
+            vTaskDelete(nullptr);
+        }, "file-upload", 6144, async, 5, nullptr) != pdPASS) {
+            httpd_resp_set_hdr(async, "Connection", "close");
+            error(async, Status::Busy);
+            shutdown(httpd_req_to_sockfd(async), SHUT_RDWR);
+            httpd_req_async_handler_complete(async);
+            mailbox.active(false);
+            uploadId = 0;
+            --uploadWorkers;
+        }
+        return ESP_OK;
+    }
     Session session(mailbox);
     size_t left = req->content_len;
     if (const auto result = session.path(req, left, 0); result != Status::Ok) return error(req, result);
     if (!std::strcmp(action, "list") && !left) return list(req, session);
     if (!std::strcmp(action, "download") && !left) return download(req, session);
     Status result = Status::Invalid;
-    if (!std::strcmp(action, "upload")) result = upload(req, session, left);
-    else if (!left && !std::strcmp(action, "check-install")) {
+    if (!left && !std::strcmp(action, "check-install")) {
         const auto linkSession = mailbox.linkSession();
         result = session.call(Operation::CheckInstall);
         if (result == Status::Ok) {
@@ -200,7 +289,7 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
         }
     } else if (!std::strcmp(action, "install")) {
         uint8_t ticket[4];
-        if (left != sizeof ticket || !receive(req, ticket, sizeof ticket)) return error(req, Status::Invalid);
+        if (left != sizeof ticket || !session.receive(req, ticket, sizeof ticket)) return error(req, Status::Invalid);
         result = session.call(Operation::Install, ticket, sizeof ticket);
         if (!session.received()) {
             // The request may already have reached the instrument even if its reply was lost.
