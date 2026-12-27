@@ -275,6 +275,15 @@ public:
         if (++logical_ == 0 || ++position_ == frame_.metadata_.ring) position_ = 0;
         return true;
     }
+    // Advance without reading samples; identical ring and uint32 wrap semantics to next().
+    __attribute__((always_inline)) uint32_t skip(uint32_t count) {
+        if (count > remaining_) count = remaining_;
+        remaining_ -= count;
+        index_ += count;
+        for (uint32_t n=0; n<count; ++n)
+            if (++logical_ == 0 || ++position_ == frame_.metadata_.ring) position_ = 0;
+        return count;
+    }
     // The next n points in order, f(code) for each (fewer once the record ends; returns how many):
     // the same codes, order and bus correction as n calls of next(), with the layout resolved once
     // for the run instead of for every point.
@@ -307,6 +316,31 @@ public:
         else
             loop(n, f, [this, shift](uint32_t p) __attribute__((always_inline)) { return uint8_t(frame_.banks_[0][p] >> shift); });
         return n;
+    }
+    // Select evenly spaced points from a span, maintaining cursor semantics.
+    template <class F> __attribute__((always_inline)) uint32_t sampled(uint32_t span, uint32_t count, F &&f) {
+        if (!count || count > span || span > remaining_) return 0;
+        const auto &m=frame_.metadata_;
+        if (m.interleaveMatch || frame_.split_.active()) {
+            uint32_t phase=0, whole=span/count, fraction=span%count, consumed=0;
+            for (uint32_t i=0; i<count; ++i) {
+                int16_t v; if (!next(v)) return i; f(v); ++consumed;
+                if (i+1<count) { uint32_t step=whole; phase+=fraction; if (phase>=count) {phase-=count; ++step;} skip(step-1); consumed+=step-1; }
+            }
+            skip(span-consumed); return count;
+        }
+        const unsigned shift=8*channel_;
+        if (m.layout==Layout::InterleavedCh1) {
+            const int even=frame_.evenShift_;
+            return sampledLoop(span,count,f,[this](uint32_t p) __attribute__((always_inline)) {
+                const uint32_t w=p>>1; const uint16_t v=frame_.banks_[w&3][w>>2]; return p&1 ? uint8_t(v) : uint8_t(v>>8);
+            },[even](uint8_t v,uint32_t p) __attribute__((always_inline)) { return even && !(p&1) ? InterleaveCorrection::apply(v,even) : v; });
+        }
+        if (m.layout==Layout::FourByteBanks)
+            return sampledLoop(span,count,f,[this](uint32_t p) __attribute__((always_inline)) { return reinterpret_cast<const uint8_t *>(frame_.banks_[p&3])[p>>2]; });
+        if (m.layout==Layout::FourBanks)
+            return sampledLoop(span,count,f,[this,shift](uint32_t p) __attribute__((always_inline)) { return uint8_t(frame_.banks_[p&3][p>>2]>>shift); });
+        return sampledLoop(span,count,f,[this,shift](uint32_t p) __attribute__((always_inline)) { return uint8_t(frame_.banks_[0][p]>>shift); });
     }
     // The next n points reduced into one column (the projection's inner loop): out of line so the
     // reduction keeps its state in registers. Returns the points read.
@@ -342,6 +376,20 @@ private:
                 return uint8_t(split.word(banks, p & 3, p >> 2, laneRing) >> shift);
             });
         }
+    }
+    template <class F, class Read, class Fix = AsCaptured>
+    __attribute__((always_inline)) uint32_t sampledLoop(uint32_t span,uint32_t count,F &f,Read read,Fix fix = {}) {
+        uint32_t phase=0, consumed=0;
+        const uint32_t whole=span/count, fraction=span%count;
+        for (uint32_t i=0; i<count; ++i) {
+            const uint8_t raw=read(position_);
+            const uint8_t code=__builtin_expect(AdcBusGlitch::suspect(raw),0) ? frame_.resolveGlitch(channel_,index_,raw) : fix(raw,position_);
+            f(int16_t(code<128 ? code : int16_t(code)-256));
+            skip(1); ++consumed;
+            if (i+1<count) { uint32_t step=whole; phase+=fraction; if (phase>=count) {phase-=count; ++step;} skip(step-1); consumed+=step-1; }
+        }
+        skip(span-consumed);
+        return count;
     }
     // read(position): the captured byte; fix(raw, position): the record's correction of it.
     template <class F, class Read, class Fix = AsCaptured>

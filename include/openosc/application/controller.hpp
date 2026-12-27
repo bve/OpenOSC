@@ -451,6 +451,8 @@ private:
     void dataKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated);
     void displayData(uint32_t now);
     void plotKeys(uint32_t keys, uint32_t now, bool fine);
+    bool askCvbsSetup(unsigned row);
+    void cvbsSetupKeys(uint32_t keys, uint32_t now);
     void scopeKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated);
     void meterKeys(uint32_t keys, uint32_t now);
     void meterTrendSpan(unsigned index); // Up/Down on the DMM screen: the longer window kept in the GUI heap (GitHub #515).
@@ -672,7 +674,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterQc, QcStatistics, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, QcFiles, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder, Clone, Themes };
+    enum class Panel { None, CvbsSetup, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterQc, QcStatistics, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, QcFiles, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Recorder, Clone, Themes };
     Panel panel_ = Panel::None;
     // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
     // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's

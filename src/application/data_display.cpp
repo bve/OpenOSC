@@ -385,7 +385,8 @@ void ApplicationController::displayData(uint32_t now) {
         view_.scopeGenerator(data_.generator().snapshot(), captureHalved);
         showDecoder(now); // After the trace took its record: the annotations and the table are of it.
         // While the projection is kept the store may hold a newer record: no Record job starts on it.
-        readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now, !keep);
+        if (view_.waveform().options().mode == plot::Mode::Cvbs) readouts_.suspend(data_);
+        else readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now, !keep);
     } else if (state_.mode == MeasurementMode::Multimeter) {
         dataAt_ = now;
         const auto &meter = data_.meter();

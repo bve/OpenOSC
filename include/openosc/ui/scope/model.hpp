@@ -8,6 +8,7 @@
 #include "openosc/ui/scope/persistence.hpp"
 #include "openosc/ui/scope/waterfall.hpp"
 #include "openosc/ui/scope/eye.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
 #include "openosc/acquisition/analysis.hpp"
 #include "openosc/ui/scope/channel_filter.hpp"
 
@@ -133,7 +134,7 @@ public:
     bool effectiveMean(unsigned trace) const { return trace < 3 && storage_.traces[trace].mean; }
     Statistics &statistics() { return statistics_; }
     const Statistics &statistics() const { return statistics_; }
-    bool needsFrame() const { return dirty_; }
+    bool needsFrame() const { return dirty_ || (options_.mode==Mode::Cvbs && !cvbs_poc::valid()); }
     bool hasFrame() const { return valid_; }
     bool hasReference() const { return reference_; }
     int referenceOffset() const { return referenceOffset_; }

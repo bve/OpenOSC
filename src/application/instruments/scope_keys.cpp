@@ -9,6 +9,7 @@
 #include "openosc/ui/scope/math_scale.hpp"
 #include "openosc/ui/scope/trace_move.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -331,6 +332,13 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine, ui
     // F3 (issue #95): from another card only the Trigger card; on it each tap the next mode, Auto,
     // Normal, Single (held: staged for the next RUN). The source is in its menu.
     if (keys & Keypad::F3) {
+        if(view_.waveform().options().mode==plot::Mode::Cvbs) {
+            if(!(repeated & Keypad::F3)) {
+                using namespace plot::cvbs_poc;
+                colourMode(ColourMode((unsigned(colourMode())+1)%3));
+            }
+            return;
+        }
         if (focus_ != plot::Focus::Trigger) setScopeFocus(plot::Focus::Trigger);
         else triggerModeStep(now);
         return;

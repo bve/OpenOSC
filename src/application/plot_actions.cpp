@@ -3,6 +3,8 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/scope/trace_move.hpp"
+#include "openosc/ui/editors/cvbs_setup.hpp"
+#include "openosc/acquisition/frontend.hpp"
 
 namespace openosc {
 // Crossing into or out of X-Y restarts the picture and both directions leave HOLD. Entering is one
@@ -34,6 +36,7 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
         if (scopeMenuKeys(keys, now)) return;
         const auto key = fieldKeys(keys, list, now);
         if (key == FieldKey::Committed) {
+            if (askCvbsSetup(list.row(navigator_.row()))) return;
             applyDisplay(list.row(navigator_.row()), now);
             view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
             return;
@@ -55,9 +58,44 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
     const auto key = fieldKeys(keys, list, now);
     const unsigned row = list.row(navigator_.row());
     if (key == FieldKey::Committed || key == FieldKey::Action) {
+        if (askCvbsSetup(row)) return;
         applyDisplay(row, now);
         view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
     }
+}
+bool ApplicationController::askCvbsSetup(unsigned row) {
+    if (row != plot::Controls::View || plotControls_.options.mode != plot::Mode::Cvbs ||
+        view_.waveform().options().mode == plot::Mode::Cvbs) return false;
+    openPanel(Panel::CvbsSetup,ui::CvbsSetup{});
+    return true;
+}
+void ApplicationController::cvbsSetupKeys(uint32_t keys,uint32_t now) {
+    if (!keys) return;
+    ui::CvbsSetup setup;
+    using Outcome=ui::PropertyNavigator::Outcome;
+    const auto answer=(keys & Keypad::Mode) ? Outcome::Back : navigator_.keys(keys,setup);
+    if (answer == Outcome::Back || (answer == Outcome::Activate && navigator_.row()==2)) {
+        plotControls_.options=view_.waveform().options();
+    } else if (answer == Outcome::Activate) {
+        if (navigator_.row()==0) {
+            auto request=data_.scopeRequest(); unsigned range=0;
+            if (scope::RecordBudget::Maximum < 524288 || !scope::AnalogFrontend::rangeForMillivolts(500,range)) {
+                view_.notify(Tooltip::Unavailable,tr(TextId::CvbsRecordUnavailable),now); return;
+            }
+            request.frontend.enabled[0]=true; request.frontend.enabled[1]=false;
+            request.frontend.range[0]=range; request.probeNumerator[0]=request.probeDenominator[0]=1;
+            request.timebaseNs=500000; request.recordPoints=524288;
+            request.trigger.channel=scope::Channel::Ch1;
+            if (!applyScope(request,now,ScopeApply::StageIfHeld)) {
+                view_.notify(Tooltip::Unavailable,tr(TextId::MsgFinishDataTransferFirst),now); return;
+            }
+        }
+        panel_=Panel::Display;
+        applyDisplay(plot::Controls::View,now);
+    } else { view_.properties(setup,navigator_); return; }
+    panel_=Panel::Display;
+    navigator_.reset(plotControls_.index(plot::Controls::View));
+    view_.properties(ui::DisplayProperties(plotControls_),navigator_);
 }
 // A committed field, a view shortcut (Count), or an action row.
 // Refused, the drafts return to the view in force (the panel never shows an unapplied value).

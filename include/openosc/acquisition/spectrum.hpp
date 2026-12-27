@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/acquisition/frame.hpp"
+#include "openosc/acquisition/video_scratch.hpp"
 
 namespace openosc::scope {
 enum class SpectrumWindow : uint8_t { Rectangular,Hann,Hamming,Blackman };
@@ -49,7 +50,7 @@ struct SpectrumStorage {
     static constexpr unsigned Capacity=2048, MinimumCount=Capacity;
     // real: the windowed input (the FFT works in place on it), then this frame's magnitudes while they
     // join the mean; imaginary: the packed FFT output; amplitude: the shown magnitudes (their power mean).
-    float real[Capacity];
+    union { float real[Capacity]; VideoLineScratch videoLine; };
     // The time-domain pass finishes before the FFT, including in overlay mode.
     // Only the packed transform output is transient. Keep the window and the
     // accumulated amplitudes intact for repeated and averaged transforms.
@@ -66,6 +67,7 @@ struct SpectrumStorage {
     static_assert(sizeof(Distributions) <= Capacity * sizeof(float));
     union {
         float imaginary[Capacity];
+        VideoMixScratch videoMix;
         Distributions distributions;
     };
     float weights[Capacity],amplitude[Capacity/2+1];

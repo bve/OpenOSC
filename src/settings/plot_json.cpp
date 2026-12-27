@@ -7,7 +7,9 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     static constexpr const char *modes[] = {"yt", "xy", "fft", "yt_fft", "waterfall", "eye"}, *styles[] = {"vectors", "points", "envelope"};
     static_assert(sizeof modes / sizeof *modes == unsigned(plot::Mode::Eye) + 1, "Every view has its name");
     static constexpr const char *grids[] = {"full", "major", "axes", "none"};
-    root["mode"] = modes[unsigned(o.mode)];
+    // Older firmware reads Y-T; mode_exact restores CVBS without invalidating its theme.
+    root["mode"] = modes[unsigned(o.mode == plot::Mode::Cvbs ? plot::Mode::Time : o.mode)];
+    if (o.mode == plot::Mode::Cvbs) root["mode_exact"] = "cvbs";
     root["style"] = styles[unsigned(o.style)];
     root["grid"] = grids[unsigned(o.grid)];
     root["math"] = MathNames[unsigned(o.math)];

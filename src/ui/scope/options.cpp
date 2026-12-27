@@ -7,7 +7,7 @@
 
 namespace openosc::plot {
 bool Options::valid() const {
-    if (unsigned(mode) > unsigned(Mode::Eye) || !eyeValid() || unsigned(style) > 2 || unsigned(grid) > 3 ||
+    if (unsigned(mode) > unsigned(Mode::Cvbs) || !eyeValid() || unsigned(style) > 2 || unsigned(grid) > 3 ||
         math >= Math::Count || mathInput > 1 || mathCutoff() >= MathFilter::CutoffCount || mathPoints() >= MathFilter::PointsCount ||
         !spectrum.valid() || !counter.valid() ||
         unsigned(reduction)>2 || unsigned(interpolation)>2 || delayLabel >= DelayLabel::Count || !zoom || !zoomOut ||

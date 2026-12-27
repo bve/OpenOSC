@@ -27,6 +27,8 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_menu.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
+#include "openosc/ui/editors/cvbs_setup.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
 #include "openosc/ui/editors/waveform_clone_properties.hpp"
 #include "openosc/ui/scope/display_properties.hpp"
 #include "openosc/ui/editors/meter_current_loop_properties.hpp"
@@ -637,11 +639,12 @@ bool waterfallView(ApplicationView &view, lv_display_t *display, const Theme &th
     if (!model.storage().persistence.hasPixels()) fail("Y-T drew no trail");
     plot::Controls controls;
     controls.options = options;
-    controls.adjust(plot::Controls::View, -1); // Y-T steps back to the last view (Eye), then the one before.
+    controls.adjust(plot::Controls::View, -1); // Y-T steps back through CVBS and Eye to Waterfall.
+    controls.adjust(plot::Controls::View, -1);
     controls.adjust(plot::Controls::View, -1);
     char name[32];
     controls.choiceName(plot::Controls::View, controls.choice(plot::Controls::View), name, sizeof name);
-    if (controls.options.mode != plot::Mode::Waterfall || controls.choices(plot::Controls::View) != 6 ||
+    if (controls.options.mode != plot::Mode::Waterfall || controls.choices(plot::Controls::View) != 7 ||
         std::strcmp(name, tr(TextId::ControlsWaterfall)) != 0)
         fail("View does not list Waterfall before Eye");
     options = controls.options;
@@ -1005,9 +1008,11 @@ bool eyeView(ApplicationView &view, lv_display_t *display, const Theme &theme, c
     plot::Controls controls;
     controls.options = widget.options();
     controls.adjust(plot::Controls::View, -1);
+    if (controls.options.mode != plot::Mode::Cvbs) fail("View does not list CVBS last");
+    controls.adjust(plot::Controls::View, -1);
     char name[32];
     controls.choiceName(plot::Controls::View, controls.choice(plot::Controls::View), name, sizeof name);
-    if (controls.options.mode != plot::Mode::Eye || std::strcmp(name, tr(TextId::ControlsEye)) != 0) fail("View does not list Eye last");
+    if (controls.options.mode != plot::Mode::Eye || std::strcmp(name, tr(TextId::ControlsEye)) != 0) fail("View does not list Eye before CVBS");
     auto options = controls.options;
     widget.configure(options);
     if (capture(1, false) != 1 || capture(1, false) != 1 || capture(2, false) != 2) fail("a record folded no or twice");
@@ -1092,6 +1097,40 @@ bool eyeView(ApplicationView &view, lv_display_t *display, const Theme &theme, c
         controls.value(controls.row(i), value, sizeof value);
         if (!value[0] && controls.row(i) != plot::Controls::Clear) fail("an eye row has no value");
     }
+    // The experimental CVBS view borrows the same bitmap: leaving it must still allow Eye to fold.
+    options.mode = plot::Mode::Cvbs;
+    widget.configure(options);
+    m.sequence = 15;
+    view.capture(scope::FrameView(m, record.banks, record.words.size()), false, 0, DataStatus::Ok);
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(display);
+    if (std::strcmp(lv_label_get_text(view.softKeys().value(3)), "CVBS") != 0)
+        fail("CVBS Analyze card label missing");
+    if (!std::strchr(ui::CvbsSetup{}.notice(), '\n'))
+        fail("CVBS setup notice lacks the recommended-settings line break");
+    for(auto quality:{plot::cvbs_poc::ColourMode::High,plot::cvbs_poc::ColourMode::Fast}) {
+        plot::cvbs_poc::colourMode(quality);
+        view.capture(scope::FrameView(m, record.banks, record.words.size()), false, 0, DataStatus::Ok);
+        lv_obj_invalidate(lv_screen_active());lv_refr_now(display);
+        const char *caption=lv_label_get_text(view.softKeys().value(2));
+        char expected[64];
+        std::snprintf(expected, sizeof expected, "%s*", tr(quality == plot::cvbs_poc::ColourMode::Fast ?
+                      TextId::VideoFast : TextId::VideoQuality, i18n::Variant::Short));
+        if(std::strcmp(caption,expected)!=0)
+            fail("CVBS colour card should show the mode and fallback marker only");
+    }
+    plot::cvbs_poc::colourMode(plot::cvbs_poc::ColourMode::Off);
+    if (view.scopeFooter().pages().count() < 2 || view.scopeFooter().pages().kind() != ui::FooterPages::Kind::Cvbs)
+        fail("CVBS footer pages missing");
+    else {
+        while (view.scopeFooter().pages().page() != 0) view.scopeFooterPage();
+        view.scopeFooterPage();
+        if (view.scopeFooter().pages().cvbsPage() != 1) fail("CVBS footer does not cycle");
+        view.scopeFooterPage();
+    }
+    options.mode = plot::Mode::Eye;
+    widget.configure(options);
+    if (capture(16, false) != 1) fail("Eye did not resume after the CVBS view");
     if (ok) std::puts("Eye: a fold a record, HOLD, palette, footer pages, mask, clears on its fold, keeps on pan/FFT/persistence, no Y-T trail, Roll once, Y-T clean, its page");
     return ok;
 }
@@ -1289,6 +1328,19 @@ int main(int argc, char **argv) {
     for (unsigned l = 0; l < i18n::languageCount(); ++l) {
         i18n::select(uint8_t(l));
         language = i18n::code(uint8_t(l));
+        // FooterPanel stores 23 UTF-8 bytes and places the value at x=40.
+        // Standard identifiers are invariant acronyms, as in Video Trigger.
+        for(const char *caption:{"CVBS","PAL","NTSC"})
+            if(ui::Elements::textWidth(caption,12)>36) return 1;
+        // Check both new scan strings with the actual locale font and shaping.
+        for(auto id:{TextId::VideoScan,TextId::VideoInterlaced}) {
+            const auto *text=i18n::tr(id,i18n::Variant::Short);
+            const int available=id==TextId::VideoScan ? 36 : ui::ScopeFooterLayout::text(1).width-40;
+            if(std::strlen(text)>=sizeof(ui::FooterPanel::Text{}.text) || ui::Elements::textWidth(text,11)>available) {
+                std::printf("%s FAILED: CVBS scan label does not fit: %s\n",language.c_str(),text);
+                return 1;
+            }
+        }
         ui::TextDiagnostics::clear();
         i18n::resetTruncations();
         findings.clear();
@@ -1554,6 +1606,7 @@ int main(int argc, char **argv) {
             eyeControls.open(plot::Controls::EyeClockSource);
             panel("display-eye", ui::DisplayProperties(eyeControls));
         }
+        panel("cvbs-setup", ui::CvbsSetup{});
         // Advanced MATH (docs/SCOPE_MATH.md): a noisy 1 kHz sine on CH1 cleaned by the low-pass; CH1 x CH2;
         // units on the scale card, unavailable filters, and operation-specific rows.
         {

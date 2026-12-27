@@ -5,6 +5,7 @@
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
 #include "openosc/acquisition/readouts.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -175,7 +176,15 @@ void ScopeScreen::cards() {
     static constexpr TextId types[] = {TextId::CardTrigger, TextId::TriggerPulseWidth, TextId::TriggerRunt, TextId::CardRiseFall,
                                        TextId::TriggerVideo};
     std::snprintf(value, sizeof value, "CH%u %s", view.number(unsigned(model.triggerChannel())), modes[unsigned(triggerMode_) % 3]);
-    bar.item(2, types[unsigned(triggerType_)], value);
+    if(widget.options().mode==plot::Mode::Cvbs) {
+        const auto mode=plot::cvbs_poc::colourMode();
+        if(mode==plot::cvbs_poc::ColourMode::Off) bar.item(2,TextId::Color,TextId::Off);
+        else {
+            std::snprintf(value,sizeof value,"%s%s",tr(mode==plot::cvbs_poc::ColourMode::Fast ? TextId::VideoFast : TextId::VideoQuality,i18n::Variant::Short),
+                          plot::cvbs_poc::colourActive() ? "" : "*");
+            bar.item(2,TextId::Color,value);
+        }
+    } else bar.item(2, types[unsigned(triggerType_)], value);
     // F4 says what it does, in the order its key takes (ApplicationController::scopeKeys, §3.1 of the
     // GitHub #201 menu map): Auto Setup cancelled, Zoom & Pan left, the next cursor line, the cursors
     // entered on their first line, else Analyze.
@@ -194,7 +203,8 @@ void ScopeScreen::cards() {
     else
         bar.item(3, TextId::CardAnalyze, widget.options().mode == plot::Mode::XY ? TextRef("XY")
                  : widget.options().mode == plot::Mode::Waterfall ? TextRef(TextId::ControlsWaterfall)
-                 : widget.options().mode == plot::Mode::Eye ? TextRef(TextId::ControlsEye) : spectrum ? TextRef("FFT")
+                 : widget.options().mode == plot::Mode::Eye ? TextRef(TextId::ControlsEye)
+                 : widget.options().mode == plot::Mode::Cvbs ? TextRef("CVBS") : spectrum ? TextRef("FFT")
                  : widget.options().mode == plot::Mode::SpectrumOverlay ? TextRef("Y-T+FFT") : TextRef(TextId::AnalyzeDisplay));
     // Selected, each card takes the colour of what it acts on (issue #21): F1 Scale and F2 Position
     // the selected channel's, F3 Trigger the source channel's, F4 Analyze/Cursor neutral.

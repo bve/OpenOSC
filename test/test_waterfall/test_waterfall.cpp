@@ -173,7 +173,7 @@ void test_the_view_is_stored_after_yt_fft_and_keeps_rows_for_trace_settings() {
     TEST_ASSERT_TRUE(o.valid());
     TEST_ASSERT_TRUE(o.showsSpectrum() && o.spectrumOnly() && !o.showsMath());
     Options stored = o;
-    stored.mode = Mode(unsigned(Mode::Eye) + 1); // The eye diagram is the last view now.
+    stored.mode = Mode(unsigned(Mode::Cvbs) + 1); // The personal CVBS view is last.
     TEST_ASSERT_FALSE(stored.valid());
     TEST_ASSERT_EQUAL_UINT(4, unsigned(Mode::Waterfall)); // Stored and listed after Y-T+FFT.
     Options kept = o;

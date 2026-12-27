@@ -432,6 +432,7 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
         if (events.longPress & Keypad::Menu) setRemote(false, tr(TextId::MsgUsbRemoteOff));
         return;
     }
+    if (panel_ == Panel::CvbsSetup) { cvbsSetupKeys(keys,now); return; }
     if (panel_ == Panel::Confirmation) { confirmationKeys(keys,now); return; }
     if (panel_ == Panel::Images) {
         if (events.longPress&Keypad::Menu) { closeImages(); openSettings(); }

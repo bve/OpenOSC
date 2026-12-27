@@ -2380,6 +2380,16 @@
         "scope_analog_zero_hint_held": "Hardware input zero. Applies after RUN.",
         "scope_digital_offset_hint": "Moves only the drawn trace. Record and trigger stay unchanged.",
         "msg_check_fat_recovery": "Disk read-only. Run Check FAT in Recovery",
+        "video_scan": {"full": "Scan type", "short": "Scan"},
+        "video_interlaced": "Interlaced",
+        "video_quality": {"full": "High quality", "short": "HQ"},
+        "video_fast": "Fast",
+        "cvbs_setup": "CVBS setup",
+        "cvbs_setup_notice": {"full": "Needs: CH1 only, 512K.\nSuggested: 1X, 500mV/div, 500us/div, trigger CH1.", "note": "Required acquisition settings, then a newline before the recommended setup. CH1, 512K and units are instrument labels."},
+        "cvbs_use_recommended": "Use recommended settings",
+        "cvbs_keep_current": "Keep current settings",
+        "cvbs_record_unavailable": "512K record memory unavailable",
+        "cvbs_waiting": "CVBS: waiting for field",
         "controls_eye": {
             "full": "Eye",
             "note": "Scope view: the eye diagram, every bit of a record folded onto one to three unit intervals"

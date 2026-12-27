@@ -1,6 +1,8 @@
 #include "openosc/ui/scope/model.hpp"
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/trigger_phase.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
+#include <new>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -45,6 +47,11 @@ void Model::clear() {
 bool Model::configure(const Options &options) {
     if (!options.valid())
         return false;
+    if (options_.mode != options.mode && options.mode == Mode::Cvbs) {
+        new (&spectrum_.videoLine) scope::VideoLineScratch;
+        new (&spectrum_.videoMix) scope::VideoMixScratch;
+        cvbs_poc::reset();
+    }
     // The waterfall's rows follow its own settings alone: a trace's scale, the held time/div or the
     // persistence leave them (GitHub #571). Another view clears them with the trails.
     if (options_.mode == Mode::Waterfall && options.mode == Mode::Waterfall) {
@@ -161,7 +168,7 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
     // the FFT's input: one calculation replaces the shown result. A plot geometry change does not.
     const bool spectrumInput = fresh || context || waterfallContext || fftMarkerChanged || m.origin != metadata_.origin || m.layout != metadata_.layout ||
         (options_.spectrum.fullRate && (m.triggered != metadata_.triggered || m.triggerIndex != metadata_.triggerIndex));
-    if (!fresh && !dirty_ && !reset && !alignment && !waterfallContext && !fftMarkerChanged)
+    if (!fresh && !dirty_ && !reset && !alignment && !waterfallContext && !fftMarkerChanged && !(options_.mode==Mode::Cvbs && !cvbs_poc::valid()))
         return true;
     if (!fresh && alignment)
         reset = true;
@@ -204,11 +211,14 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
         }
     spectrumDirty_ = spectrumDirty_ || spectrumInput;
     storage_.persistence.resize(width,height); // Before any projection: a new size clears the waterfall too.
-    storage_.persistence.advance(now, options_.persistenceMs);
+    if (options_.mode != Mode::Cvbs) storage_.persistence.advance(now, options_.persistenceMs);
     if (fresh && held_) prepareSingle(); // A record taken while held (Single) has no stream behind it.
     bool success = true;
     if (options_.mode == Mode::XY) success = projectXY(frame);
     else if (options_.mode == Mode::Eye) success = projectEye(frame, fresh, now);
+    else if (options_.mode == Mode::Cvbs) {
+        if (fresh || !cvbs_poc::valid()) cvbs_poc::decode(frame, storage_.persistence.bytes(), storage_.persistence.byteCount(), &spectrum_.videoLine, &spectrum_.videoMix);
+    }
     else if (storage_.persistence.phosphor()) success = projectPhosphor(frame, fresh, now, cache);
     else if (!options_.spectrumOnly()) success = projectTime(frame, fresh, now, cache);
     if (options_.showsSpectrum())
@@ -221,7 +231,7 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
     // Fresh records only: a repaint or a held view never counts again (GitHub #85). The eye diagram's
     // counts fill the persistence bitmap: a Y-T trail kept in the settings must not draw into them.
     if ((options_.persistenceMs || storage_.persistence.accumulates()) && fresh &&
-        !options_.spectrumOnly() && options_.mode != Mode::Eye) accumulate(now);
+        !options_.spectrumOnly() && options_.mode != Mode::Eye && options_.mode != Mode::Cvbs) accumulate(now);
     if (fresh) ++statistics_.frames;
     dirty_ = false;
     ++statistics_.projections;
@@ -249,6 +259,7 @@ bool Model::projectEye(const scope::FrameView &frame, bool fresh, uint32_t now) 
 }
 bool Model::agePersistence(uint32_t now) {
     if (options_.mode == Mode::Eye) return !held_ && eye().age(now, options_.eye().history);
+    if (options_.mode == Mode::Cvbs) return false;
     auto &p = storage_.persistence;
     bool changed = p.advance(now, options_.persistenceMs);
     if (!held_) {
@@ -333,7 +344,7 @@ bool Model::previewPositions(const scope::FrameMetadata *next, const scope::Trig
 }
 bool Model::triggerMarkersVisible() const {
     const unsigned source = unsigned(triggerChannel_);
-    return valid_ && options_.showTrigger && !metadata_.rolling && options_.mode != Mode::XY && options_.mode != Mode::Eye && !options_.spectrumOnly() &&
+    return valid_ && options_.showTrigger && !metadata_.rolling && options_.mode != Mode::XY && options_.mode != Mode::Eye && options_.mode != Mode::Cvbs && !options_.spectrumOnly() &&
            metadata_.channels[source].enabled && options_.channels[source].visible;
 }
 bool Model::triggerFocus(bool focused) {

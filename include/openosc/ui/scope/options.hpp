@@ -8,7 +8,7 @@ constexpr int16_t Missing = -32768;
 constexpr uint16_t InfinitePersistence=65535;
 // Waterfall (GitHub #571): the FFT's history, one row per record. Eye: the eye diagram (EyeOptions,
 // docs/EYE_DIAGRAM.md). The values are stored and listed in this order: a new view goes last.
-enum class Mode : uint8_t { Time, XY, Spectrum, SpectrumOverlay, Waterfall, Eye };
+enum class Mode : uint8_t { Time, XY, Spectrum, SpectrumOverlay, Waterfall, Eye, Cvbs };
 enum class Style : uint8_t { Vectors, Points, Envelope };
 enum class Grid : uint8_t { Full, Major, Axes, None };
 enum class DelayLabel : uint8_t { Off, Auto, Always, Count };

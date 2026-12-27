@@ -75,11 +75,27 @@ void test_the_eye_keeps_its_pages() {
     TEST_ASSERT_EQUAL_UINT(1, pages.eyePage());
 }
 
+void test_cvbs_pages_and_return_to_cursor_readouts() {
+    FooterPages pages;
+    pages.plan(readouts(true), Both, false, true, false, Time);
+    pages.next();
+    pages.plan(readouts(true), Both, false, true, false, 0, true);
+    kinds(pages, {Kind::Cvbs, Kind::Cvbs, Kind::Scales});
+    TEST_ASSERT_EQUAL_UINT(0, pages.cvbsPage());
+    pages.next();
+    TEST_ASSERT_EQUAL_UINT(1, pages.cvbsPage());
+    TEST_ASSERT_EQUAL_UINT8(FooterPages::Empty, pages.cell(0).slot);
+    pages.plan(readouts(true), Both, false, true, false, Time);
+    kinds(pages, {Kind::Cursors, Kind::Readouts, Kind::Readouts, Kind::Scales});
+    TEST_ASSERT_EQUAL_UINT(0, pages.page());
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_the_cursors_page_leads);
     RUN_TEST(test_switching_a_pair_shows_it);
     RUN_TEST(test_switching_them_off_keeps_the_page);
     RUN_TEST(test_the_eye_keeps_its_pages);
+    RUN_TEST(test_cvbs_pages_and_return_to_cursor_readouts);
     return UNITY_END();
 }

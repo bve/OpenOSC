@@ -13,8 +13,8 @@ namespace openosc::ui {
 // values while cursor lines are on. REL turns the pages.
 class FooterPages {
 public:
-    enum class Kind : uint8_t { Cursors, Spectrum, Readouts, Scales, Eye };
-    static constexpr unsigned EyePages = 2;
+    enum class Kind : uint8_t { Cursors, Spectrum, Readouts, Scales, Eye, Cvbs };
+    static constexpr unsigned EyePages = 2, CvbsPages = 2;
     static constexpr uint8_t Empty = 0xff, ChannelOff = 0xfe; // Cell contents besides a slot index.
     struct Cell { uint8_t channel = 0, slot = Empty; };
     static constexpr unsigned Cells = ScopeFooterLayout::Cells, PerChannel = ScopeFooterLayout::PerChannel;
@@ -25,7 +25,7 @@ public:
     static constexpr uint8_t TimeCursors = 1, LevelCursors = 2;
     // True when the plan changed (the page on show is then kept only if it still exists).
     bool plan(const scope::ReadoutSelection &selection, const bool (&enabled)[2], bool spectrum, bool scales, bool eye = false,
-              uint8_t cursors = 0);
+              uint8_t cursors = 0, bool cvbs = false);
     unsigned count() const { return count_; }
     unsigned page() const { return page_; }
     void next() { page_ = count_ ? (page_ + 1) % count_ : 0; }
@@ -37,6 +37,10 @@ public:
     // A readout page's cell: the channel's slot, ChannelOff or Empty.
     Cell cell(unsigned index) const { return cell(page_, index); }
     Cell cell(unsigned page, unsigned index) const;
+    unsigned cvbsPage() const {
+        const unsigned page = page_ - firstReadouts();
+        return cvbs_ && page < CvbsPages ? page : 0;
+    }
     unsigned eyePage() const { // Which of the eye's pages shows.
         const unsigned page = page_ - firstReadouts();
         return eye_ && page < EyePages ? page : 0;
@@ -44,7 +48,7 @@ public:
 
 private:
     bool chosen_[2][scope::ReadoutSelection::PerChannel]{}; // The selection's non-Off readouts.
-    bool enabled_[2]{}, spectrum_ = false, scales_ = false, eye_ = false;
+    bool enabled_[2]{}, spectrum_ = false, scales_ = false, eye_ = false, cvbs_ = false;
     plot::ChannelView view_;
     uint8_t cursors_ = 0;
     bool wide() const { return enabled_[0] != enabled_[1]; }

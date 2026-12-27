@@ -50,6 +50,7 @@ private:
     void scalesPage();
     void spectrumPage();
     void cursorsPage();
+    void cvbsPage();
     void eyePage(); // The eye diagram's measurements (Mode::Eye): levels and width, or edge and timing.
     // A panel's look: tinted in `color` (a channel's), or plain (theme grid) for no channel.
     void look(unsigned channel, const uint32_t *color);

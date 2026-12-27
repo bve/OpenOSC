@@ -85,6 +85,12 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
         !flag(object, "show_generator_details", o.showGeneratorDetails) ||
         !flag(object, "square_grid", o.squareGrid))
         return false;
+    // As with fft.scale_exact, refine only the compatible fallback. An older
+    // editor may have selected another view while leaving mode_exact behind.
+    if (o.mode == plot::Mode::Time && object.containsKey("mode_exact")) {
+        if (!object["mode_exact"].is<const char *>()) return false;
+        if (std::strcmp(object["mode_exact"].as<const char *>(), "cvbs") == 0) o.mode = plot::Mode::Cvbs;
+    }
     o.mathView = {};
     if (object.containsKey("math_view")) {
         if (!object["math_view"].is<JsonObjectConst>()) return false;

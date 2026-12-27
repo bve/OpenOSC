@@ -81,8 +81,48 @@ void test_a_wrong_type_refuses_the_plot() {
     TEST_ASSERT_FALSE(parse(replaced(encode(SpectrumScale::Dbfs), "\"scale\":\"dbfs\"", "\"scale\":\"dbv\""), scale));
 }
 
+void test_cvbs_round_trips_with_a_compatible_fallback() {
+    plot::Options options;
+    options.mode = plot::Mode::Cvbs;
+    TEST_ASSERT_TRUE(options.valid());
+    DynamicJsonDocument doc(8192);
+    PlotJson::encode(doc.to<JsonObject>(), options);
+    TEST_ASSERT_EQUAL_STRING("yt", doc["mode"].as<const char *>());
+    TEST_ASSERT_EQUAL_STRING("cvbs", doc["mode_exact"].as<const char *>());
+    plot::Options loaded;
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_EQUAL_UINT8(uint8_t(plot::Mode::Cvbs), uint8_t(loaded.mode));
+    // An older reader ignores mode_exact; the remaining document is normal Y-T.
+    doc.remove("mode_exact");
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_EQUAL_UINT8(uint8_t(plot::Mode::Time), uint8_t(loaded.mode));
+}
+void test_cvbs_exact_mode_does_not_override_another_view() {
+    plot::Options options;
+    options.mode = plot::Mode::Eye;
+    DynamicJsonDocument doc(8192);
+    PlotJson::encode(doc.to<JsonObject>(), options);
+    TEST_ASSERT_FALSE(doc.containsKey("mode_exact"));
+    doc["mode_exact"] = "cvbs"; // Left behind by an older editor.
+    plot::Options loaded;
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_EQUAL_UINT8(uint8_t(plot::Mode::Eye), uint8_t(loaded.mode));
+}
+void test_unknown_or_invalid_exact_mode() {
+    plot::Options options, loaded;
+    DynamicJsonDocument doc(8192);
+    PlotJson::encode(doc.to<JsonObject>(), options);
+    doc["mode_exact"] = "future";
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_EQUAL_UINT8(uint8_t(plot::Mode::Time), uint8_t(loaded.mode));
+    doc["mode_exact"] = 7;
+    TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+}
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_cvbs_round_trips_with_a_compatible_fallback);
+    RUN_TEST(test_cvbs_exact_mode_does_not_override_another_view);
+    RUN_TEST(test_unknown_or_invalid_exact_mode);
     RUN_TEST(test_every_scale_round_trips);
     RUN_TEST(test_absolute_scales_are_written_as_dbfs);
     RUN_TEST(test_without_the_exact_key_dbfs);

@@ -6,6 +6,7 @@
 #include "openosc/ui/scope/cursor_control.hpp"
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/format.hpp"
+#include "openosc/ui/scope/cvbs_poc.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -99,7 +100,8 @@ bool ScopeFooter::replan() {
         if (plot::CursorControl::available(model_->options()))
             cursors = (lines.time ? FooterPages::TimeCursors : 0) | (lines.voltage ? FooterPages::LevelCursors : 0);
     } else if (countersValid_) for (unsigned c = 0; c < 2; ++c) enabled[c] = counters_.enabled & (1U << c);
-    return pages_.plan(selection_, enabled, spectrum, scales, eye, cursors);
+    return pages_.plan(selection_, enabled, spectrum, scales, eye, cursors,
+                       model_ && model_->options().mode == plot::Mode::Cvbs);
 }
 bool ScopeFooter::enabled(unsigned channel) const {
     return model_ ? model_->metadata().channels[channel].enabled : !countersValid_ || (counters_.enabled & (1U << channel));
@@ -134,6 +136,7 @@ void ScopeFooter::paint() {
     case FooterPages::Kind::Scales: scalesPage(); break;
     case FooterPages::Kind::Spectrum: spectrumPage(); break;
     case FooterPages::Kind::Eye: eyePage(); break;
+    case FooterPages::Kind::Cvbs: cvbsPage(); break;
     }
     for (auto &panel : panels_) panel.commit(count != 0);
     // A dot per page, the one on show bright; none when there is only one.
@@ -312,6 +315,36 @@ void ScopeFooter::spectrumPage() {
 }
 } // namespace openosc::ui
 namespace openosc::ui {
+// CVBS timing is estimated from detected pulses; group boundaries can be approximate.
+void ScopeFooter::cvbsPage() {
+    const bool locked=plot::cvbs_poc::valid();
+    const auto &signal=plot::cvbs_poc::signalInfo();
+    const uint32_t color=channelColor(0);
+    look(0,&color); look(1,&color);
+    if (pages_.cvbsPage() == 1) {
+        const char *mode=locked && signal.measured ?
+            (signal.rasterLines==625 ? "625/50" : signal.rasterLines==525 ? "525/60" : tr(TextId::Unknown)) : tr(TextId::Unknown);
+        const char *scan=locked && signal.measured && signal.interlaced ?
+            tr(TextId::VideoInterlaced,i18n::Variant::Short) : tr(TextId::Unknown);
+        panels_[0].add(0,tr(TextId::Mode),color,11); panels_[0].add(40,mode,color,11);
+        panels_[1].add(0,tr(TextId::VideoScan,i18n::Variant::Short),color,11); panels_[1].add(40,scan,color,11);
+        return;
+    }
+    // Encoding is evidence from the burst, independent of the rendering switch.
+    // CVBS means unknown/unsupported encoding; a missing burst is not proof of mono.
+    using System=plot::cvbs_colour::System;
+    const char *system=locked && signal.system==System::Pal ? "PAL" :
+                       locked && signal.system==System::Ntsc ? "NTSC" : "CVBS";
+    panels_[0].add(0,system,color);
+    panels_[0].add(40,locked ? tr(TextId::Locked) : tr(TextId::NoData),color,11);
+    char line[24]="--", field[24]="--";
+    if (locked && signal.measured) {
+        plot::Format::quantity(signal.lineHz,"Hz",line,sizeof line,3);
+        plot::Format::quantity(signal.fieldMilliHz/1000.0,"Hz",field,sizeof field,3);
+    }
+    panels_[1].add(0,"H",color); panels_[1].add(12,line,color,11);
+    panels_[1].add(Layout::CellWidth,"V~",color); panels_[1].add(Layout::CellWidth+18,field,color,11);
+}
 // The eye diagram's measurements (docs/EYE_DIAGRAM.md), two to a panel: the first page the eye's height
 // and width, then its jitter and Q (or the clock modes' setup and hold); the second the edge times, then
 // where the edges cross and the UART line's rate against the one set (or the jitter's peak-to-peak).
