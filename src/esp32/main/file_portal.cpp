@@ -155,7 +155,7 @@ esp_err_t download(httpd_req_t *req, Session &session) {
 std::atomic<unsigned> uploadId{0}, acceptedBytes{0};
 std::atomic<unsigned> uploadWorkers{0};
 Status upload(httpd_req_t *req, Session &session, size_t left) {
-    constexpr size_t BatchBytes = 1024; // Several wire writes from one HTTP read and mailbox call.
+    constexpr size_t BatchBytes = 4096; // Several wire writes from one HTTP read and mailbox call.
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[std::min(left, BatchBytes)]);
     if (left && !bytes) return Status::Busy;
     uint8_t length[4];
