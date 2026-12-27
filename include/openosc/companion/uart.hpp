@@ -31,7 +31,7 @@ public:
     // False from begin(): the scratch is in use (nothing changed).
     bool begin();
     uint8_t *area(unsigned bytes);
-    bool send(unsigned bytes, bool collectReply);
+    bool send(unsigned bytes, bool collectReply, LongFrame *longReply = nullptr, unsigned longBytes = 0);
     void cancel(); // Between begin() and send(): the scratch back, nothing sent.
     Result poll(Frame &reply);
     static void yieldBus();
@@ -50,6 +50,7 @@ private:
     unsigned baud_ = Baud, txBytes_ = 0, rxSamples_ = 0, halves_ = 0;
     volatile Result result_ = Result::Idle; // The interrupts end a transaction.
     Frame reply_{};
+    LongFrame *longReply_ = nullptr;
     bool receiving_ = false, wakeHigh_ = false;
 };
 }

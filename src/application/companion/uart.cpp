@@ -34,6 +34,8 @@ using RxSample = uint8_t;
 constexpr uint32_t RxBit = Rx >> 8;
 #endif
 static_assert(TransferBytes >= RingSamples * sizeof(RxSample));
+constexpr size_t LongDecoderOffset = DecoderBytes + RingSamples * sizeof(RxSample);
+static_assert(LongDecoderOffset % alignof(Receiver) == 0 && LongDecoderOffset + sizeof(Receiver) <= Scratch);
 static_assert(TransferBytes >= RingSamples + Wire::Bytes * CharacterBits); // capacityAt's legacy TX bound
 // The reply's window after the last bit sent: the module's answer and a slow loop pass of it.
 constexpr unsigned ReplyWindowUs = 4800;
@@ -218,8 +220,9 @@ void Uart::cancel() {
     scratch_ = nullptr;
 }
 
-bool Uart::send(unsigned bytes, bool collectReply) {
+bool Uart::send(unsigned bytes, bool collectReply, LongFrame *longReply, unsigned longBytes) {
     if (!scratch_ || result_ != Result::Idle || !bytes || bytes > capacity()) return false;
+    if (longReply && bytes * CharacterBits > RingSamples * sizeof(RxSample)) return false;
     const auto *encoded = reinterpret_cast<const uint8_t *>(scratch_ + Scratch - bytes);
     auto *bits = reinterpret_cast<uint8_t *>(scratch_ + DecoderBytes);
     if (!highByteIsOurs()) { finish(Result::PinConflict); return true; }
@@ -227,9 +230,17 @@ bool Uart::send(unsigned bytes, bool collectReply) {
     const uint8_t low = uint8_t((GPIOA->ODR >> 8) & ~TxBit), high = uint8_t(low | TxBit);
     txBytes_ = UartBits::expand(encoded, bytes, low, high, bits);
     receiving_ = collectReply;
+    longReply_ = longReply;
+    unsigned replyWindow = ReplyWindowUs;
+    if (longReply_) {
+        longReply_->size = 0;
+        new (scratch_ + LongDecoderOffset) Receiver;
+        const auto wireBits = CobsWriter::bound(longBytes + LongWire::Overhead) * CharacterBits;
+        replyWindow = std::max(replyWindow, unsigned(wireBits * 1000000ull / baud_) + 1600);
+    }
     applyClock();
     const uint32_t ticks = clockHz() / baud_;
-    rxSamples_ = uint32_t(uint64_t(baud_) * UartSamples::PerBit * ReplyWindowUs / 1000000u);
+    rxSamples_ = uint32_t(uint64_t(baud_) * UartSamples::PerBit * replyWindow / 1000000u);
 #ifdef OPENOSC_GD32H737
     if (!Port::setup(bits, txBytes_, receiving_ ? ring(scratch_) : nullptr, RingSamples,
                      ticks, UartSamples::PerBit)) SystemReset::now();
@@ -259,7 +270,7 @@ bool Uart::send(unsigned bytes, bool collectReply) {
     }
 #endif
     // The bits, the reply window and a slow interrupt's margin.
-    const uint64_t microseconds = uint64_t(txBytes_) * 1000000u / baud_ + (receiving_ ? ReplyWindowUs : 0) + 2000u;
+    const uint64_t microseconds = uint64_t(txBytes_) * 1000000u / baud_ + (receiving_ ? replyWindow : 0) + 2000u;
     limit_ = uint32_t(uint64_t(SystemCoreClock) * microseconds / 1000000u);
     __DMB();
     result_ = Result::Busy;
@@ -317,7 +328,9 @@ void Uart::receive() {
     halves_ += ((flags & BDMA_ISR_HTIF2) ? 1u : 0u) + ((flags & BDMA_ISR_TCIF2) ? 1u : 0u);
 #endif
     const uint32_t sampled = halves_ * (RingSamples / 2);
-    if (decoder(scratch_).advance(ring(scratch_), RingMask, sampled, RxBit, reply_) || sampled >= rxSamples_) {
+    auto *receiver = longReply_ ? std::launder(reinterpret_cast<Receiver *>(scratch_ + LongDecoderOffset)) : nullptr;
+    if (decoder(scratch_).advance(ring(scratch_), RingMask, sampled, RxBit, reply_, receiver, longReply_) ||
+        sampled >= rxSamples_) {
         stopHardware();
         result_ = Result::Done;
     }
@@ -348,7 +361,10 @@ void Uart::finish(Result result) {
     const auto observed = result_;
     if (observed == Result::Busy) stopHardware();
     else if (observed == Result::Done || observed == Result::Fault) result = observed;
-    if (result != Result::Done) reply_.size = 0;
+    if (result != Result::Done) {
+        reply_.size = 0;
+        if (longReply_) longReply_->size = 0;
+    }
     JsonWorkspace::returnText();
     scratch_ = nullptr;
     result_ = result;

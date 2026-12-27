@@ -79,21 +79,21 @@ void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBa
     mayWrite = mayModify;
     if (workspace && workspace->expired(now)) releaseFileStorage();
 }
-void answerFileStorage(const Frame &request, Frame &reply, uint32_t now) {
+void answerFileStorage(const uint8_t *data, unsigned size, Frame &reply, uint32_t now) {
     reply = {};
-    if (request.size < 3 || !request.data[1]) return;
+    if (size < 3 || !data[1]) return;
     // Storage lives in the GUI heap only for an active request or transfer.
-    if (installBackend && !workspace && request.data[2] == uint8_t(Operation::Path)) {
+    if (installBackend && !workspace && data[2] == uint8_t(Operation::Path)) {
         if (void *memory = lv_malloc(sizeof(FileStorage))) workspace = new (memory) FileStorage;
     }
     if (workspace && installBackend) {
         workspace->admission(mayWrite);
-        workspace->answer(request, reply, now, *installBackend);
-        if (request.data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
+        workspace->answer(data, size, reply, now, *installBackend);
+        if (data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
     } else {
         reply.size = 2;
-        reply.data[0] = request.data[1];
-        reply.data[1] = uint8_t(request.data[2] == uint8_t(Operation::Close) ? Status::Ok : Status::Busy);
+        reply.data[0] = data[1];
+        reply.data[1] = uint8_t(data[2] == uint8_t(Operation::Close) ? Status::Ok : Status::Busy);
     }
 }
 bool FileStorage::close() {
@@ -114,15 +114,15 @@ bool FileStorage::close() {
     entry_.fname[0] = 0;
     return closed;
 }
-void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now, InstrumentBackend &backend) {
+void FileStorage::answer(const uint8_t *data, unsigned size, Frame &reply, uint32_t now, InstrumentBackend &backend) {
     // The first byte is the outer link result. The next byte identifies the one queued request.
     reply = {};
-    if (request.size < 3 || !request.data[1]) return;
+    if (size < 3 || !data[1]) return;
     reply.size = 2;
-    reply.data[0] = request.data[1];
+    reply.data[0] = data[1];
     activity_ = now;
-    const auto operation = Operation(request.data[2]);
-    reply.data[1] = uint8_t(perform(operation, request.data + 3, request.size - 3, reply, backend));
+    const auto operation = Operation(data[2]);
+    reply.data[1] = uint8_t(perform(operation, data + 3, size - 3, reply, backend));
 }
 FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
     const size_t length = std::strlen(entry_.fname);

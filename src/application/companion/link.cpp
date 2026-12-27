@@ -15,6 +15,7 @@ namespace {
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+LongFrame fileTransferReply;
 constexpr uint32_t ReplyNoticeMs = 500;
 constexpr uint32_t SpeedBackMs = 30000; // Without a missed reply this long, a fallback asks for the next speed again.
 constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
@@ -202,6 +203,16 @@ uint32_t Link::time(uint32_t now) const { return utc_ ? utc_ + uint32_t(now - ut
 void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock) {
     Frame request{++sequence_, command, uint8_t(size)};
     if (size) std::memcpy(request.data, data, size);
+    fileGrant_ = 0;
+    if (command == Command::FileExchange && (size == 0 || size == 2)) {
+        const auto baud = uart_.baud();
+        fileGrant_ = baud >= 4000000 ? files::MaxWriteChunk : baud >= 2000000 ? 256 : baud >= 1000000 ? 128 : 0;
+        if (fileGrant_) {
+            request.data[2] = uint8_t(fileGrant_);
+            request.data[3] = uint8_t(fileGrant_ >> 8);
+            request.size = 4;
+        }
+    }
     outputSize_ = Wire::encode(request, output_);
     pending_ = command;
     requestStartedAt_ = now;
@@ -273,7 +284,7 @@ void Link::exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb
         statistics_.inputBytes += inputSize_;
     }
 }
-void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
+void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb, const LongFrame *longReply) {
     const bool fileExchange = frame.command == Command::FileExchange;
     const bool fileRequest = fileExchange && frame.size >= 3 && frame.data[1] && frame.data[0] == uint8_t(Result::Ok);
     // Interleaved status and SCPI replies should not end a window while a file reply is queued.
@@ -426,7 +437,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::FileExchange:
         if (!fileRequest) fileReply_.size = 0;
         else {
-            if (!fileReply_.size || fileReply_.data[0] != frame.data[1]) answerFileStorage(frame, fileReply_, now);
+            if (!fileReply_.size || fileReply_.data[0] != frame.data[1]) answerFileStorage(
+                longReply ? longReply->data : frame.data, longReply ? longReply->size : frame.size, fileReply_, now);
             fileAt_ = now; // Acknowledge within the same bounded capture window when time remains.
         }
         break;
@@ -472,7 +484,8 @@ bool Link::transmit(bool withRequest, uint32_t now) {
     // The encoded bytes go to the end of the scratch, where send() expects them.
     std::memmove(uart_.area(bytes), area, bytes);
     ++statistics_.transactions;
-    if (!uart_.send(bytes, grant)) return false;
+    if (!uart_.send(bytes, grant, fileGrant_ ? &fileTransferReply : nullptr,
+                    fileGrant_ ? fileGrant_ + 3 : 0)) return false;
     sentAt_ = now;
     peerMayBeFast_ |= uart_.baud() != Baud || (pending_ == Command::Link && ceiling_);
     return true;
@@ -497,6 +510,16 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
             if (pending_ == Command::EnterSwd) {
                 finish(usb, State::Debug, TextId::MsgHandingLinesOverToSwd);
                 deadline_ = now + 5000;
+                return;
+            }
+            if (fileGrant_ && fileTransferReply.sequence == sequence_ && fileTransferReply.command == pending_ &&
+                fileTransferReply.size > Payload && fileTransferReply.size <= fileGrant_ + 3u &&
+                fileTransferReply.data[0] == uint8_t(Result::Ok) && fileTransferReply.data[1] &&
+                fileTransferReply.data[2] == uint8_t(files::Operation::Write)) {
+                if (!revertAfterSilence(now) && retry_.alternate()) settleSpeed();
+                const Frame fileReply{sequence_, pending_, 3, {fileTransferReply.data[0], fileTransferReply.data[1],
+                                                               fileTransferReply.data[2]}};
+                accept(fileReply, now, usb, &fileTransferReply);
                 return;
             }
             if (reply.size && reply.sequence == sequence_ && reply.command == pending_) {

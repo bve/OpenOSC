@@ -61,13 +61,16 @@ public:
             ulTaskNotifyTake(pdTRUE, wait);
         }
     }
-    void exchange(const Frame &incoming, Frame &outgoing) {
+    void exchange(const Frame &incoming, Frame &outgoing, LongFrame &longReply) {
         Lock lock(mutex_);
+        const bool writing = pending_ && request_.data[2] == uint8_t(files::Operation::Write);
+        const unsigned grant = writing && incoming.size == 4
+            ? unsigned(incoming.data[2]) | unsigned(incoming.data[3]) << 8 : 0;
+        const unsigned chunk = files::writeChunk(grant);
         if (pending_ && incoming.size >= 2 && incoming.data[0] == id_) {
-            // Send the next part of the HTTP buffer with this acknowledgement, using the same
-            // short wire requests and IDs understood by older instrument firmware.
+            // Advance only after the instrument acknowledges the current request ID.
             if (remaining_ && incoming.data[1] == uint8_t(files::Status::Ok)) {
-                const unsigned take = std::min(remaining_, files::Chunk);
+                const unsigned take = std::min(remaining_, chunk);
                 queue(files::Operation::Write, next_, take);
                 next_ += take;
                 remaining_ -= take;
@@ -79,8 +82,13 @@ public:
                 next_ = nullptr;
             }
         }
-        if (pending_) {
-            outgoing.size = request_.size;
+        if (pending_ && request_.size > Payload && request_.size <= chunk + 3) {
+            longReply = request_;
+            longReply.sequence = outgoing.sequence;
+            longReply.command = outgoing.command;
+            longReply.data[0] = outgoing.data[0];
+        } else if (pending_ && request_.size <= Payload) {
+            outgoing.size = uint8_t(request_.size);
             std::memcpy(outgoing.data + 1, request_.data + 1, request_.size - 1);
         } else {
             outgoing.size = 2;
@@ -109,7 +117,8 @@ private:
     std::atomic<bool> online_{false}, active_{false};
     std::atomic<unsigned> linkSession_{0};
     unsigned nextLinkSession_ = 0;
-    Frame request_{}, reply_{};
+    LongFrame request_{};
+    Frame reply_{};
     const uint8_t *next_ = nullptr;
     unsigned remaining_ = 0;
     TaskHandle_t waiter_ = nullptr;

@@ -151,6 +151,9 @@ uploads or if **Files** stalls while the scope is rolling or waiting for a trigg
 sample rates, file transfers run between acquisitions.
 
 To upload, select **Upload file** or drop files onto the file pane in the destination folder.
+On a 4 Mbaud instrument link, compatible firmware can forward up to 512 file bytes per
+exchange. The instrument grants smaller replies at lower speeds, and older firmware
+continues to use the standard 109-byte chunks.
 
 To install instrument application firmware, upload the model's `.OSC` file to `/openosc/UPDATE`,
 then select its filename and confirm **Install**. The instrument checks the image and restarts

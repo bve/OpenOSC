@@ -166,7 +166,8 @@ public:
                         if (linked) sendReply({frame.sequence, Command::FetchReply, 1, {uint8_t(Result::Invalid)}});
                         continue;
                     }
-                    sendReply(reply_);
+                    if (longFileReply_.size) sendLongReply(longFileReply_);
+                    else sendReply(reply_);
                     repeatedFetch(frame.sequence, now);
                     if (reply_.command == Command::Link && switchTo_ < SpeedCount) { // After its Ok has gone out.
                         uart_wait_tx_done(Uart, pdMS_TO_TICKS(10) + 1);
@@ -212,6 +213,7 @@ public:
                     continue;
                 }
                 if (!haveReply_ || reply_.sequence != frame.sequence || reply_.command != frame.command) {
+                    longFileReply_.size = 0;
                     reply_ = {frame.sequence, frame.command, 1, {uint8_t(Result::Ok)}};
                     const bool user = frame.command == Command::Status ? (frame.size == 1 && (frame.data[0] & UserActivity))
                                                                       : frame.command != Command::Exchange;
@@ -367,6 +369,7 @@ private:
     // The instrument's output in a long frame: answered like any request (its reply cached by sequence).
     void stream(SleepTimer &sleepTimer) {
         if (haveReply_ && reply_.sequence == long_.sequence && reply_.command == long_.command) return;
+        longFileReply_.size = 0;
         reply_ = {long_.sequence, long_.command, 1, {uint8_t(Result::Ok)}};
         if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
         else if (long_.command == Command::Stream) bridge_.stream(long_, reply_);
@@ -376,6 +379,14 @@ private:
     void sendReply(const Frame &frame) {
         uint8_t encoded[Wire::Bytes];
         const size_t size = Wire::encode(frame, encoded);
+        sendEncoded(encoded, size);
+    }
+    void sendLongReply(const LongFrame &frame) {
+        uint8_t encoded[LongWire::Bytes];
+        const auto size = LongWire::encode(frame.sequence, frame.command, frame.data, frame.size, encoded);
+        sendEncoded(encoded, size);
+    }
+    void sendEncoded(const uint8_t *encoded, size_t size) {
         // A FIFO interrupt can deliver the grant while the instrument is still turning its DMA
         // around from transmit to receive. Give its receive timer time to start at the faster rates.
         if (speed_) esp_rom_delay_us(50);
@@ -503,7 +514,7 @@ private:
         case Command::BuzzerSetup: ok = buzzer_.setup(r.data, r.size); break;
         case Command::Clock:
             put32(reply_.data + 1, Network::utc()); reply_.size = 5; break;
-        case Command::FileExchange: files_.exchange(r, reply_); break;
+        case Command::FileExchange: files_.exchange(r, reply_, longFileReply_); break;
         case Command::Exchange: bridge_.exchange(r, reply_); break;
         case Command::Link: // The speed takes effect once this reply is fetched.
             ok = r.size == 2 && r.data[0] == LinkVersion && r.data[1] < SpeedCount && (speedMask & (1u << r.data[1]));
@@ -529,6 +540,7 @@ private:
     Bluetooth bluetooth_{bridge_};
     Receiver wire_;
     LongFrame long_{};
+    LongFrame longFileReply_{};
     Frame reply_{};
     unsigned speed_ = 0, switchTo_ = SpeedCount, fetches_ = 0; // Speeds[] indices (SpeedCount: none); repeated fetches.
     uint32_t fetchAt_ = 0;

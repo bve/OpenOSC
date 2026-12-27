@@ -111,7 +111,7 @@ private:
     bool clockDue(uint32_t now) const { return utc_ && uint32_t(now - utcAt_) >= 3600000u; }
     void launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock = false);
     void finish(InstrumentUsb &usb, State next, i18n::TextId notice = i18n::TextId::Count);
-    void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb);
+    void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb, const LongFrame *longReply = nullptr);
     void exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb);
     bool transmit(bool withRequest, uint32_t now);
     bool streaming() const;
@@ -135,6 +135,7 @@ private:
     Network networks_[Networks]{};
     Frame queued_{}, fileReply_{};
     uint32_t fileAt_ = 0;
+    uint16_t fileGrant_ = 0;
     bool preferFiles_ = true;
     uint8_t output_[Wire::Bytes]{}, input_[Stream]{};
     State state_ = State::Off;

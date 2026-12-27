@@ -9,7 +9,7 @@ public:
     void admission(bool mayModify) { mayModify_ = mayModify; }
     bool expired(uint32_t now) const { return now - activity_ >= 8000; }
     bool close();
-    void answer(const Frame &request, Frame &reply, uint32_t now, InstrumentBackend &backend);
+    void answer(const uint8_t *data, unsigned size, Frame &reply, uint32_t now, InstrumentBackend &backend);
 private:
     using Status = files::Status;
     Status perform(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply, InstrumentBackend &backend);
@@ -30,5 +30,5 @@ private:
 void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend);
 bool suspendFileStorage();
 bool releaseFileStorage();
-void answerFileStorage(const Frame &request, Frame &reply, uint32_t now);
+void answerFileStorage(const uint8_t *data, unsigned size, Frame &reply, uint32_t now);
 }
