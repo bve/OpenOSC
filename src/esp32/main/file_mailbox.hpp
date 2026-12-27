@@ -14,7 +14,11 @@ public:
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
     bool online() const { return online_.load(); }
-    void online(bool value) { online_ = value; }
+    void online(bool value) {
+        Lock lock(mutex_);
+        online_ = value;
+        if (!value && waiter_) xTaskNotifyGive(waiter_);
+    }
     void seedLinkSessions(unsigned seed) { nextLinkSession_ = seed; }
     void instrumentHello() {
         // Zero means the instrument has yet to send a Hello.
@@ -26,6 +30,8 @@ public:
         if (!online_ || (op != files::Operation::Write && size > files::Chunk)) return false;
         {
             Lock lock(mutex_);
+            if (!online_) return false;
+            waiter_ = xTaskGetCurrentTaskHandle();
             const unsigned take = std::min(size, files::Chunk);
             remaining_ = size - take;
             next_ = remaining_ ? data + take : nullptr;
@@ -33,18 +39,26 @@ public:
             queue(op, data, take);
         }
         for (;;) {
+            TickType_t wait;
             {
                 Lock lock(mutex_);
-                if (reply_.size) { reply = reply_; return true; }
+                if (reply_.size) {
+                    waiter_ = nullptr;
+                    reply = reply_;
+                    return true;
+                }
                 // The timeout applies to a stalled wire request, even in the middle of a batch.
-                if (!online_ || xTaskGetTickCount() - queuedAt_ >= pdMS_TO_TICKS(4500)) {
+                const auto elapsed = xTaskGetTickCount() - queuedAt_;
+                if (!online_ || elapsed >= pdMS_TO_TICKS(4500)) {
+                    waiter_ = nullptr;
                     pending_ = false;
                     remaining_ = 0;
                     next_ = nullptr;
                     return false;
                 }
+                wait = pdMS_TO_TICKS(4500) - elapsed;
             }
-            vTaskDelay(pdMS_TO_TICKS(10));
+            ulTaskNotifyTake(pdTRUE, wait);
         }
     }
     void exchange(const Frame &incoming, Frame &outgoing) {
@@ -59,6 +73,7 @@ public:
                 remaining_ -= take;
             } else {
                 reply_ = incoming;
+                xTaskNotifyGive(waiter_);
                 pending_ = false;
                 remaining_ = 0;
                 next_ = nullptr;
@@ -97,6 +112,7 @@ private:
     Frame request_{}, reply_{};
     const uint8_t *next_ = nullptr;
     unsigned remaining_ = 0;
+    TaskHandle_t waiter_ = nullptr;
     TickType_t queuedAt_ = 0;
     uint8_t id_ = 0;
     bool pending_ = false;
