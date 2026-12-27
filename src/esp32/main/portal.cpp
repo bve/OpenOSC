@@ -102,10 +102,10 @@ esp_err_t Portal::redirect(httpd_req_t *req, httpd_err_code_t) {
     return web::fail(req, "404 Not Found", "Page not found");
 }
 esp_err_t Portal::serve(httpd_req_t *req) {
+    const std::string_view uri(req->uri);
+    const auto path = uri.substr(0, uri.find('?'));
     if (req->method == HTTP_GET) {
 #if OPENOSC_PANEL_BUNDLE
-        const std::string_view uri(req->uri);
-        const auto path = uri.substr(0, uri.find('?'));
         if (path == "/panel/") return panelPage(req, false);
         if (path == "/panel/download") return panelPage(req, true);
         if (path == "/language.json") return web::i18n::sendChosenLanguage(req);
@@ -115,15 +115,15 @@ esp_err_t Portal::serve(httpd_req_t *req) {
             return httpd_resp_send(req, nullptr, 0);
         }
 #endif
-        if (!std::strcmp(req->uri, "/signal")) return web::signalLevels(req, signal_.load());
-        return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "application") : settingsPage(req);
+        if (path == "/signal") return web::signalLevels(req, signal_.load());
+        return path != "/" ? ota::updateStatus(req, "application") : settingsPage(req);
     }
     if (!httpSameOrigin(req)) {
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_sendstr(req, "Invalid origin");
         return ESP_FAIL; // Close the connection without consuming the POST body.
     }
-    if (!std::strcmp(req->uri, "/language")) {
+    if (path == "/language") {
         char form[32], tag[8];
         const auto *language = readForm(req, form, sizeof form) && field(form, "lang", tag, sizeof tag) ? web::i18n::find(tag) : nullptr;
         if (!language) return web::fail(req, "400 Bad Request", "Unknown language");
@@ -131,13 +131,13 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         httpd_resp_set_status(req, "204 No Content");
         return httpd_resp_send(req, nullptr, 0);
     }
-    if (!std::strcmp(req->uri, "/files")) return serveFiles(req, files_);
-    if (!std::strcmp(req->uri, "/update")) return update(req, false);
-    if (!std::strcmp(req->uri, "/update/recovery")) return update(req, true);
-    if (!std::strcmp(req->uri, "/remote")) return remoteSettings(req);
-    if (!std::strcmp(req->uri, "/scpi-hosts")) return scpiHostSettings(req);
-    if (!std::strcmp(req->uri, "/hostname")) return hostnameSettings(req);
-    if (!std::strcmp(req->uri, "/roaming")) {
+    if (path == "/files") return serveFiles(req, files_);
+    if (path == "/update") return update(req, false);
+    if (path == "/update/recovery") return update(req, true);
+    if (path == "/remote") return remoteSettings(req);
+    if (path == "/scpi-hosts") return scpiHostSettings(req);
+    if (path == "/hostname") return hostnameSettings(req);
+    if (path == "/roaming") {
         if (!localAdmin(req)) return localAdminOnly(req, "configure Wi-Fi roaming");
         char form[128];
         RoamingSettings settings;
@@ -147,7 +147,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
             return web::fail(req, "500 Internal Server Error", "Could not save roaming settings.");
         return web::accepted(req, "Roaming settings saved.", "network");
     }
-    if (!std::strcmp(req->uri, "/swd")) {
+    if (path == "/swd") {
         if (req->content_len) return web::fail(req, "400 Bad Request", "Unexpected request body");
         if (!network_.developmentEnabled()) {
             return web::fail(req, "403 Forbidden", "Enable Development Mode before starting Wireless SWD.");
@@ -159,7 +159,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         if (sent == ESP_OK) network_.submit({PortalRequest::Action::StartSwd});
         return sent;
     }
-    const bool development = !std::strcmp(req->uri, "/development");
+    const bool development = path == "/development";
     if (development && !network_.developmentAllowed()) {
         return web::fail(req, "403 Forbidden", "Development Mode requires an active RDP0/SPC=0xAA instrument link.");
     }
@@ -168,33 +168,33 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     PortalRequest command{};
     uint32_t a = 0, b = 0, c = 0;
     bool valid = false;
-    if (!std::strcmp(req->uri, "/mode")) {
+    if (path == "/mode") {
         command.action = PortalRequest::Action::Mode;
         valid = number(form, "mode", a, 2);
         command.mode = a;
-    } else if (!std::strcmp(req->uri, "/join")) {
+    } else if (path == "/join") {
         command.action = PortalRequest::Action::Join;
         valid = field(form, "ssid", command.ssid, sizeof command.ssid) && *command.ssid &&
                 field(form, "password", command.password, sizeof command.password) &&
                 (!*command.password || std::strlen(command.password) >= 8);
-    } else if (!std::strcmp(req->uri, "/services")) {
+    } else if (path == "/services") {
         command.action = PortalRequest::Action::Services;
         valid = number(form, "tcp", a, UINT8_MAX) && (a <= 1 || a == UINT8_MAX) &&
                 number(form, "ble", b, UINT8_MAX) && (b <= 1 || b == UINT8_MAX) &&
                 number(form, "idle", c, UINT8_MAX) && (c == UINT8_MAX || idleValid(c));
         command.tcp = a; command.ble = b; command.idle = c;
-    } else if (!std::strcmp(req->uri, "/tx-power")) {
+    } else if (path == "/tx-power") {
         command.action = PortalRequest::Action::WifiPower;
         valid = number(form, "power", a, UINT8_MAX) && wifiPowerValid(a);
         command.power = a;
-    } else if (!std::strcmp(req->uri, "/ap-password")) {
+    } else if (path == "/ap-password") {
         command.action = PortalRequest::Action::ApPassword;
         valid = field(form, "password", command.password, sizeof command.password) && validApPassword(command.password);
     } else if (development) {
         command.action = PortalRequest::Action::Development;
         valid = number(form, "mode", a, 1);
         command.mode = a;
-    } else if (!std::strcmp(req->uri, "/time")) {
+    } else if (path == "/time") {
         command.action = PortalRequest::Action::Time;
         valid = number(form, "epoch", command.epoch, UINT32_MAX);
     }

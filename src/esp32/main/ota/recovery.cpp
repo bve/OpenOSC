@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace openosc::companion {
 namespace {
@@ -157,8 +158,10 @@ private:
         ota::restartOnNetwork();
     }
     esp_err_t handle(httpd_req_t *req) {
+        const std::string_view uri(req->uri);
+        const auto path = uri.substr(0, uri.find('?'));
         if (req->method == HTTP_GET)
-            return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
+            return path != "/" ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
         if (!httpSameOrigin(req)) {
             httpd_resp_set_status(req, "403 Forbidden");
             httpd_resp_sendstr(req, "A matching Origin header is required.");
@@ -166,7 +169,7 @@ private:
         }
         if (unsafeTable_) return recoveryPage(req, true);
         if (busy_.exchange(true)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Update already in progress.");
-        const bool upload = !std::strcmp(req->uri, "/firmware");
+        const bool upload = path == "/firmware";
         const auto result = upload && ota::uploadApplication(req) != ESP_OK ? ESP_FAIL :
             finish(req, upload ? "Firmware verified and installed. Restarting the companion." : "Starting the installed companion firmware.");
         busy_.store(false);
