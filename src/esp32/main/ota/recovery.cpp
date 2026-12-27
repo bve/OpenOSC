@@ -54,8 +54,8 @@ public:
     bool start(bool settingsReady) {
         if (!ota::recoveryAvailable()) return false;
         handoff_ = settingsReady ? ota::loadWebNetwork() : ota::WebNetwork{};
-        const bool forced = forcedRecovery();
-        if (forced) {
+        forcedRecovery_ = forcedRecovery();
+        if (forcedRecovery_) {
             ota::clearWebNetwork();
             handoff_ = {};
         }
@@ -69,10 +69,10 @@ public:
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
         const bool station = handoff_.mode == Mode::Station && nvs && savedStation(nvs, ssid, password);
         loadApPassword(nvs, apPassword_);
-        if (!forced) wifiPower_ = savedWifiPower(nvs);
+        if (!forcedRecovery_) wifiPower_ = savedWifiPower(nvs);
         // The page a browser left for the update is found again under the saved name. A forced
         // Recovery answers at the default one, as the installation guide says.
-        loadHostname(forced ? 0 : nvs, host_);
+        loadHostname(forcedRecovery_ ? 0 : nvs, host_);
         if (nvs) nvs_close(nvs);
         if (!networkName(name_) || esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK) return false;
         if (!station && handoff_.mode == Mode::Station) handoff_ = {};
@@ -185,6 +185,7 @@ private:
     LocalName localName_;
     std::atomic<bool> busy_{false};
     bool unsafeTable_ = false;
+    bool forcedRecovery_ = false;
 };
 }
 }
