@@ -76,7 +76,7 @@ public:
         if (settingsReady) nvs_open(SettingsNamespace, NVS_READWRITE, &nvs);
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
         const bool station = handoff_.mode == Mode::Station && nvs && savedStation(nvs, ssid, password);
-        loadApPassword(nvs, apPassword_);
+        loadApPassword(forcedRecovery_ ? 0 : nvs, apPassword_);
         if (!forcedRecovery_) wifiPower_ = savedWifiPower(nvs);
         // The page a browser left for the update is found again under the saved name. A forced
         // Recovery answers at the default one, as the installation guide says.
