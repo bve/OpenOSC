@@ -143,7 +143,10 @@ esp_err_t download(httpd_req_t *req, Session &session) {
     if (opened != Status::Ok) return error(req, opened);
     if (session.reply().size != 6) return ESP_FAIL;
     uint32_t left = get32(session.reply().data + 2);
+    char fileSize[11];
+    std::snprintf(fileSize, sizeof fileSize, "%lu", static_cast<unsigned long>(left));
     httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "X-OpenOSC-File-Size", fileSize);
     while (left) {
         if (session.call(Operation::Read) != Status::Ok) return ESP_FAIL;
         const auto &reply = session.reply();

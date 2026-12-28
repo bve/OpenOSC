@@ -155,6 +155,7 @@ inline constexpr char DictionaryFr[] = R"json({
   "Cancel": "Annuler",
   "Download": "Télécharger",
   "Downloading…": "Téléchargement…",
+  "Downloading {percent}%…": "Téléchargement… {percent} %",
   "Rename": "Renommer",
   "Delete": "Supprimer",
   "Loading…": "Chargement…",

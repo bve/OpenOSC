@@ -155,6 +155,7 @@ inline constexpr char DictionaryZhCn[] = R"json({
   "Cancel": "取消",
   "Download": "下载",
   "Downloading…": "正在下载…",
+  "Downloading {percent}%…": "正在下载… {percent}%",
   "Rename": "重命名",
   "Delete": "删除",
   "Loading…": "正在加载…",

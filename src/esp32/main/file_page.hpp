@@ -373,7 +373,30 @@ inline constexpr char FilesScript[] = R"html(
     initialized = true;
   }
   async function download(name) {
-    const blob = await (await command('download', child(name))).blob();
+    const response = await command('download', child(name));
+    const size = Number(response.headers.get('X-OpenOSC-File-Size'));
+    let blob;
+    if (Number.isSafeInteger(size) && size > 0 && response.body) {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      let shown = -1;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const percent = Math.min(100, Math.floor(received * 100 / size));
+        if (percent !== shown) {
+          status.textContent = t('Downloading {percent}%…', {percent});
+          shown = percent;
+        }
+      }
+      if (received !== size) throw new Error('The connection was interrupted.');
+      blob = new Blob(chunks, {type: 'application/octet-stream'});
+    } else {
+      blob = await response.blob();
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

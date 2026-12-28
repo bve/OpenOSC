@@ -155,6 +155,7 @@ inline constexpr char DictionaryUk[] = R"json({
   "Cancel": "Скасувати",
   "Download": "Завантажити",
   "Downloading…": "Завантаження…",
+  "Downloading {percent}%…": "Завантаження… {percent} %",
   "Rename": "Перейменувати",
   "Delete": "Видалити",
   "Loading…": "Завантаження…",
