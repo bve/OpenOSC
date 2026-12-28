@@ -26,7 +26,20 @@ public:
         linkSession_.store(nextLinkSession_++);
     }
     unsigned linkSession() const { return linkSession_.load(); }
-    bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply) {
+    struct ReadBatch {
+        uint8_t *buffer;
+        uint32_t offset;
+        unsigned capacity;
+        bool extended;
+        unsigned bytes = 0;
+    };
+    files::Status read(ReadBatch &batch) {
+        Frame reply;
+        if (!call(files::Operation::Read, nullptr, 0, reply, &batch)) return files::Status::Busy;
+        return files::Status(reply.data[1]);
+    }
+    template<class Reply>
+    bool call(files::Operation op, const uint8_t *data, unsigned size, Reply &reply, ReadBatch *batch = nullptr) {
         if (!online_ || (op != files::Operation::Write && size > files::Chunk)) return false;
         {
             Lock lock(mutex_);
@@ -36,7 +49,9 @@ public:
             remaining_ = size - take;
             next_ = remaining_ ? data + take : nullptr;
             reply_.size = 0;
-            queue(op, data, take);
+            readBatch_ = batch;
+            if (batch) queueRead();
+            else queue(op, data, take);
         }
         for (;;) {
             TickType_t wait;
@@ -44,7 +59,9 @@ public:
                 Lock lock(mutex_);
                 if (reply_.size) {
                     waiter_ = nullptr;
-                    reply = reply_;
+                    if (reply_.size > sizeof reply.data) return false;
+                    reply.size = reply_.size;
+                    std::memcpy(reply.data, reply_.data, reply.size);
                     return true;
                 }
                 // The timeout applies to a stalled wire request, even in the middle of a batch.
@@ -54,6 +71,7 @@ public:
                     pending_ = false;
                     remaining_ = 0;
                     next_ = nullptr;
+                    readBatch_ = nullptr;
                     return false;
                 }
                 wait = pdMS_TO_TICKS(4500) - elapsed;
@@ -61,21 +79,54 @@ public:
             ulTaskNotifyTake(pdTRUE, wait);
         }
     }
-    void exchange(const Frame &incoming, Frame &outgoing, LongFrame &longReply) {
+    void exchange(const uint8_t *data, unsigned size, Frame &outgoing, LongFrame &longReply) {
         Lock lock(mutex_);
+        if (size > Payload &&
+            (!pending_ || request_.size != 3 + files::ReadRequestBytes ||
+             request_.data[2] != uint8_t(files::Operation::Read) || data[0] != id_ ||
+             data[1] != uint8_t(files::Status::Ok) || size > files::MaxReadBytes + 2 ||
+             size > 2u + (unsigned(request_.data[7]) | unsigned(request_.data[8]) << 8))) {
+            // Retries may arrive after the HTTP worker has already accepted this ID.
+            outgoing.size = 2;
+            outgoing.data[1] = 0;
+            return;
+        }
         const bool writing = pending_ && request_.data[2] == uint8_t(files::Operation::Write);
-        const unsigned grant = writing && incoming.size == 4
-            ? unsigned(incoming.data[2]) | unsigned(incoming.data[3]) << 8 : 0;
+        const unsigned grant = writing && size == 4
+            ? unsigned(data[2]) | unsigned(data[3]) << 8 : 0;
         const unsigned chunk = files::writeChunk(grant);
-        if (pending_ && incoming.size >= 2 && incoming.data[0] == id_) {
+        if (pending_ && size >= 2 && data[0] == id_) {
             // Advance only after the instrument acknowledges the current request ID.
-            if (remaining_ && incoming.data[1] == uint8_t(files::Status::Ok)) {
+            if (readBatch_) {
+                auto &batch = *readBatch_;
+                const unsigned count = size - 2;
+                auto status = files::Status(data[1]);
+                if (status == files::Status::Ok) {
+                    if (!count || count > readLimit_) status = files::Status::Io;
+                    else {
+                        std::memcpy(batch.buffer + batch.bytes, data + 2, count);
+                        batch.bytes += count;
+                    }
+                }
+                // Legacy sequential reads can cross a batch boundary. Return the
+                // current batch before issuing a read that might overflow it.
+                if (status == files::Status::Ok && batch.bytes < batch.capacity &&
+                    (batch.extended || batch.capacity - batch.bytes >= files::ShortReadBytes)) queueRead();
+                else {
+                    reply_.size = 2;
+                    reply_.data[1] = uint8_t(status);
+                    readBatch_ = nullptr;
+                    pending_ = false;
+                    xTaskNotifyGive(waiter_);
+                }
+            } else if (remaining_ && data[1] == uint8_t(files::Status::Ok)) {
                 const unsigned take = std::min(remaining_, chunk);
                 queue(files::Operation::Write, next_, take);
                 next_ += take;
                 remaining_ -= take;
             } else {
-                reply_ = incoming;
+                reply_.size = size;
+                std::memcpy(reply_.data, data, size);
                 xTaskNotifyGive(waiter_);
                 pending_ = false;
                 remaining_ = 0;
@@ -96,6 +147,16 @@ public:
         }
     }
 private:
+    void queueRead() {
+        const auto &batch = *readBatch_;
+        readLimit_ = std::min(batch.capacity - batch.bytes,
+                             batch.extended ? files::MaxReadBytes : files::ShortReadBytes);
+        uint8_t request[files::ReadRequestBytes];
+        put32(request, batch.offset + batch.bytes);
+        request[4] = uint8_t(readLimit_);
+        request[5] = uint8_t(readLimit_ >> 8);
+        queue(files::Operation::Read, request, batch.extended ? sizeof request : 0);
+    }
     void queue(files::Operation op, const uint8_t *data, unsigned size) {
         if (++id_ == 0) ++id_;
         request_.size = size + 3;
@@ -118,7 +179,9 @@ private:
     std::atomic<unsigned> linkSession_{0};
     unsigned nextLinkSession_ = 0;
     LongFrame request_{};
-    Frame reply_{};
+    LongFrame reply_{};
+    ReadBatch *readBatch_ = nullptr;
+    unsigned readLimit_ = 0;
     const uint8_t *next_ = nullptr;
     unsigned remaining_ = 0;
     TaskHandle_t waiter_ = nullptr;

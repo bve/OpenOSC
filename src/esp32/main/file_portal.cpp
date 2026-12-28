@@ -26,10 +26,10 @@ public:
         mailbox_.active(false);
     }
     Status call(Operation op, const uint8_t *bytes = nullptr, unsigned size = 0) {
-        received_ = mailbox_.call(op, bytes, size, reply_) && reply_.size >= 2;
-        if (!received_) return Status::Busy;
-        answered_ = true;
-        return Status(reply_.data[1]);
+        return exchange(op, bytes, size, reply_);
+    }
+    Status read(FileMailbox::ReadBatch &batch) {
+        return mailbox_.read(batch);
     }
     bool receive(httpd_req_t *req, void *out, size_t size) const {
         auto *bytes = static_cast<char *>(out);
@@ -63,6 +63,13 @@ public:
     const Frame &reply() const { return reply_; }
     bool received() const { return received_; }
 private:
+    template<class Reply>
+    Status exchange(Operation op, const uint8_t *bytes, unsigned size, Reply &reply) {
+        received_ = mailbox_.call(op, bytes, size, reply) && reply.size >= 2;
+        if (!received_) return Status::Busy;
+        answered_ = true;
+        return Status(reply.data[1]);
+    }
     FileMailbox &mailbox_;
     Frame reply_{};
     bool answered_ = false, received_ = false;
@@ -147,13 +154,24 @@ esp_err_t download(httpd_req_t *req, Session &session) {
     std::snprintf(fileSize, sizeof fileSize, "%lu", static_cast<unsigned long>(left));
     httpd_resp_set_type(req, "application/octet-stream");
     httpd_resp_set_hdr(req, "X-OpenOSC-File-Size", fileSize);
+    const uint32_t total = left;
+    bool extended = true;
+    constexpr unsigned BatchBytes = 4096;
+    std::unique_ptr<uint8_t[]> buffer(left ? new (std::nothrow) uint8_t[std::min<uint32_t>(left, BatchBytes)] : nullptr);
+    if (left && !buffer) return error(req, Status::Busy);
     while (left) {
-        if (session.call(Operation::Read) != Status::Ok) return ESP_FAIL;
-        const auto &reply = session.reply();
-        const unsigned size = reply.size - 2;
-        if (!size || size > left || httpd_resp_send_chunk(req, reinterpret_cast<const char *>(reply.data + 2), size) != ESP_OK)
+        const unsigned limit = std::min<uint32_t>(left, BatchBytes);
+        FileMailbox::ReadBatch batch{buffer.get(), total - left, limit, extended};
+        auto result = session.read(batch);
+        if (result == Status::Invalid && extended && left == total && !batch.bytes) {
+            // A legacy instrument rejects the arguments without reading any file bytes.
+            extended = batch.extended = false;
+            result = session.read(batch);
+        }
+        if (result != Status::Ok || !batch.bytes) return ESP_FAIL;
+        if (httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buffer.get()), batch.bytes) != ESP_OK)
             return ESP_FAIL;
-        left -= size;
+        left -= batch.bytes;
     }
     return httpd_resp_sendstr_chunk(req, nullptr);
 }

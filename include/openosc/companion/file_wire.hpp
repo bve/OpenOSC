@@ -8,6 +8,13 @@ constexpr unsigned Chunk = Payload - 3;
 // With a two-byte acknowledgement, the optional little-endian uint16 grants file bytes.
 // Legacy peers ignore the grant. Long replies use the usual result, ID, and operation prefix.
 constexpr unsigned MaxWriteChunk = 512;
+// Extended Read takes a little-endian offset and maximum data length.
+// Its reply starts with the usual request ID and file status.
+constexpr unsigned ReadRequestBytes = 6, ShortReadBytes = Payload - 2, MaxReadBytes = 512;
+static_assert(MaxReadBytes + 2 <= LongPayload);
+inline unsigned readChunk(unsigned baud) {
+    return baud >= 4000000 ? MaxReadBytes : baud >= 2000000 ? 256 : baud >= 1000000 ? 128 : ShortReadBytes;
+}
 static_assert(MaxWriteChunk + 3 <= LongPayload);
 inline unsigned writeChunk(unsigned grant) {
     if (grant < Chunk) return Chunk;

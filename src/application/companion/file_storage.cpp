@@ -87,8 +87,8 @@ void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBa
     mayWrite = mayModify;
     if (workspace && workspace->expired(now)) releaseFileStorage();
 }
-void answerFileStorage(const uint8_t *data, unsigned size, Frame &reply, uint32_t now) {
-    reply = {};
+void answerFileStorage(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit) {
+    reply.size = 0;
     if (size < 3 || !data[1]) return;
     // Storage lives in the GUI heap only for an active request or transfer.
     if (installBackend && !workspace && data[2] == uint8_t(Operation::Path)) {
@@ -96,7 +96,7 @@ void answerFileStorage(const uint8_t *data, unsigned size, Frame &reply, uint32_
     }
     if (workspace && installBackend) {
         workspace->admission(mayWrite);
-        workspace->answer(data, size, reply, now, *installBackend);
+        workspace->answer(data, size, reply, now, readLimit, *installBackend);
         if (data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
     } else {
         reply.size = 2;
@@ -123,17 +123,17 @@ bool FileStorage::close() {
     entry_.fname[0] = 0;
     return closed;
 }
-void FileStorage::answer(const uint8_t *data, unsigned size, Frame &reply, uint32_t now, InstrumentBackend &backend) {
+void FileStorage::answer(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit, InstrumentBackend &backend) {
     // The first byte is the outer link result. The next byte identifies the one queued request.
-    reply = {};
+    reply.size = 0;
     if (size < 3 || !data[1]) return;
     reply.size = 2;
     reply.data[0] = data[1];
     activity_ = now;
     const auto operation = Operation(data[2]);
-    reply.data[1] = uint8_t(perform(operation, data + 3, size - 3, reply, backend));
+    reply.data[1] = uint8_t(perform(operation, data + 3, size - 3, reply, readLimit, backend));
 }
-FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
+FileStorage::Status FileStorage::readName(unsigned offset, LongFrame &reply) const {
     const size_t length = std::strlen(entry_.fname);
     if (offset >= length) return Status::Invalid;
     const unsigned take = std::min<unsigned>(Payload - reply.size, length - offset);
@@ -141,7 +141,7 @@ FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
     reply.size += take;
     return Status::Ok;
 }
-FileStorage::Status FileStorage::next(Frame &reply) {
+FileStorage::Status FileStorage::next(LongFrame &reply) {
     if (!openDirectory_) return Status::Invalid;
     unsigned skipped = 0;
     do {
@@ -232,7 +232,7 @@ FileStorage::Status FileStorage::finishUpload() {
     if (result == FR_OK) staged_ = false;
     return status(result);
 }
-FileStorage::Status FileStorage::install(Operation operation, const uint8_t *data, unsigned size, Frame &reply,
+FileStorage::Status FileStorage::install(Operation operation, const uint8_t *data, unsigned size, LongFrame &reply,
                                          InstrumentBackend &backend) {
     const bool checking = operation == Operation::CheckInstall;
     if (size != (checking ? 0u : 4u)) return Status::Invalid;
@@ -265,8 +265,8 @@ FileStorage::Status FileStorage::install(Operation operation, const uint8_t *dat
     default: return Status::Io;
     }
 }
-FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, Frame &reply,
-                                         InstrumentBackend &backend) {
+FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, LongFrame &reply,
+                                         unsigned readLimit, InstrumentBackend &backend) {
     if (op == Operation::Close) return Status::Ok;
     if (op == Operation::Path) {
         if (size < 2 || (data[0] & 0x7e) || upload_ || download_ || openDirectory_) return Status::Invalid;
@@ -300,9 +300,20 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         reply.size = 6;
         return Status::Ok;
     case Operation::Read: {
-        if (size || !download_) return Status::Invalid;
+        if (!download_ || (size && size != files::ReadRequestBytes)) return Status::Invalid;
+        unsigned limit = files::ShortReadBytes;
+        if (size) {
+            const auto offset = get32(data);
+            const unsigned grant = unsigned(data[4]) | unsigned(data[5]) << 8;
+            if (!grant || offset > f_size(&file_)) return Status::Invalid;
+            if (offset != f_tell(&file_)) {
+                const auto seek = f_lseek(&file_, offset);
+                if (seek != FR_OK) return status(seek);
+            }
+            limit = std::min(grant, readLimit);
+        }
         UINT got;
-        const auto result = f_read(&file_, reply.data + 2, Payload - 2, &got);
+        const auto result = f_read(&file_, reply.data + 2, limit, &got);
         if (result == FR_OK) reply.size += got;
         return status(result);
     }

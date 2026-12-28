@@ -12,6 +12,13 @@
 
 namespace openosc::companion {
 namespace {
+unsigned fileReadCapacity(unsigned baud) {
+    const auto capacity = Uart::capacityAt(baud);
+    unsigned size = files::readChunk(baud);
+    while (size > files::ShortReadBytes &&
+           CobsWriter::bound(size + 2 + LongWire::Overhead) + Wire::Overhead > capacity) --size;
+    return size;
+}
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
@@ -201,8 +208,9 @@ bool Link::testBeeper() {
 uint32_t Link::time(uint32_t now) const { return utc_ ? utc_ + uint32_t(now - utcAt_) / 1000 : 0; }
 
 void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock) {
-    Frame request{++sequence_, command, uint8_t(size)};
-    if (size) std::memcpy(request.data, data, size);
+    const bool longFileReply = command == Command::FileExchange && size > Payload;
+    Frame request{++sequence_, command, uint8_t(longFileReply ? 0 : size)};
+    if (request.size) std::memcpy(request.data, data, request.size);
     fileGrant_ = 0;
     if (command == Command::FileExchange && (size == 0 || size == 2)) {
         const auto baud = uart_.baud();
@@ -213,7 +221,7 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
             request.size = 4;
         }
     }
-    outputSize_ = Wire::encode(request, output_);
+    outputSize_ = longFileReply ? 0 : Wire::encode(request, output_);
     pending_ = command;
     requestStartedAt_ = now;
     autoClockPending_ = autoClock;
@@ -438,7 +446,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb, const Lo
         if (!fileRequest) fileReply_.size = 0;
         else {
             if (!fileReply_.size || fileReply_.data[0] != frame.data[1]) answerFileStorage(
-                longReply ? longReply->data : frame.data, longReply ? longReply->size : frame.size, fileReply_, now);
+                longReply ? longReply->data : frame.data, longReply ? longReply->size : frame.size, fileReply_, now,
+                fileReadCapacity(uart_.baud()));
             fileAt_ = now; // Acknowledge within the same bounded capture window when time remains.
         }
         break;
@@ -474,7 +483,19 @@ bool Link::transmit(bool withRequest, uint32_t now) {
     uint8_t *area = uart_.area(Uart::capacity());
     unsigned bytes = 0;
     if (withRequest && pending_ == Command::Stream) bytes = unsigned(LongWire::encode(sequence_, Command::Stream, stream_, streamSize_, area));
-    else if (withRequest) { std::memcpy(area, output_, outputSize_); bytes = outputSize_; }
+    else if (withRequest && pending_ == Command::FileExchange && !outputSize_) {
+        // On a slower retry, send a prefix. The ESP asks for the next bytes by
+        // absolute offset, so trimming a cached reply cannot skip file data.
+        const auto size = std::min<unsigned>(fileReply_.size, fileReadCapacity(uart_.baud()) + 2);
+        if (size > Payload) bytes = unsigned(LongWire::encode(sequence_, pending_, fileReply_.data, size, area));
+        else {
+            Frame request{sequence_, pending_, uint8_t(size)};
+            std::memcpy(request.data, fileReply_.data, size);
+            uint8_t encoded[Wire::Bytes];
+            bytes = unsigned(Wire::encode(request, encoded));
+            std::memcpy(area, encoded, bytes);
+        }
+    } else if (withRequest) { std::memcpy(area, output_, outputSize_); bytes = outputSize_; }
     if (grant) {
         uint8_t fetch[Wire::Bytes];
         const auto size = Wire::encode({sequence_, Command::FetchReply}, fetch);
@@ -482,7 +503,12 @@ bool Link::transmit(bool withRequest, uint32_t now) {
         bytes += unsigned(size);
     }
     // The encoded bytes go to the end of the scratch, where send() expects them.
-    std::memmove(uart_.area(bytes), area, bytes);
+    auto *destination = uart_.area(bytes);
+    if (!destination) {
+        uart_.cancel();
+        return false;
+    }
+    std::memmove(destination, area, bytes);
     ++statistics_.transactions;
     if (!uart_.send(bytes, grant, fileGrant_ ? &fileTransferReply : nullptr,
                     fileGrant_ ? fileGrant_ + 3 : 0)) return false;

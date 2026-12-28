@@ -10,13 +10,13 @@ public:
     void admission(bool mayModify) { mayModify_ = mayModify; }
     bool expired(uint32_t now) const { return now - activity_ >= 8000; }
     bool close();
-    void answer(const uint8_t *data, unsigned size, Frame &reply, uint32_t now, InstrumentBackend &backend);
+    void answer(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit, InstrumentBackend &backend);
 private:
     using Status = files::Status;
-    Status perform(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply, InstrumentBackend &backend);
-    Status install(files::Operation operation, const uint8_t *data, unsigned size, Frame &reply, InstrumentBackend &backend);
-    Status next(Frame &reply);
-    Status readName(unsigned offset, Frame &reply) const;
+    Status perform(files::Operation operation, const uint8_t *data, unsigned size, LongFrame &reply, unsigned readLimit, InstrumentBackend &backend);
+    Status install(files::Operation operation, const uint8_t *data, unsigned size, LongFrame &reply, InstrumentBackend &backend);
+    Status next(LongFrame &reply);
+    Status readName(unsigned offset, LongFrame &reply) const;
     Status beginUpload(uint32_t bytes);
     Status finishUpload();
     Status writeUploadData(const uint8_t *data, unsigned size);
@@ -36,5 +36,5 @@ bool isPrivateStagingWrite(const uint8_t *data, uint32_t lba, unsigned count);
 void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend);
 bool suspendFileStorage();
 bool releaseFileStorage();
-void answerFileStorage(const uint8_t *data, unsigned size, Frame &reply, uint32_t now);
+void answerFileStorage(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit);
 }

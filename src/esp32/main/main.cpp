@@ -157,7 +157,7 @@ public:
                 if (kind == Receiver::Kind::None) continue;
                 lastFrame = now;
                 if (kind == Receiver::Kind::Long) {
-                    if (linked) stream(sleepTimer);
+                    if (linked) longRequest(sleepTimer);
                     continue;
                 }
                 if (frame.command == Command::FetchReply) {
@@ -366,13 +366,16 @@ private:
         std::memcpy(reply_.data + offset, network, size);
         reply_.size = offset + size;
     }
-    // The instrument's output in a long frame: answered like any request (its reply cached by sequence).
-    void stream(SleepTimer &sleepTimer) {
+    // Long requests also cache their reply by sequence.
+    void longRequest(SleepTimer &sleepTimer) {
         if (haveReply_ && reply_.sequence == long_.sequence && reply_.command == long_.command) return;
         longFileReply_.size = 0;
         reply_ = {long_.sequence, long_.command, 1, {uint8_t(Result::Ok)}};
         if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
         else if (long_.command == Command::Stream) bridge_.stream(long_, reply_);
+        else if (long_.command == Command::FileExchange && long_.size > Payload &&
+                 long_.size <= files::MaxReadBytes + 2)
+            files_.exchange(long_.data, long_.size, reply_, longFileReply_);
         else reply_.data[0] = uint8_t(Result::Invalid);
         haveReply_ = true;
     }
@@ -514,7 +517,7 @@ private:
         case Command::BuzzerSetup: ok = buzzer_.setup(r.data, r.size); break;
         case Command::Clock:
             put32(reply_.data + 1, Network::utc()); reply_.size = 5; break;
-        case Command::FileExchange: files_.exchange(r, reply_, longFileReply_); break;
+        case Command::FileExchange: files_.exchange(r.data, r.size, reply_, longFileReply_); break;
         case Command::Exchange: bridge_.exchange(r, reply_); break;
         case Command::Link: // The speed takes effect once this reply is fetched.
             ok = r.size == 2 && r.data[0] == LinkVersion && r.data[1] < SpeedCount && (speedMask & (1u << r.data[1]));

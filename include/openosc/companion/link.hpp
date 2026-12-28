@@ -133,7 +133,8 @@ private:
     LinkRecovery recovery_;
     Status status_;
     Network networks_[Networks]{};
-    Frame queued_{}, fileReply_{};
+    Frame queued_{};
+    LongFrame fileReply_{};
     uint32_t fileAt_ = 0;
     uint16_t fileGrant_ = 0;
     bool preferFiles_ = true;
