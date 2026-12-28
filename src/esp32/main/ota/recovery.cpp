@@ -120,10 +120,16 @@ public:
     }
 private:
     static void stationDisconnected(void *, esp_event_base_t, int32_t, void *) { esp_wifi_connect(); }
+    static void createLinkLocal(void *iface, esp_event_base_t, int32_t, void *) {
+        esp_netif_create_ip6_linklocal(static_cast<esp_netif_t *>(iface));
+    }
     bool startWifi(const char *ssid, const char *password) {
         const bool sta = mode_ == Mode::Station;
         auto *iface = sta ? esp_netif_create_default_wifi_sta() : esp_netif_create_default_wifi_ap();
         if (!iface) return false;
+        // The default handler brings the interface up before we give it a link-local address.
+        const auto linkUp = sta ? WIFI_EVENT_STA_CONNECTED : WIFI_EVENT_AP_START;
+        if (esp_event_handler_register(WIFI_EVENT, linkUp, createLinkLocal, iface) != ESP_OK) return false;
         wifi_init_config_t defaults = WIFI_INIT_CONFIG_DEFAULT();
         wifi_config_t wifi{};
         if (sta) {
