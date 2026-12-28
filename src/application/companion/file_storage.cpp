@@ -53,9 +53,16 @@ namespace {
 FileStorage *workspace = nullptr;
 InstrumentBackend *installBackend = nullptr;
 bool mayWrite = false;
+// FatFs passes the caller's buffer directly for a full-sector file write.
+// FAT and directory writes use FatFs's own buffers.
+const uint8_t *privateWriteBuffer = nullptr;
+uint32_t firstDataSector = 0;
 // The prepared request must survive the Close between the two HTTP requests.
 char preparedName[InstrumentBackend::UploadNameBytes]{};
 uint32_t preparedAt = 0, installTicket = 0;
+}
+bool isPrivateStagingWrite(const uint8_t *data, uint32_t lba, unsigned count) {
+    return privateWriteBuffer && data == privateWriteBuffer && count == 1 && lba >= firstDataSector;
 }
 bool releaseFileStorage() {
     if (!workspace) return true;
@@ -111,6 +118,7 @@ bool FileStorage::close() {
         closed = removed == FR_OK || removed == FR_NO_FILE;
     }
     download_ = upload_ = openDirectory_ = staged_ = false;
+    stagedBytes_ = 0;
     pathSize_[0] = pathSize_[1] = 0;
     entry_.fname[0] = 0;
     return closed;
@@ -163,11 +171,20 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (result != FR_OK) return status(result);
     staged_ = upload_ = true;
     left_ = bytes;
+    const auto &fs = *file_.obj.fs;
+#if FF_MIN_SS == FF_MAX_SS
+    bufferBlocks_ = FF_MAX_SS == sizeof stagingBlock_;
+#else
+    bufferBlocks_ = fs.ssize == sizeof stagingBlock_;
+#endif
+    firstDataSector = fs.database;
     if (bytes) {
         // Allocate the cluster chain up front, including on fragmented volumes.
         auto allocated = f_lseek(&file_, bytes);
         const bool full = allocated == FR_OK && f_tell(&file_) != bytes;
         if (allocated == FR_OK && !full) allocated = f_lseek(&file_, 0);
+        // Make the allocation durable before any data write can bypass the journal.
+        if (allocated == FR_OK && !full && bufferBlocks_) allocated = f_sync(&file_);
         activity_ = Board::milliseconds();
         if (allocated != FR_OK || full) {
             if (!close()) return Status::Io;
@@ -176,8 +193,37 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     }
     return Status::Ok;
 }
+FileStorage::Status FileStorage::writeUploadData(const uint8_t *data, unsigned size) {
+    if (!bufferBlocks_) {
+        UINT done = 0;
+        const auto result = f_write(&file_, data, size, &done);
+        if (result != FR_OK) return status(result);
+        return done == size ? Status::Ok : Status::Full;
+    }
+
+    const unsigned remaining = left_ - size;
+    while (size) {
+        const auto take = std::min(size, unsigned(sizeof stagingBlock_) - stagedBytes_);
+        std::memcpy(stagingBlock_ + stagedBytes_, data, take);
+        stagedBytes_ += take;
+        data += take;
+        size -= take;
+        const bool wholeBlock = stagedBytes_ == sizeof stagingBlock_;
+        if (!wholeBlock && (size || remaining)) continue;
+
+        if (wholeBlock && f_tell(&file_) % sizeof stagingBlock_ == 0)
+            privateWriteBuffer = stagingBlock_;
+        UINT done = 0;
+        const auto result = f_write(&file_, stagingBlock_, stagedBytes_, &done);
+        privateWriteBuffer = nullptr;
+        if (result != FR_OK) return status(result);
+        if (done != stagedBytes_) return Status::Full;
+        stagedBytes_ = 0;
+    }
+    return Status::Ok;
+}
 FileStorage::Status FileStorage::finishUpload() {
-    if (!upload_ || left_) return Status::Invalid;
+    if (!upload_ || left_ || stagedBytes_) return Status::Invalid;
     if (!mayModify_) return Status::Busy;
     const auto closed = f_close(&file_);
     if (closed != FR_OK) return status(closed);
@@ -263,11 +309,9 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
     case Operation::Upload: return size == 4 ? beginUpload(get32(data)) : Status::Invalid;
     case Operation::Write: {
         if (!upload_ || !size || size > left_) return Status::Invalid;
-        UINT done;
-        const auto result = f_write(&file_, data, size, &done);
-        if (result != FR_OK) return status(result);
-        if (done != size) return Status::Full;
-        left_ -= done;
+        const auto result = writeUploadData(data, size);
+        if (result != Status::Ok) return close() ? result : Status::Io;
+        left_ -= size;
         return Status::Ok;
     }
     case Operation::Commit: return size ? Status::Invalid : finishUpload();

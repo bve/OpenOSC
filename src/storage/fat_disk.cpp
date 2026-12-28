@@ -1,6 +1,9 @@
 #include "openosc/storage/block_device.hpp"
 #include "ff.h"
 #include "diskio.h"
+#if defined(OPENOSC_APPLICATION) && defined(__arm__)
+#include "openosc/companion/file_storage.hpp"
+#endif
 
 namespace {
 openosc::BlockDevice* disk = nullptr;
@@ -21,6 +24,10 @@ extern "C" DRESULT disk_read(BYTE drive, BYTE* data, LBA_t lba, UINT count) {
 extern "C" DRESULT disk_write(BYTE drive, const BYTE* data, LBA_t lba, UINT count) {
     if (!local(drive)) return RES_NOTRDY;
     if (disk->readOnly()) return RES_WRPRT;
+#if defined(OPENOSC_APPLICATION) && defined(__arm__)
+    if (openosc::companion::isPrivateStagingWrite(data, lba, count))
+        return disk->writePrivateStagingBlock(lba, data) ? RES_OK : RES_ERROR;
+#endif
     return disk->write(lba, count, data, openosc::MediaOwner::Local) ? RES_OK : RES_ERROR;
 }
 extern "C" DRESULT disk_ioctl(BYTE drive, BYTE command, void* output) {

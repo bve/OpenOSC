@@ -13,6 +13,8 @@ public:
     // Any bytes of the medium, as read() gives their sectors (the owner's rule, the newest cached block).
     bool readBytes(uint32_t address, uint32_t bytes, uint8_t* data, MediaOwner requester);
     bool write(uint32_t lba, uint32_t count, const uint8_t* data, MediaOwner requester);
+    // Only for one full sector proven to belong exclusively to an unpublished staging file.
+    bool writePrivateStagingBlock(uint32_t lba, const uint8_t* data);
     bool sync(); // The cached block written, then the NOR idle.
     bool flush(); // The cached block written; no NOR access when nothing is cached.
     // The idle pulse: a block dirty for PulseMs is written while `idle` (nobody using the device, the
@@ -42,7 +44,9 @@ private:
     friend class FatCheckOperation;
     bool readOnly_ = false, changed_ = true, hostRepair_ = false;
     bool valid(uint32_t lba, uint32_t count, MediaOwner requester) const;
+    bool writeSectors(uint32_t lba, uint32_t count, const uint8_t* data, MediaOwner requester, bool privateStaging);
     bool writeBlock(uint32_t physical);
+    bool privateStaging_ = false;
     NorFlash& nor_;
     BlockJournal journal_;
     uint32_t sectorSize_ = 512, visibleBytes_ = 0;
