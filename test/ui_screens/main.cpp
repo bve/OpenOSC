@@ -21,6 +21,7 @@
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
+#include "openosc/ui/components/nixie_digits.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/tube_digits.hpp"
 #include "openosc/ui/editors/decoder_properties.hpp"
@@ -196,6 +197,45 @@ void shot(lv_display_t *display) {
     labels(lv_screen_active());
     labels(lv_layer_top());
     if (screenshots) bmp(directory + "/" + language + "-" + screen + ".bmp");
+}
+// The Nixie face's unlit cathodes (GitHub #351) behind the reading's first digit: where the stack has
+// a wire and the lit numeral neither wire nor glow, the frame is not the tube's empty background.
+bool cathodesDrawn(lv_obj_t *label) {
+    const auto *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    const char *text = lv_label_get_text(label);
+    uint32_t index = 0;
+    while (text[index] && (text[index] < '0' || text[index] > '9')) ++index; // Past a sign or a mark (ASCII).
+    if (!ui::NixieDigits::has(font) || !text[index]) return false;
+    struct Glyph {
+        lv_font_glyph_dsc_t dsc{};
+        lv_draw_buf_t *buffer = nullptr;
+        Glyph(const lv_font_t *font, uint32_t letter) {
+            if (!lv_font_get_glyph_dsc(font, &dsc, letter, 0) || !dsc.box_w || !dsc.box_h) return;
+            buffer = lv_draw_buf_create(dsc.box_w, dsc.box_h, LV_COLOR_FORMAT_A8, 0);
+            if (buffer) lv_font_get_glyph_bitmap(&dsc, buffer);
+        }
+        ~Glyph() { if (buffer) lv_draw_buf_destroy(buffer); }
+        uint8_t at(int x, int row) const { // On the advance cell; `row` from the line's top.
+            const int column = x - dsc.ofs_x;
+            return !buffer || column < 0 || column >= dsc.box_w || row < 0 || row >= dsc.box_h ? 0 : buffer->data[unsigned(row) * buffer->header.stride + unsigned(column)];
+        }
+    };
+    const Glyph stack(font, ui::NixieDigits::Cathodes), lit(font, uint32_t(text[index]));
+    lv_point_t at;
+    lv_label_get_letter_pos(label, index, &at);
+    lv_area_t content;
+    lv_obj_get_content_coords(label, &content);
+    const int left = content.x1 + at.x, top = content.y1 + at.y + font->line_height - font->base_line - stack.dsc.ofs_y - stack.dsc.box_h;
+    const int litTop = stack.dsc.ofs_y + stack.dsc.box_h - lit.dsc.ofs_y - lit.dsc.box_h; // The lit glyph's first row among the stack's.
+    const uint16_t empty = front[top * 320 + left]; // The cell's corner: no wire reaches it.
+    unsigned wires = 0;
+    for (int row = 0; row < stack.dsc.box_h; ++row)
+        for (int x = 0; x < stack.dsc.adv_w; ++x) {
+            if (stack.at(x, row) != 255 || lit.at(x, row - litTop)) continue;
+            if (front[(top + row) * 320 + left + x] == empty) return false;
+            ++wires;
+        }
+    return wires > 50 && !stack.at(0, 0);
 }
 // The translated GEN note must stay above the graticule even when the plot is square.
 bool spectrumNote(ApplicationView &view, const char *expected) {
@@ -1843,8 +1883,13 @@ int main(int argc, char **argv) {
                     lv_obj_get_coords(label, &area);
                     const auto *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
                     if (left < 0) left = area.x1;
-                    if (std::strcmp(lv_label_get_text(label), nixie ? r.shown : r.text) || area.x1 != left || !ui::TubeDigits::glows(font)) {
+                    const bool faced = nixie ? ui::NixieDigits::has(font) : ui::TubeDigits::glows(font); // No fallback size.
+                    if (std::strcmp(lv_label_get_text(label), nixie ? r.shown : r.text) || area.x1 != left || !faced) {
                         std::printf("%s %s FAILED: shows \"%s\" from x %d (expected %d)\n", language.c_str(), screen.c_str(), lv_label_get_text(label), int(area.x1), left);
+                        ++failed;
+                    }
+                    if (nixie && !cathodesDrawn(label)) {
+                        std::printf("%s %s FAILED: no unlit cathodes behind the first digit\n", language.c_str(), screen.c_str());
                         ++failed;
                     }
                 }

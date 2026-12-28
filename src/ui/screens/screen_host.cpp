@@ -1,6 +1,7 @@
 #include "openosc/ui/screens/screen_host.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/ui/components/meter_reading.hpp"
+#include "openosc/ui/components/nixie_digits.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -135,6 +136,7 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
         }
         elements_.bind(id, object);
     }
+    NixieDigits::attach(elements_.get(ElementId::Reading)); // The Nixie face's unlit cathodes.
     chrome_ = lv_obj_create(root_);
     lv_obj_remove_style_all(chrome_);
     lv_obj_set_size(chrome_, StatusBarLayout::Width, StatusBarLayout::Height);

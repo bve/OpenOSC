@@ -1,4 +1,4 @@
-// The Panaplex and Nixie reading faces (GitHub #732): glyphs drawn from strokes at run time.
+// The Panaplex reading face (GitHub #732): glyphs drawn from strokes at run time.
 #include "openosc/ui/components/stroke_raster.hpp"
 #include "openosc/ui/components/tube_digits.hpp"
 #include <algorithm>
@@ -13,9 +13,8 @@ using openosc::ui::StrokeRaster;
 using openosc::ui::TubeDigits;
 
 namespace {
-struct Face { const char *name; const lv_font_t *font; int digits; bool nixie; };
-const Face faces[] = {{"panaplex large", &TubeDigits::PanaplexLarge, 68, false}, {"panaplex small", &TubeDigits::PanaplexSmall, 52, false},
-                      {"nixie large", &TubeDigits::NixieLarge, 68, true}, {"nixie small", &TubeDigits::NixieSmall, 52, true}};
+struct Face { const char *name; const lv_font_t *font; int digits; };
+const Face faces[] = {{"panaplex large", &TubeDigits::PanaplexLarge, 68}, {"panaplex small", &TubeDigits::PanaplexSmall, 52}};
 struct Glyph {
     lv_font_glyph_dsc_t dsc{};
     std::vector<uint8_t> pixels; // box_w x box_h, no padding.
@@ -66,18 +65,14 @@ void test_digits_fill_their_rows_and_keep_their_glow_inside() {
     }
 }
 
-// A digit change moves nothing, and an indicator takes the minus's place.
+// A digit change moves nothing, and the face has no indicator's marks.
 void test_columns_are_fixed() {
     for (const auto &face : faces) {
         for (const char *c = digits; *c; ++c)
             TEST_ASSERT_EQUAL_INT_MESSAGE(lv_font_get_glyph_width(face.font, '0', 0), lv_font_get_glyph_width(face.font, uint32_t(*c), 0), face.name);
-        TEST_ASSERT_EQUAL_MESSAGE(face.nixie, TubeDigits::hasMarks(face.font), face.name);
+        TEST_ASSERT_TRUE_MESSAGE(TubeDigits::glows(face.font), face.name);
         lv_font_glyph_dsc_t glyph;
-        for (char mark : {'+', '~'}) {
-            TEST_ASSERT_EQUAL_MESSAGE(face.nixie, lv_font_get_glyph_dsc(face.font, &glyph, uint32_t(mark), 0), face.name);
-            if (face.nixie) TEST_ASSERT_EQUAL_INT_MESSAGE(lv_font_get_glyph_width(face.font, '-', 0), lv_font_get_glyph_width(face.font, uint32_t(mark), 0), face.name);
-        }
-        for (uint32_t other : {uint32_t('A'), uint32_t('E'), uint32_t(0x416), uint32_t(0x7f)})
+        for (uint32_t other : {uint32_t('+'), uint32_t('~'), uint32_t('A'), uint32_t('E'), uint32_t(0x416), uint32_t(0x7f)})
             TEST_ASSERT_FALSE_MESSAGE(lv_font_get_glyph_dsc(face.font, &glyph, other, 0), face.name); // Another face draws the text.
     }
 }
@@ -87,16 +82,13 @@ void test_five_digits_fit_the_reading_box() {
     for (const auto &face : faces) TEST_ASSERT_LESS_OR_EQUAL_INT_MESSAGE(face.digits > 60 ? 296 : 250, width(face, "-12.345"), face.name);
 }
 
-// Overload: Panaplex spells OL, Nixie draws one tube's monogram.
+// Overload is spelled in two digits' places.
 void test_overload() {
-    for (const auto &face : faces) {
-        const int digit = lv_font_get_glyph_width(face.font, '0', 0);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(face.nixie ? digit : 2 * digit, width(face, "OL"), face.name);
-    }
+    for (const auto &face : faces) TEST_ASSERT_EQUAL_INT_MESSAGE(2 * lv_font_get_glyph_width(face.font, '0', 0), width(face, "OL"), face.name);
 }
 
 void test_unlit_segments_are_faint() {
-    const Face &panaplex = faces[0], &nixie = faces[2];
+    const Face &panaplex = faces[0];
     const auto eight = draw(panaplex, '8'), one = draw(panaplex, '1'), minus = draw(panaplex, '-');
     unsigned faint = 0;
     for (int y = 0; y < one.dsc.box_h; ++y)
@@ -108,7 +100,6 @@ void test_unlit_segments_are_faint() {
         }
     TEST_ASSERT_GREATER_THAN_UINT(500, faint);
     for (int x = 0; x < minus.dsc.box_w; ++x) TEST_ASSERT_EQUAL_UINT8(0, minus.at(x, 6)); // No unlit frame around the sign.
-    TEST_ASSERT_EQUAL_UINT8(0, draw(nixie, '1').at(6, 40)); // A tube shows one numeral.
 }
 
 // Strokes over each other keep the brighter pixel, and nothing is written outside the bitmap.

@@ -25,6 +25,11 @@ LV_FONT_DECLARE(openosc_segment_52);
 LV_FONT_DECLARE(openosc_segment_64);
 LV_FONT_DECLARE(openosc_segment_72);
 LV_FONT_DECLARE(openosc_segment_80);
+// The Nixie face (scripts/nixie_font.py, NixieDigits); U+E000 is the unlit cathode stack.
+LV_FONT_DECLARE(openosc_nixie_52);
+LV_FONT_DECLARE(openosc_nixie_64);
+LV_FONT_DECLARE(openosc_nixie_72);
+LV_FONT_DECLARE(openosc_nixie_80);
 // The localized faces' fallbacks (scripts/build_fonts.py): the ideographs of locales/*.json at each
 // text size, the menus' down arrow before them at 12 px, and the Hangul syllables and the Arabic
 // presentation forms (scripts/arabic_script.py) after them.

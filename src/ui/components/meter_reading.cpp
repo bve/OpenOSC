@@ -1,5 +1,6 @@
 #include "openosc/ui/components/meter_reading.hpp"
 #include "openosc/i18n/utf8.hpp"
+#include "openosc/ui/components/nixie_digits.hpp"
 #include "openosc/ui/components/tube_digits.hpp"
 #include "openosc/ui/format/meter.hpp"
 #include <algorithm>
@@ -50,7 +51,7 @@ bool MeterReading::show(lv_obj_t *label, const char *text, const lv_font_t *font
     longMode(label, TubeDigits::glows(font) ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_CLIP);
     char marked[32];
     const bool column = reserveSign && !negative(text);
-    if (column && mark && *text >= '0' && *text <= '9' && TubeDigits::hasMarks(font) && std::strlen(text) + 1 < sizeof marked) {
+    if (column && mark && *text >= '0' && *text <= '9' && NixieDigits::has(font) && std::strlen(text) + 1 < sizeof marked) {
         std::snprintf(marked, sizeof marked, "%c%s", mark, text); // As wide as the minus: the digits stay in place.
         text = marked;
     }

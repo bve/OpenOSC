@@ -1,5 +1,6 @@
 // Verify the actual LVGL RLE decoder against fingerprints of the original
-// uncompressed 4-bpp pixels and metrics (before the fonts were repacked).
+// uncompressed 4-bpp pixels and metrics (before the fonts were repacked). The
+// Nixie face's are those of the pixels scripts/nixie_font.py draws.
 #include "openosc/ui/fonts.hpp"
 #include "lvgl.h"
 #include <cstdint>
@@ -24,6 +25,10 @@ const Face faces[] = {
     {"segment_64", &openosc_segment_64, UINT64_C(0xb30468c6e59d95d3)},
     {"segment_72", &openosc_segment_72, UINT64_C(0xd1d662e26a5c8ac6)},
     {"segment_80", &openosc_segment_80, UINT64_C(0x08a731d7721f432f)},
+    {"nixie_52", &openosc_nixie_52, UINT64_C(0x80af9fac022b8303)},
+    {"nixie_64", &openosc_nixie_64, UINT64_C(0xb64399164ffe141f)},
+    {"nixie_72", &openosc_nixie_72, UINT64_C(0x38a4583e96eb725d)},
+    {"nixie_80", &openosc_nixie_80, UINT64_C(0xc50b03d1f0806656)},
 };
 const uint32_t characters[] = {32, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 76, 79, 0x2212};
 void byte(uint64_t &hash, uint8_t value) { hash = (hash ^ value) * UINT64_C(1099511628211); }

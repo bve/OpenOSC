@@ -10,7 +10,7 @@ class MeterReading {
 public:
     enum class UnitPlacement { CentredRow, Inline, Above };
     // With a font chosen by the caller (several readings sharing one font and baseline). `mark`: what a
-    // face with an indicator tube (TubeDigits::hasMarks) shows in an unsigned number's sign column, + for a
+    // face with an indicator tube (NixieDigits::has) shows in an unsigned number's sign column, + for a
     // signed quantity or ~ for an alternating one; 0: nothing. True when the label's text changed.
     static bool show(lv_obj_t *label, const char *text, const lv_font_t *font, bool reserveSign = true, char mark = 0);
     // The label's reading without its mark.

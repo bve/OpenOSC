@@ -13,14 +13,10 @@ public:
     void lit(float radius);   // An opaque core of this radius with a two-step glow around it.
     void unlit(float radius); // A faint core alone.
     void line(Point a, Point b);
-    void arc(Point centre, Point radii, float from, float to); // Degrees; clockwise on the screen from +x.
-    void curve(const Point (&control)[4]);                     // A cubic Bezier curve.
 
 private:
     static constexpr int Steps = 4; // Alpha entries per unit of squared distance.
     static constexpr float MaximumReach = MaximumRadius + Glow + .5f;
-    static constexpr float SegmentLength = 5; // An arc's chords: within 0.2 px of the smallest digit's bowls.
-    void chord(Point a, Point b, float before, float after);
     template<class Alpha> void pen(float reach, Alpha alpha);
     uint8_t *pixels_;
     unsigned stride_;
