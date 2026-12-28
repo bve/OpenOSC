@@ -1,6 +1,7 @@
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/storage/open_readers.hpp"
+#include "openosc/platform/board.hpp"
 #include "openosc/storage/font_pack_file.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/update/image_file.hpp"
@@ -162,6 +163,17 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (result != FR_OK) return status(result);
     staged_ = upload_ = true;
     left_ = bytes;
+    if (bytes) {
+        // Allocate the cluster chain up front, including on fragmented volumes.
+        auto allocated = f_lseek(&file_, bytes);
+        const bool full = allocated == FR_OK && f_tell(&file_) != bytes;
+        if (allocated == FR_OK && !full) allocated = f_lseek(&file_, 0);
+        activity_ = Board::milliseconds();
+        if (allocated != FR_OK || full) {
+            if (!close()) return Status::Io;
+            return full ? Status::Full : status(allocated);
+        }
+    }
     return Status::Ok;
 }
 FileStorage::Status FileStorage::finishUpload() {
