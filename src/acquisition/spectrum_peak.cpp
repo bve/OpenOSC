@@ -10,8 +10,8 @@ class Response {
 public:
     Response(unsigned count,unsigned step):step_(step),signal_(Pi/count),reduced_(Pi/(double(count)*step)) {}
     __attribute__((always_inline)) float next() {
-        const double s=signal_.next(),r=reduced_.next();
         if (step_<2) return 1;
+        const double s=signal_.next(),r=reduced_.next();
         const double v=s/(step_*r),squared=v*v;
         return float(squared*squared);
     }
@@ -44,8 +44,11 @@ unsigned SpectrumPeak::find(const float *amplitude,unsigned bins,unsigned window
     if (window>3 || !count) return 0;
     const unsigned first=First[window];
     if (bins<first+2) return 0;
-    Response median(count,step);
-    for (unsigned k=1;k<bins;++k) scratch[k-1]=amplitude[k]*median.next();
+    if (step<2) std::copy(amplitude+1,amplitude+bins,scratch);
+    else {
+        Response median(count,step);
+        for (unsigned k=1;k<bins;++k) scratch[k-1]=amplitude[k]*median.next();
+    }
     const unsigned middle=(bins-1)/2;
     std::nth_element(scratch,scratch+middle,scratch+bins-1);
     const float beyond=*std::max_element(lobe,lobe+(first-1));
@@ -57,8 +60,9 @@ unsigned SpectrumPeak::find(const float *amplitude,unsigned bins,unsigned window
     // Not the last bin: decimation's correction lifts the band edge; at full rate a tone and its image meet there.
     for (unsigned k=first;k+1<bins;++k) {
         const float a=amplitude[k],left=k==first ? lobe[k-2] : amplitude[k-1],raw=a*response.next();
-        if (a>skirt*std::min(1.f,Reach[window]/float(k)) && a>left && a>=amplitude[k+1] &&
-            (!peak || a>amplitude[peak]) && raw>noise && raw>2*offset*windowGain(window,count,k)) peak=k;
+        // Test the local maximum and floor before dividing to check the skirt.
+        if (a>left && a>=amplitude[k+1] && (!peak || a>amplitude[peak]) && raw>noise &&
+            a>skirt*std::min(1.f,Reach[window]/float(k)) && raw>2*offset*windowGain(window,count,k)) peak=k;
     }
     return peak && amplitude[peak]>beyond ? peak : 0;
 }
