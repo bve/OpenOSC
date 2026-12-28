@@ -237,7 +237,7 @@ void test_nearest_across_search_windows() {
     uint32_t at = 0;
     TEST_ASSERT_FALSE(TriggerSearch::nearest(frame, settings, Target, at));
 
-    // Just outside the first window. A tie goes to the earlier edge.
+    // Just beyond the 1024-point radius. A tie goes to the earlier edge.
     words[Target - 1025] = words[Target + 1025] = 20;
     TEST_ASSERT_TRUE(TriggerSearch::nearest(frame, settings, Target, at));
     TEST_ASSERT_EQUAL_UINT32(Target - 1025, at);

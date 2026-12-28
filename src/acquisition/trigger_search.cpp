@@ -127,7 +127,7 @@ bool TriggerSearch::firstEdge(const FrameView &frame, const TriggerSettings &set
                         : scan<Confirmation::None, true>(frame, settings, first, last, first, index, distance);
 }
 // The nearest edge to target among the edges at indices first..last (the whole record by default),
-// found from the target outwards: windows of radius 1024, 4096, ... clipped to first..last, until
+// found from the target outwards: windows of radius 256, 1024, ... clipped to first..last, until
 // one holds an edge no farther than its radius (every closer index was examined) or the window is
 // the whole range. The result equals one pass over every index of the range; its cost follows the
 // distance to the edge, and a full pass of the range remains only to prove there is none.
@@ -148,15 +148,25 @@ bool TriggerSearch::nearest(const FrameView &frame, const TriggerSettings &setti
     first = std::max<uint32_t>(first, 1); last = std::min(last, samples - 1); // Edge i: samples i-1 -> i.
     if (first > last) return false;
     target = std::clamp(target, first, last);
-    for (uint64_t radius = 1024;; radius *= 4) {
+    uint32_t left = target, right = target;
+    for (uint64_t radius = 256;; radius *= 4) {
         const uint32_t from = uint32_t(std::max<int64_t>(first, int64_t(target) - int64_t(radius)));
         const uint32_t to = uint32_t(std::min<uint64_t>(last, target + radius));
         uint32_t distance = UINT32_MAX, at = 0;
-        const bool found = scan(frame, settings, from, to, target, at, distance);
-        if ((found && distance <= radius) || (from == first && to == last)) {
-            if (found) index = at;
-            return found;
+        // The middle was already searched. Each scan recovers arming before its first edge.
+        // Visit the left side first so an equally distant right edge cannot displace it.
+        bool found = false;
+        if (left == right) found = scan(frame, settings, from, to, target, at, distance);
+        else {
+            if (from < left) found = scan(frame, settings, from, left - 1, target, at, distance);
+            // To beat a left edge the right one must be strictly closer.
+            const uint32_t end = found ? std::min(to, target + distance - 1) : to;
+            if (end > right && scan(frame, settings, right + 1, end, target, at, distance)) found = true;
         }
+        if (found) { index = at; return true; }
+        if (from == first && to == last) return false;
+        left = from;
+        right = to;
     }
 }
 } // namespace openosc::scope
