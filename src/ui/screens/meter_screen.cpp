@@ -292,8 +292,8 @@ void MeterScreen::centre() {
         bottom = readingBaseline_ + SecondaryGap + baseline(lv_obj_get_style_text_font(secondary, LV_PART_MAIN));
     const int from = signY_ + FunctionIcon::Height, to = readingBottom_;
     const int shift = (from + to - top - bottom) / 2;
-    if (lv_obj_get_style_y(label, LV_PART_MAIN) != readingY_ + shift) lv_obj_set_y(label, readingY_ + shift);
-    if (unitMoves_ && lv_obj_get_style_y(unit, LV_PART_MAIN) != unitY_ + shift) lv_obj_set_y(unit, unitY_ + shift);
+    lv_obj_set_y(label, readingBaseline_ + shift - baseline(font));
+    if (unitMoves_) lv_obj_set_y(unit, readingBaseline_ + shift - baseline(lv_obj_get_style_text_font(unit, LV_PART_MAIN)));
     // Screen coordinates over the trend, under the digits.
     summary.secondaryRow(readingBox_.x1, readingBox_.x2 + 1, readingBaseline_ + shift + SecondaryGap, !largeReading_);
 }
@@ -374,7 +374,6 @@ void MeterScreen::reading(const char *text, DataStatus state, bool standalone) {
     const auto placement = analog_ ? Placement::CentredRow : largeReading_ ? Placement::Above : Placement::Inline;
     const bool changed = MeterReading::showRow(label, elements.get(ElementId::Unit), text, fonts, readingBox_, unitBadge, placement,
                                                UnitGap, centred, mark_);
-    readingY_ = lv_obj_get_style_y(label, LV_PART_MAIN); unitY_ = lv_obj_get_style_y(elements.get(ElementId::Unit), LV_PART_MAIN); // As showRow set them.
     readingBaseline_ = readingBox_.y1 + baseline(fonts.fonts[0]);
     unitMoves_ = placement == Placement::Inline || centred; // Above: the unit in the sign row.
     centre();

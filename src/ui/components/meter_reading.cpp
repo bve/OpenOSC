@@ -87,8 +87,11 @@ bool MeterReading::showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, 
     const int boxWidth = lv_area_get_width(&box);
     // Every font on the largest one's baseline: a fallback size sits on the same line.
     const int baseline = box.y1 + fonts.fonts[0]->line_height - fonts.fonts[0]->base_line;
-    const auto place = [baseline](lv_obj_t *label, const lv_font_t *font, int x, int w) {
-        lv_obj_set_pos(label, x, baseline - (font->line_height - font->base_line));
+    const auto place = [baseline, placement](lv_obj_t *label, const lv_font_t *font, int x, int w) {
+        // Digital rows get their final y in MeterScreen::centre. Moving to the unshifted
+        // baseline first invalidates the entire reading even when no digit changed.
+        lv_obj_set_x(label, x);
+        if (placement == UnitPlacement::CentredRow) lv_obj_set_y(label, baseline - (font->line_height - font->base_line));
         lv_obj_set_size(label, std::max(1, w), font->line_height);
     };
     const auto align = [](lv_obj_t *label, lv_text_align_t value) {
