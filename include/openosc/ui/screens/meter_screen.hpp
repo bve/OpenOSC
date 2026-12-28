@@ -98,7 +98,7 @@ private:
     bool standalone_ = false; // Centred without a unit (OL, or OPEN in scaled-primary 4-20 mA mode).
     lv_area_t readingBox_{}; // The reading row's box (MeterReading::showRow): the theme's, in its block.
     int detailsWidth_ = 0, detailsX_ = 0; // The jacks' line as meta() left it.
-    int readingBottom_ = 0, readingY_ = 0, unitY_ = 0, readingBaseline_ = 0; // centre(): the block's end, showRow's places.
+    int readingBottom_ = 0, readingBaseline_ = 0; // centre(): the block's end, showRow's places.
     bool unitMoves_ = false; // The unit beside the digits (or none), not in the sign row.
     int signY_ = 0, holdY_ = 0; // holdY_: analog, HOLD's label's top (screen y). // Digital: the sign row's top (screen y): the sign, the jacks, the meta group, the large unit.
     char mark_ = 0; // The reading's mark on a face with an indicator tube (MeterReading::show).

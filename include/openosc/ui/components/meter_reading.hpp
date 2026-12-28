@@ -22,7 +22,8 @@ public:
     // The unit area beside the digits: the widest unit a reading can show (MeterText::ReadingUnits)
     // or `current`, in `font`, so a change of unit or range never moves the digits.
     static int unitArea(const lv_font_t *font, const char *current = nullptr);
-    // Inline and Above keep the digital reading right-aligned. CentredRow centres the analog
+    // Inline and Above keep the digital reading right-aligned. MeterScreen::centre sets its
+    // vertical position and that of any inline unit. CentredRow centres the analog
     // reading and its unit. Both boxes use parent coordinates. For overload, centre OL across
     // the whole reading box; the caller clears the unit's text. `mark` and the result as in show().
     static bool showRow(lv_obj_t *reading, lv_obj_t *unit, const char *text, const ReadingFonts &fonts,
