@@ -224,8 +224,38 @@ void test_edges_before_the_arming() {
         }
 }
 
+void test_nearest_across_search_windows() {
+    constexpr uint32_t Target = 4096;
+    std::vector<uint16_t> words(8192, uint8_t(-20));
+    FrameMetadata m;
+    m.layout = Layout::Linear;
+    m.samples = m.ring = words.size();
+    m.samplesPerSecond = {1000000, 1};
+    const uint16_t *banks[4] = {words.data()};
+    const FrameView frame(m, banks, words.size());
+    const auto settings = edge(TriggerMode::Normal, 0);
+    uint32_t at = 0;
+    TEST_ASSERT_FALSE(TriggerSearch::nearest(frame, settings, Target, at));
+
+    // Just outside the first window. A tie goes to the earlier edge.
+    words[Target - 1025] = words[Target + 1025] = 20;
+    TEST_ASSERT_TRUE(TriggerSearch::nearest(frame, settings, Target, at));
+    TEST_ASSERT_EQUAL_UINT32(Target - 1025, at);
+
+    // Clip the left side. The right edge was armed before the new window.
+    words[Target + 1024] = uint8_t(-1);
+    TEST_ASSERT_TRUE(TriggerSearch::nearest(frame, settings, Target, Target - 1024, 8191, at));
+    TEST_ASSERT_EQUAL_UINT32(Target + 1025, at);
+
+    words[Target + 1025] = uint8_t(-20);
+    words[Target + 1026] = 20;
+    TEST_ASSERT_TRUE(TriggerSearch::nearest(frame, settings, Target, at));
+    TEST_ASSERT_EQUAL_UINT32(Target - 1025, at);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
+    RUN_TEST(test_nearest_across_search_windows);
     RUN_TEST(test_limits);
     RUN_TEST(test_remaining_time);
     RUN_TEST(test_counter_wraps);
