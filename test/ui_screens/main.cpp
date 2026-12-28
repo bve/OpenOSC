@@ -1834,6 +1834,28 @@ int main(int argc, char **argv) {
         view.multimeter(result, false, DataStatus::Ok, &statistics);
         view.multimeterStatus(result, false, DataStatus::Ok);
         shot(display);
+        // A repeated reading should leave the large digits alone. A new one must still repaint.
+        auto *digits = view.element(ElementId::Reading);
+        bool drawn = false;
+        const auto onDraw = [](lv_event_t *event) { *static_cast<bool *>(lv_event_get_user_data(event)) = true; };
+        lv_obj_add_event_cb(digits, onDraw, LV_EVENT_DRAW_MAIN, &drawn);
+        view.multimeter(result, false, DataStatus::Ok, &statistics);
+        lv_refr_now(display);
+        const bool repeated = drawn;
+        drawn = false;
+        auto next = result;
+        next.primary.si = -12.346;
+        next.rawMagnitude = 12346;
+        std::strcpy(next.mainText, "-12.346");
+        view.multimeter(next, false, DataStatus::Ok, &statistics);
+        lv_refr_now(display);
+        lv_obj_remove_event_cb(digits, onDraw);
+        if (repeated || !drawn) {
+            std::printf("%s: DMM digits redrawn on repeat=%d, on change=%d\n", language.c_str(), repeated, drawn);
+            ++failed;
+        }
+        view.multimeter(result, false, DataStatus::Ok, &statistics);
+        lv_refr_now(display);
         // GitHub #242: removing the bar lowers the reading into its rows instead of leaving a hole below.
         const auto withBar = view.meterReadingBox();
         ui::MeterContext noBar;
