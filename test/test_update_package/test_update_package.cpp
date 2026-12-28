@@ -201,8 +201,24 @@ void test_font_pack_guards_its_directory() {
     TEST_ASSERT_FALSE(FontPackFile::guards(nullptr));
 }
 
+// The standard CRC-32 check string, including a split inside a word and empty chunks.
+void test_crc32_at_every_alignment_and_split() {
+    alignas(4) uint8_t bytes[12];
+    for (unsigned offset = 0; offset < 4; ++offset) {
+        auto *data = bytes + offset;
+        std::memcpy(data, "123456789", 9);
+        for (unsigned split = 0; split <= 9; ++split) {
+            Crc32 crc;
+            crc.update(data, split);
+            crc.update(data + split, 9 - split);
+            TEST_ASSERT_EQUAL_HEX32(0xcbf43926U, crc.value());
+        }
+    }
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
+    RUN_TEST(test_crc32_at_every_alignment_and_split);
     RUN_TEST(test_package_accepts_a_consistent_header);
     RUN_TEST(test_package_versions);
     RUN_TEST(test_package_rejects_corrupt_or_foreign_headers);
