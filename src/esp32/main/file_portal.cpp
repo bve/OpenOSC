@@ -1,10 +1,12 @@
 #include "file_portal.hpp"
 #include "portal.hpp"
 #include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <sys/socket.h>
 
@@ -154,10 +156,53 @@ esp_err_t download(httpd_req_t *req, Session &session) {
 }
 std::atomic<unsigned> uploadId{0}, acceptedBytes{0};
 std::atomic<unsigned> uploadWorkers{0};
+constexpr unsigned UploadBatchBytes = 4096;
+
+struct UploadPipeline {
+    httpd_req_t *request;
+    const Session &session;
+    uint8_t *const buffers;
+    size_t left;
+    std::mutex mutex{};
+    std::condition_variable changed{};
+    unsigned sizes[2]{};
+    unsigned queued = 0; // Includes the writer's buffer until its acknowledgment arrives.
+    Status readResult = Status::Ok;
+    bool stop = false, readDone = false;
+
+    void read() {
+        unsigned slot = 0;
+        while (left) {
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [&] { return stop || queued < 2; });
+                if (stop) break;
+            }
+            const unsigned take = std::min<size_t>(UploadBatchBytes, left);
+            if (!session.receive(request, buffers + slot * UploadBatchBytes, take)) {
+                std::lock_guard lock(mutex);
+                readResult = Status::Io;
+                break;
+            }
+            left -= take;
+
+            std::lock_guard lock(mutex);
+            if (stop) break;
+            sizes[slot] = take;
+            ++queued;
+            slot ^= 1;
+            changed.notify_one();
+        }
+        std::lock_guard lock(mutex);
+        readDone = true;
+        changed.notify_one();
+    }
+};
+
 Status upload(httpd_req_t *req, Session &session, size_t left) {
-    constexpr size_t BatchBytes = 4096; // Several wire writes from one HTTP read and mailbox call.
-    std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[std::min(left, BatchBytes)]);
-    if (left && !bytes) return Status::Busy;
+    const auto capacity = std::min<size_t>(left, 2 * UploadBatchBytes);
+    std::unique_ptr<uint8_t[]> buffers(capacity ? new (std::nothrow) uint8_t[capacity] : nullptr);
+    if (capacity && !buffers) return Status::Busy;
     uint8_t length[4];
     put32(length, left);
     auto result = session.call(Operation::Upload, length, sizeof length);
@@ -172,14 +217,47 @@ Status upload(httpd_req_t *req, Session &session, size_t left) {
         return result;
     }
     if (result != Status::Ok) return result;
-    while (left) {
-        const unsigned take = std::min(BatchBytes, left);
-        if (!session.receive(req, bytes.get(), take)) return Status::Io;
-        result = session.call(Operation::Write, bytes.get(), take);
-        if (result != Status::Ok) return result;
-        left -= take;
+    if (!left) return session.call(Operation::Commit);
+
+    UploadPipeline pipeline{req, session, buffers.get(), left};
+    if (xTaskCreate([](void *arg) {
+        static_cast<UploadPipeline *>(arg)->read();
+        vTaskDelete(nullptr);
+    }, "upload-reader", 4096, &pipeline, 5, nullptr) != pdPASS) return Status::Busy;
+
+    unsigned slot = 0;
+    std::unique_lock lock(pipeline.mutex);
+    for (;;) {
+        if (!pipeline.queued && !pipeline.readDone) {
+            pipeline.changed.wait(lock, [&] { return pipeline.queued || pipeline.readDone; });
+        }
+        if (pipeline.readResult != Status::Ok || !pipeline.queued) {
+            result = pipeline.readResult;
+            break;
+        }
+        const unsigned take = pipeline.sizes[slot];
+        lock.unlock();
+        result = session.call(Operation::Write, buffers.get() + slot * UploadBatchBytes, take);
+        lock.lock();
+        if (result != Status::Ok) {
+            pipeline.stop = true;
+            if (!pipeline.readDone) {
+                // Wake a blocked recv while keeping the socket's write side available for the error response.
+                shutdown(httpd_req_to_sockfd(req), SHUT_RD);
+                pipeline.changed.notify_one();
+            }
+            break;
+        }
         acceptedBytes.fetch_add(take);
+        --pipeline.queued;
+        slot ^= 1;
+        pipeline.changed.notify_one();
     }
+
+    // Join before closing the session or releasing the async request and buffers.
+    pipeline.changed.wait(lock, [&] { return pipeline.readDone; });
+    lock.unlock();
+    if (result != Status::Ok) return result;
     return session.call(Operation::Commit);
 }
 }
