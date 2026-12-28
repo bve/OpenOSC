@@ -191,8 +191,20 @@ void test_silence_is_no_peak() {
     TEST_ASSERT_EQUAL_UINT(0,peak(Hann));
 }
 
+void test_equal_peaks_keep_the_lower_bin() {
+    for (auto &a : amplitude) a=0;
+    lobe[0]=lobe[1]=0;
+    amplitude[0]=60;
+    amplitude[100]=amplitude[600]=10;
+    for (unsigned w=Rectangular;w<=Blackman;++w) {
+        TEST_ASSERT_EQUAL_UINT(100,peak(Window(w)));
+        TEST_ASSERT_EQUAL_UINT(100,peak(Window(w),769,16));
+    }
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_equal_peaks_keep_the_lower_bin);
     RUN_TEST(test_the_dc_skirt_is_no_peak);
     RUN_TEST(test_a_slow_ramp_is_no_peak);
     RUN_TEST(test_sidelobes_of_a_drifting_offset_are_no_peak);
