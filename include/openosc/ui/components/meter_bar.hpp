@@ -15,7 +15,7 @@ namespace openosc::ui {
 // scale, the decimals or the unit (no text work per packet).
 // GitHub #139: a notch marks each number's value on the segments, where valueX() places it; the
 // number is centred on it, the first starts there and one at full scale ends there. A half mark (CountScale::half)
-// cuts the lower half of the segments. Each segment owns 1/Segments of
+// cuts the lower half of the segments. Each segment owns an equal part (segments()) of
 // the scale over its cell (segment and gap), so the fill reaches a value's notch as it reaches the
 // value. A notch takes the numbers' colour over unlit segments and gaps and the face's colour over
 // lit ones (a cut): lighter or darker by the theme, never hidden by the fill. The two end notches are
@@ -55,7 +55,22 @@ public:
     static constexpr int valueX(int numerator, int denominator) {
         return BarX + std::min(Width - 1, (2 * numerator * Cells + denominator) / (2 * denominator));
     }
-    static constexpr int tickX(int tick, const dmm::CountScale &scale) { return valueX(tick, scale.ticks()); } // A tick's notch.
+    // Segments fitted to the scale: a whole number per tick, about FittedSegments in all, so that every notch
+    // falls in a gap between two of them. All of the ZT706S's scales and every scale with half marks (the
+    // diode); the ZT703S's others keep the fixed Segments.
+    static constexpr int FittedSegments = 50;
+    static constexpr bool fitted(const dmm::CountScale &scale) { return scale.half || dmm::BoardScale.half; }
+    static constexpr int segments(const dmm::CountScale &scale) {
+        const int ticks = scale.ticks();
+        return fitted(scale) ? ticks * std::max(1, (FittedSegments + ticks / 2) / ticks) : Segments;
+    }
+    // Segment `index`'s first column from BarX; the column before it is the gap.
+    static constexpr int segmentX(int index, int count) { return (2 * index * Cells + count) / (2 * count); }
+    // A tick's notch.
+    static constexpr int tickX(int tick, const dmm::CountScale &scale) {
+        const int x = valueX(tick, scale.ticks());
+        return fitted(scale) && tick && tick < scale.ticks() ? x - 1 : x;
+    }
 private:
     static constexpr int StateX = BarX + 118, StateWidth = 52; // The state caption over the scale numbers.
     static constexpr int LabelGap = 2; // Between neighbouring numbers and around the state caption.

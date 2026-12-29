@@ -17,8 +17,9 @@ void MeterBar::draw(lv_event_t *event) {
     lv_draw_rect_dsc_t on, off;
     lv_draw_rect_dsc_init(&on); lv_draw_rect_dsc_init(&off);
     on.bg_color = lv_color_hex(self.color_); off.bg_color = lv_color_hex(self.off_);
-    for (int i = 0; i < Segments; ++i) {
-        lv_area_t segment = {lv_coord_t(area.x1 + i * Pitch), area.y1, lv_coord_t(area.x1 + i * Pitch + SegmentWidth - 1), segmentsBottom};
+    const int count = segments(self.scale_);
+    for (int i = 0; i < count; ++i) {
+        lv_area_t segment = {lv_coord_t(area.x1 + segmentX(i, count)), area.y1, lv_coord_t(area.x1 + segmentX(i + 1, count) - 2), segmentsBottom};
         lv_draw_rect(layer, i < self.lit_ ? &on : &off, &segment);
     }
     // GitHub #139: each number's notch, a cut through a lit segment, the numbers' colour elsewhere; the
@@ -30,13 +31,13 @@ void MeterBar::draw(lv_event_t *event) {
     const auto &scale = self.scale_;
     const int ticks = scale.ticks();
     for (int i = 0; i <= ticks; ++i) {
-        const bool half = scale.halfTick(i);
+        const bool half = scale.halfTick(i) && i + 1 < ticks; // Not one right beside the end cap (6.5 of 6.6).
         if (i % scale.major && !half && i != ticks) continue; // The end cap also without a number.
         const int x = tickX(i, scale) - BarX;
         const auto top = lv_coord_t(half ? area.y1 + SegmentHeight / 2 : area.y1); // A half mark: the lower half.
         const int first = x - (i == ticks), last = x + (i == 0); // Widen the end marks inward.
         for (int column = first; column <= last; ++column) {
-            const bool lit = first == last && column % Pitch < SegmentWidth && column / Pitch < self.lit_;
+            const bool lit = !fitted(scale) && first == last && column % Pitch < SegmentWidth && column / Pitch < self.lit_;
             const auto x1 = lv_coord_t(area.x1 + column);
             const lv_area_t notch = {x1, top, x1, segmentsBottom}, protrusion = {x1, lv_coord_t(segmentsBottom + 1), x1, area.y2};
             lv_draw_rect(layer, lit ? &cut : &mark, &notch);
@@ -151,7 +152,8 @@ void MeterBar::update(const dmm::Result &result, DataStatus health, uint32_t acc
     const auto color = over ? overload_ : value.status == DataStatus::Ok ? accent : 0x64748b;
     const int magnitude = std::abs(value.counts);
     const int full = value.scale.fullScale;
-    const int lit = over ? Segments : std::min(Segments, (magnitude * Segments + full - 1) / full);
+    const int count = segments(value.scale);
+    const int lit = over ? count : std::min(count, (magnitude * count + full - 1) / full);
     // The numbers follow the range: a scale, decimals or unit of their own (the same counts at 2.5 V
     // and 25 V differ by their decimals); unknown decimals keep the range's numbers on the same scale.
     const unsigned decimals = value.decimals(result);
