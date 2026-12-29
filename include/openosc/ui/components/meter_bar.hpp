@@ -14,7 +14,8 @@ namespace openosc::ui {
 // scale keeps the range's numbers. Temperature uses signed degree bands. Labels change only with the
 // scale, the decimals or the unit (no text work per packet).
 // GitHub #139: a notch marks each number's value on the segments, where valueX() places it; the
-// number is centred on it, the first starts and the last ends there. Each segment owns 1/Segments of
+// number is centred on it, the first starts there and one at full scale ends there. A half mark (CountScale::half)
+// cuts the lower half of the segments. Each segment owns 1/Segments of
 // the scale over its cell (segment and gap), so the fill reaches a value's notch as it reaches the
 // value. A notch takes the numbers' colour over unlit segments and gaps and the face's colour over
 // lit ones (a cut): lighter or darker by the theme, never hidden by the fill. The two end notches are
@@ -54,7 +55,7 @@ public:
     static constexpr int valueX(int numerator, int denominator) {
         return BarX + std::min(Width - 1, (2 * numerator * Cells + denominator) / (2 * denominator));
     }
-    static constexpr int tickX(int index, int labels) { return valueX(index, labels - 1); } // A number's notch.
+    static constexpr int tickX(int tick, const dmm::CountScale &scale) { return valueX(tick, scale.ticks()); } // A tick's notch.
 private:
     static constexpr int StateX = BarX + 118, StateWidth = 52; // The state caption over the scale numbers.
     static constexpr int LabelGap = 2; // Between neighbouring numbers and around the state caption.

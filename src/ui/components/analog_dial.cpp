@@ -451,7 +451,7 @@ void AnalogDial::paint(lv_layer_t *layer) const {
         const float a = angle(float(i) / ticks) * Degree, s = std::sin(a), c = std::cos(a);
         // From inside the arc's outer edge (LVGL's arc: `radius` its outer edge), rounded (integer
         // coordinates: a cast would floor them, up to a pixel past the arc), never out of the stroke.
-        const float outer = g.radius - 1, inner = g.radius - (major ? 9 : 5);
+        const float outer = g.radius - 1, inner = g.radius - (major ? 9 : counts_.halfTick(i) ? 7 : 5);
         tick.width = look_.tickWidth + (major ? 1 : 0);
         tick.p1 = {lv_value_precise_t(std::lround(g.px + s * outer)), lv_value_precise_t(std::lround(g.py - c * outer))};
         tick.p2 = {lv_value_precise_t(std::lround(g.px + s * inner)), lv_value_precise_t(std::lround(g.py - c * inner))};

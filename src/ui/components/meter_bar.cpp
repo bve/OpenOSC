@@ -27,14 +27,18 @@ void MeterBar::draw(lv_event_t *event) {
     lv_draw_rect_dsc_t cut, mark;
     lv_draw_rect_dsc_init(&cut); lv_draw_rect_dsc_init(&mark);
     cut.bg_color = lv_color_hex(self.face_); mark.bg_color = lv_color_hex(self.muted_);
-    const int labels = self.scale_.labels();
-    for (int i = 0; i < labels; ++i) {
-        const int x = tickX(i, labels) - BarX;
-        const int first = x - (i + 1 == labels), last = x + (i == 0); // Widen the end marks inward.
+    const auto &scale = self.scale_;
+    const int ticks = scale.ticks();
+    for (int i = 0; i <= ticks; ++i) {
+        const bool half = scale.halfTick(i);
+        if (i % scale.major && !half && i != ticks) continue; // The end cap also without a number.
+        const int x = tickX(i, scale) - BarX;
+        const auto top = lv_coord_t(half ? area.y1 + SegmentHeight / 2 : area.y1); // A half mark: the lower half.
+        const int first = x - (i == ticks), last = x + (i == 0); // Widen the end marks inward.
         for (int column = first; column <= last; ++column) {
             const bool lit = first == last && column % Pitch < SegmentWidth && column / Pitch < self.lit_;
             const auto x1 = lv_coord_t(area.x1 + column);
-            const lv_area_t notch = {x1, area.y1, x1, segmentsBottom}, protrusion = {x1, lv_coord_t(segmentsBottom + 1), x1, area.y2};
+            const lv_area_t notch = {x1, top, x1, segmentsBottom}, protrusion = {x1, lv_coord_t(segmentsBottom + 1), x1, area.y2};
             lv_draw_rect(layer, lit ? &cut : &mark, &notch);
             lv_draw_rect(layer, &mark, &protrusion);
         }
@@ -103,19 +107,23 @@ void MeterBar::label() {
     const bool known = decimals_ <= 6;
     const int labels = counts.labels(), last = labels - 1;
     const int stateLeft = StateX, stateRight = StateX + StateWidth; // The caption's box, as before.
-    int right = tickX(last, labels) + 1; // Past the last number's right edge, its notch.
+    int right = BarX + Width; // Past the last number's right edge: the full scale's notch.
     for (int i = last; i >= 0; --i) {
         char text[24];
         MeterText::scaleNumber(counts.tickValue(i * counts.major), known ? decimals_ : 3, text, sizeof text);
+        char digitsOnly[24];
+        std::snprintf(digitsOnly, sizeof digitsOnly, "%s", text);
         if (i == last && unitShown_ && *unit_) {
             const size_t length = std::strlen(text);
             std::snprintf(text + length, sizeof text - length, " %s", unit_);
         }
-        lv_point_t size;
+        lv_point_t size, digits;
+        lv_text_get_size(&digits, digitsOnly, Elements::font(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         lv_text_get_size(&size, text, Elements::font(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         const int width = std::max(1, int(size.x));
-        const int tick = tickX(i, labels);
-        const int ideal = i == last ? tick + 1 - width : i ? tick - (width - 1) / 2 : tick;
+        const int tick = tickX(i * counts.major, counts);
+        // Centred by its digits: the unit after the last number does not move them.
+        const int ideal = i == last && counts.labelledEnd() ? tick + 1 - width : i ? tick - (int(digits.x) - 1) / 2 : tick;
         const int left = std::min(ideal, right - width);
         auto *number = ticks_[i];
         Elements::setText(number, text);
