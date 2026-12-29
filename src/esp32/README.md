@@ -122,7 +122,7 @@ Under **Wi-Fi → Web UI password**, set a password to protect the admin page, f
 
 **Stay logged in** is checked by default. The browser keeps the session for 30 days from its last authenticated HTTP request, and the session survives Wireless Module restarts and updates. A temporary session ends when the module restarts. **Sign out** clears the current browser's cookie. Changing or clearing the web password revokes previously issued cookies. If the built-in Panel cannot reconnect after a session ends, reload the page to sign in.
 
-With a web password set, add the PCs that use raw TCP SCPI to **Services → Wi-Fi SCPI client IPs**. Use one IPv4 or IPv6 prefix per line. A bare IPv4 address means `/32`, and a bare IPv6 address means `/128`. For example, `192.168.1.42` and `fe80::1234` each allow one client, and `fd12:3456:789a::/64` allows a network. The module ignores interface suffixes on link-local IPv6 addresses. The list grants Wi-Fi SCPI access only. A signed-in browser can use the built-in Panel without an allowlist entry.
+With a web password set, add the PCs that use raw TCP SCPI or Wireless SWD to **Services → Wi-Fi SCPI and SWD client IPs**. Use one IPv4 or IPv6 prefix per line. A bare IPv4 address means `/32`, and a bare IPv6 address means `/128`. For example, `192.168.1.42` and `fe80::1234` each allow one client, and `fd12:3456:789a::/64` allows a network. The module ignores interface suffixes on link-local IPv6 addresses. Each entry grants access to Wi-Fi SCPI and to debugging and flashing the instrument while Wireless SWD is active. Without a web password, the list has no effect. A signed-in browser can use the built-in Panel without an allowlist entry.
 
 Use this feature on a trusted LAN. The HTTP, WebSocket, and raw SCPI connections are plaintext. The password and session cookie travel over HTTP, and a copied cookie can be reused until revoked on the module. The 30-day lifetime is enforced by the browser.
 
@@ -259,7 +259,7 @@ OpenOCD and GDB can halt and resume the CPU, read and write memory and registers
 
    For GD32 installation and updates, use the [GD32 Wireless SWD tool](../../scripts/gd32_swd.py). Never use the STM32 flash driver on a GD32.
 
-   Wi-Fi listens on TCP port 4441 only while SWD is enabled. The listener accepts any host that can reach it on the active network. AP mode uses the companion's existing WPA2 password to join the network. Bluetooth stops advertising while a computer is connected this way, so the radio serves only the transfer, and starts again after it disconnects.
+   Wi-Fi listens on TCP port 4441 only while SWD is enabled. With a web password set, only clients on the shared SCPI and SWD IP allowlist can connect. An empty list blocks all SWD clients. Removing access disconnects an active client. Without a web password, any reachable host can connect. AP mode uses the companion's existing WPA2 password to join the network. Bluetooth stops advertising while a computer is connected this way, so the radio serves only the transfer, and starts again after it disconnects.
 
 3. For Bluetooth, use the advertised name or address and the Bleak dependency above. Complete ordinary Bluetooth pairing if prompted. After the bridge reports readiness, run OpenOCD in another terminal.
 

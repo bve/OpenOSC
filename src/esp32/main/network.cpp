@@ -426,7 +426,7 @@ void Network::serveTcp(uint32_t now) {
     if (client_ < 0 && listener_ >= 0) {
         tcpPolicy_ = webAccess_.revision();
         client_ = accept(listener_, nullptr, nullptr);
-        if (client_ >= 0 && ((!debug_ && !webAccess_.allowsRaw(client_)) ||
+        if (client_ >= 0 && (!webAccess_.allowsRaw(client_) ||
             fcntl(client_, F_SETFL, O_NONBLOCK) != 0 || !bridge_.open(Owner::Tcp, now))) release(client_);
         if (client_ >= 0) configureClientSocket(client_);
     }
@@ -434,7 +434,7 @@ void Network::serveTcp(uint32_t now) {
     if (!bridge_.active(Owner::Tcp)) { release(client_); return; }
     const auto drop = [&] { bridge_.close(Owner::Tcp); release(client_); };
     const auto policy = webAccess_.revision();
-    if (!debug_ && policy != tcpPolicy_) {
+    if (policy != tcpPolicy_) {
         if (!webAccess_.allowsRaw(client_)) { drop(); return; }
         tcpPolicy_ = policy;
     }

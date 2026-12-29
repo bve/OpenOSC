@@ -105,9 +105,9 @@ inline esp_err_t scpiAllowlistSettings(httpd_req_t *req, const WebAccess &access
     // The stored list is canonical numeric addresses and prefix lengths.
     return httpd_resp_sendstr_chunk(req, R"html(
 <form class="row" method="post" action="/scpi-prefixes">
-<div><h3>Wi-Fi SCPI client IPs</h3>
+<div><h3>Wi-Fi SCPI and SWD client IPs</h3>
 <p class="hint">)html") == ESP_OK &&
-           httpd_resp_sendstr_chunk(req, "Enter one IP address or network per line to allow unauthenticated SCPI over Wi-Fi when a web password is set.") == ESP_OK &&
+           httpd_resp_sendstr_chunk(req, "Enter one IP address or network per line to allow unauthenticated SCPI and SWD over Wi-Fi when a web password is set.") == ESP_OK &&
            httpd_resp_sendstr_chunk(req, R"html(</p></div>
 <div class="fields">
 <label>IP addresses and networks <textarea name="prefixes" rows="4" maxlength="1023" spellcheck="false">)html") == ESP_OK &&
