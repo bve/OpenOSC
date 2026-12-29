@@ -363,6 +363,25 @@ esp_err_t serveFiles(httpd_req_t *req, FileMailbox &mailbox) {
         }
         return ESP_OK;
     }
+    const bool scopeState = !std::strcmp(action, "scope-state");
+    if (scopeState || !std::strcmp(action, "scope-stop")) {
+        if (req->content_len) return error(req, Status::Invalid);
+        mailbox.active(true);
+        Frame reply;
+        const bool received = mailbox.call(scopeState ? Operation::ScopeState : Operation::ScopeStop, nullptr, 0, reply);
+        mailbox.active(false);
+        if (!received || reply.size < 2) return error(req, Status::Busy);
+        const auto result = Status(reply.data[1]);
+        if (result != Status::Ok) return error(req, result);
+        if (reply.size != 3) return error(req, Status::Io);
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        switch (files::ScopeState(reply.data[2])) {
+        case files::ScopeState::Inactive: return httpd_resp_sendstr(req, "inactive");
+        case files::ScopeState::Stopped: return httpd_resp_sendstr(req, "stopped");
+        case files::ScopeState::Running: return httpd_resp_sendstr(req, "running");
+        }
+        return error(req, Status::Io);
+    }
     Session session(mailbox);
     size_t left = req->content_len;
     if (const auto result = session.path(req, left, 0); result != Status::Ok) return error(req, result);

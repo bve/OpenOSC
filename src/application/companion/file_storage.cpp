@@ -1,4 +1,5 @@
 #include "openosc/companion/file_storage.hpp"
+#include "openosc/application/controller.hpp"
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/platform/board.hpp"
@@ -52,6 +53,7 @@ bool validPath(const char *path, bool rootAllowed) {
 namespace {
 FileStorage *workspace = nullptr;
 InstrumentBackend *installBackend = nullptr;
+ApplicationController *scopeController = nullptr;
 bool mayWrite = false;
 // FatFs passes the caller's buffer directly for a full-sector file write.
 // FAT and directory writes use FatFs's own buffers.
@@ -74,22 +76,39 @@ bool releaseFileStorage() {
 }
 bool suspendFileStorage() {
     installBackend = nullptr;
+    scopeController = nullptr;
     mayWrite = false;
     preparedName[0] = 0;
     return releaseFileStorage();
 }
-void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend) {
+void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend, ApplicationController &controller) {
     if (!mounted) {
         suspendFileStorage();
         return;
     }
     installBackend = &backend;
+    scopeController = &controller;
     mayWrite = mayModify;
     if (workspace && workspace->expired(now)) releaseFileStorage();
 }
 void answerFileStorage(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit) {
     reply.size = 0;
     if (size < 3 || !data[1]) return;
+    const auto operation = Operation(data[2]);
+    if (operation == Operation::ScopeState || operation == Operation::ScopeStop) {
+        reply.size = 2;
+        reply.data[0] = data[1];
+        reply.data[1] = uint8_t(Status::Invalid);
+        if (size != 3) return;
+        reply.data[1] = uint8_t(Status::Busy);
+        if (!scopeController || workspace) return;
+        if (operation == Operation::ScopeStop && !scopeController->stopWirelessScope(now)) return;
+        reply.data[1] = uint8_t(Status::Ok);
+        reply.data[2] = uint8_t(!scopeController->wirelessScopeActive() ? files::ScopeState::Inactive
+            : scopeController->wirelessScopeRunning() ? files::ScopeState::Running : files::ScopeState::Stopped);
+        reply.size = 3;
+        return;
+    }
     // Storage lives in the GUI heap only for an active request or transfer.
     if (installBackend && !workspace && data[2] == uint8_t(Operation::Path)) {
         if (void *memory = lv_malloc(sizeof(FileStorage))) workspace = new (memory) FileStorage;

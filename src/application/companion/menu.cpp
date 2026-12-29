@@ -407,6 +407,22 @@ bool ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
     keys.keys[3] = {TextId::Back, "", true};
     return true;
 }
+bool ApplicationController::wirelessScopeActive() const {
+    return state_.mode == MeasurementMode::Oscilloscope;
+}
+bool ApplicationController::wirelessScopeRunning() const {
+    return wirelessScopeActive() && !data_.scopeHeld();
+}
+bool ApplicationController::stopWirelessScope(uint32_t now) {
+    if (!wirelessScopeActive() || shutdown_ != Shutdown::None || recoveryPending_) return false;
+#if !defined(OPENOSC_LITE)
+    if (bodeOwns()) return false;
+#endif
+    if (!cancelAuto(now, true)) return false;
+    data_.holdScope(true);
+    dataRefresh_ = true;
+    return data_.scopeHeld();
+}
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine, InstrumentBackend &backend) {
     auto &link = companion::link();
     if (companionRestore_) { // Boot restore: raise the Wireless Module back to the power it was left at.
@@ -426,7 +442,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine,
         !imageReader_.busy() && panel_ != Panel::Images && !capturesBrowsing() && !recorder_ && !sessionsBrowsing() &&
         !awgFiles_ && !pluginsBrowsing() &&
 #endif
-        !upload_.open(), backend);
+        !upload_.open(), backend, *this);
     now = Board::milliseconds(); // Storage work can precede the first wire poll of a reserved window.
     if (shutdown_ == Shutdown::PowerOff) link.powerOff(now);
     // Let the module collect a pending file reply until the scheduled Recovery shutdown begins.

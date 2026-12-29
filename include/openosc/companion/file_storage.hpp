@@ -3,7 +3,7 @@
 #include "openosc/storage/block_journal.hpp"
 #include "ff.h"
 
-namespace openosc { class InstrumentBackend; }
+namespace openosc { class InstrumentBackend; class ApplicationController; }
 namespace openosc::companion {
 class FileStorage {
 public:
@@ -33,7 +33,7 @@ private:
     FIL file_{};
 };
 bool isPrivateStagingWrite(const uint8_t *data, uint32_t lba, unsigned count);
-void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend);
+void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend, ApplicationController &controller);
 bool suspendFileStorage();
 bool releaseFileStorage();
 void answerFileStorage(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit);

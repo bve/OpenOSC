@@ -12,14 +12,16 @@ inline constexpr char FilesPage[] = R"html(
 .tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;padding:.6rem .9rem}
 #files .browser[data-file-drop]{outline:2px dashed var(--accent);outline-offset:-2px}
 .tools button{min-height:42px}
-@container(min-width:39.5rem){.tools{display:flex}.tools .quiet:last-of-type{margin-left:auto}}
+@container(min-width:39.5rem){.tools{display:flex}.tools [data-file-action="refresh"]{margin-left:auto}}
 #file-path{gap:0;padding:.55rem .9rem;border-bottom:1px solid var(--line);font-size:.9rem}
 #file-path button{min-height:36px;padding:.2rem .35rem;border:0;background:none;color:var(--muted);font-weight:550;
 text-align:left;overflow-wrap:anywhere;max-width:100%}
 #file-path button+button::before{content:"/";margin-right:.35rem;color:var(--edge)}
 #file-path button:hover{color:var(--ink)}
 #file-path button[aria-current]{color:var(--ink);font-weight:650}
-#file-status{padding:.5rem .9rem;border-top:1px solid var(--line)}
+.file-scope,#file-status{padding:.5rem .9rem;border-top:1px solid var(--line)}
+.file-scope{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.file-scope button{flex:none;min-height:36px;padding:.25rem .65rem}
 #file-status:empty{display:none}
 .explorer{display:grid;border-top:1px solid var(--line)}
 .folder-pane,.file-main{min-width:0}
@@ -91,6 +93,10 @@ dialog::backdrop{background:#070b0fcc}
     </aside>
     <div class="file-main">
       <div class="file-columns" aria-hidden="true"><span>Name</span><span>Size</span><span>Actions</span></div>
+      <div class="file-scope" hidden>
+        <span class="hint" role="status">Warning: File transfers will be slow while the scope is running.</span>
+        <button type="button" data-file-action="stop" class="quiet">Stop Scope</button>
+      </div>
       <p id="file-status" class="hint" role="status" aria-live="polite"></p>
       <ul id="file-list" aria-label="Directory contents"></ul>
     </div>
@@ -131,6 +137,8 @@ inline constexpr char FilesScript[] = R"html(
   const tree = root.querySelector('#file-tree');
   const pathBar = root.querySelector('#file-path');
   const status = root.querySelector('#file-status');
+  const scopeWarning = root.querySelector('.file-scope');
+  const stop = root.querySelector('[data-file-action="stop"]');
   const chooser = root.querySelector('#file-upload');
   const dialog = root.querySelector('#file-dialog');
   const installDialog = root.querySelector('#file-install-dialog');
@@ -168,7 +176,8 @@ inline constexpr char FilesScript[] = R"html(
       headers: {'X-OpenOSC-Operation': operation},
       body: path ? requestBody(path, extra) : undefined,
       cache: 'no-store',
-      signal: operation === 'link' ? AbortSignal.timeout?.(4000) : undefined
+      signal: operation === 'link' ? AbortSignal.timeout?.(4000)
+        : operation === 'scope-state' || operation === 'scope-stop' ? AbortSignal.timeout?.(5000) : undefined
     });
     if (!response.ok) {
       const error = new Error(await response.text() || 'File operation failed.');
@@ -177,6 +186,19 @@ inline constexpr char FilesScript[] = R"html(
     }
     return response;
   }
+  async function refreshScope() {
+    try {
+      const state = await (await command('scope-state')).text();
+      scopeWarning.hidden = state !== 'running';
+    } catch {
+      scopeWarning.hidden = true;
+    }
+  }
+  stop.addEventListener('click', () => perform('Stopping acquisition…', async () => {
+    const state = await (await command('scope-stop')).text();
+    scopeWarning.hidden = state !== 'running';
+    status.textContent = '';
+  }, false));
   function writeFile(name, file) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -407,16 +429,21 @@ inline constexpr char FilesScript[] = R"html(
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     status.textContent = '';
   }
-  async function perform(message, work) {
+  async function perform(message, work, checkScope = true) {
     if (busy) return;
     busy = true;
     root.setAttribute('aria-busy', 'true');
     status.textContent = message;
-    try { await work(); }
+    stop.disabled = true;
+    try {
+      if (checkScope) await refreshScope();
+      await work();
+    }
     catch (error) { status.textContent = error.message; }
     finally {
       root.removeAttribute('aria-busy');
       busy = false;
+      stop.disabled = false;
     }
   }
   function ask(action, name = '') {
@@ -562,8 +589,7 @@ inline constexpr char FilesScript[] = R"html(
   });
   showTree();
   window.addEventListener('openosc:section', event => {
-    if (event.detail !== 'files' || initialized) return;
-    openFolder(folder);
+    if (event.detail === 'files' && !initialized) openFolder(folder);
   });
 })();
 </script>

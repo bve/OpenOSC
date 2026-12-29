@@ -21,7 +21,8 @@ inline unsigned writeChunk(unsigned grant) {
     return grant < MaxWriteChunk ? grant : MaxWriteChunk;
 }
 enum class Operation : uint8_t {
-    Path, List, Next, Name, Download, Read, Upload, Write, Commit, Close, MakeDirectory, Remove, Rename, Install, CheckInstall
+    Path, List, Next, Name, Download, Read, Upload, Write, Commit, Close, MakeDirectory, Remove, Rename, Install, CheckInstall, ScopeState, ScopeStop
 };
+enum class ScopeState : uint8_t { Inactive, Stopped, Running };
 enum class Status : uint8_t { Ok, End, Invalid, Missing, Exists, Denied, Busy, Full, Io, Skip, InvalidImage, InstallUnsupported };
 }

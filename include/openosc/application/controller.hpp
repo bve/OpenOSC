@@ -92,6 +92,9 @@ public:
     // The 360 MHz guard and what the boot made of it (main.cpp, before run()).
     void bootGuard(BootGuard &guard, const BootGuard::Start &start) { guard_ = &guard; bootStart_ = start; }
     [[noreturn]] void run();
+    bool wirelessScopeRunning() const;
+    bool wirelessScopeActive() const;
+    bool stopWirelessScope(uint32_t now);
     enum class ModeChange : uint8_t { Selected, Busy, Refused };
 
 private:
