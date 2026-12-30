@@ -295,6 +295,35 @@ uint32_t Network::ipv4() const {
     esp_netif_ip_info_t ip{};
     return iface && esp_netif_is_netif_up(iface) && esp_netif_get_ip_info(iface, &ip) == ESP_OK ? ntohl(ip.ip.addr) : 0;
 }
+SignalAddresses Network::signalAddresses(Mode mode) const {
+    SignalAddresses addresses;
+    auto *iface = mode == Mode::Station ? sta_ : mode == Mode::AccessPoint ? ap_ : nullptr;
+    if (!iface) return addresses;
+    struct Query {
+        esp_netif_t *iface;
+        SignalAddresses &addresses;
+    } query{iface, addresses};
+    esp_netif_tcpip_exec([](void *context) -> esp_err_t {
+        const auto &[iface, addresses] = *static_cast<Query *>(context);
+        if (!esp_netif_is_netif_up(iface)) return ESP_OK;
+        esp_netif_ip_info_t ip{};
+        auto append = [&](int family, const void *address) {
+            auto &text = addresses.values[addresses.count];
+            if (!inet_ntop(family, address, text.data(), text.size())) return;
+            for (auto &letter : text)
+                if (letter >= 'A' && letter <= 'F') letter += 'a' - 'A';
+            ++addresses.count;
+        };
+        if (esp_netif_get_ip_info(iface, &ip) == ESP_OK && ip.ip.addr) append(AF_INET, &ip.ip.addr);
+#if CONFIG_LWIP_IPV6
+        esp_ip6_addr_t ipv6[CONFIG_LWIP_IPV6_NUM_ADDRESSES];
+        const int count = esp_netif_get_all_ip6(iface, ipv6);
+        for (int i = 0; i < count; ++i) append(AF_INET6, ipv6[i].addr);
+#endif
+        return ESP_OK;
+    }, &query);
+    return addresses;
+}
 SignalLevels Network::signalLevels() const {
     SignalLevels levels;
     if (mode_ == Mode::Station) {

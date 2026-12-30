@@ -146,7 +146,10 @@ esp_err_t Portal::serve(httpd_req_t *req) {
             return httpd_resp_send(req, nullptr, 0);
         }
 #endif
-        if (route == "/signal") return web::signalLevels(req, signal_.load());
+        if (route == "/signal") {
+            const auto signal = signal_.load();
+            return web::signalLevels(req, signal, network_.signalAddresses(signal.mode));
+        }
         return route != "/" ? ota::updateStatus(req, "application") : settingsPage(req);
     }
     if (route == "/language") {
@@ -331,7 +334,9 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
     trustedScpiHosts_.text(hosts);
     Hostname::Text host;
     hostname_.text(host);
-    return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), network_.stationSlaac(), signal_.load(),
+    const auto signal = signal_.load();
+    return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), network_.stationSlaac(),
+                         signal, network_.signalAddresses(signal.mode),
                          network_.developmentAllowed(), network_.developmentEnabled(),
                          swdReady_.load(), swdCheck_.load(), remote_.enabled(), remote_.connected(), hosts, network_.webAccess());
 }

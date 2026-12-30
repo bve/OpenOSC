@@ -252,7 +252,7 @@ inline esp_err_t slaacRow(httpd_req_t *req, bool enabled) {
 }
 
 inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming, bool slaac,
-                          const SignalSnapshot::Reading &signal, bool development,
+                          const SignalSnapshot::Reading &signal, const SignalAddresses &addresses, bool development,
                           bool developmentEnabled, bool swdReady, SwdCheck check, bool relayEnabled, bool relayConnected,
                           const char *scpiHosts, const WebAccess &access) {
     wifi_mode_t mode = WIFI_MODE_NULL;
@@ -283,7 +283,7 @@ inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, con
         httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, FilesPage) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, "</main></div>") != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK || signalScript(req, signal) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK || signalScript(req, signal, addresses) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, NavigationScript) != ESP_OK) return ESP_FAIL;
     return end(req);
 }

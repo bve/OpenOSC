@@ -1,10 +1,23 @@
 #pragma once
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/signal_levels.hpp"
+#include "sdkconfig.h"
+#include "lwip/sockets.h"
+#include <array>
 #include <atomic>
 #include <cstdint>
 
 namespace openosc::companion {
+struct SignalAddresses {
+#if CONFIG_LWIP_IPV6
+    static constexpr size_t Capacity = 1 + CONFIG_LWIP_IPV6_NUM_ADDRESSES;
+#else
+    static constexpr size_t Capacity = 1;
+#endif
+    std::array<std::array<char, INET6_ADDRSTRLEN>, Capacity> values{};
+    size_t count = 0;
+};
+
 // The latest radio signal levels, written by the main loop and read by HTTP handlers.
 // The whole reading lives in one atomic word, so a reader never sees half of an update.
 class SignalSnapshot {

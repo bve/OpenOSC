@@ -11,6 +11,7 @@ inline constexpr char SignalRow[] = R"html(
 <dl class="fields signal-levels">
 <div><dt>Wi-Fi</dt><dd id="signal-wifi" data-quality="unavailable">Unavailable</dd></div>
 <div><dt>Bluetooth LE</dt><dd id="signal-ble" data-quality="unavailable">Unavailable</dd></div>
+<div class="signal-addresses"><dt>IP addresses</dt><dd id="signal-addresses">Unavailable</dd></div>
 </dl>
 </div>
 )html";
@@ -18,6 +19,7 @@ inline constexpr char SignalScript[] = R"html(
 <script>
 (() => {
   const wifi = document.getElementById('signal-wifi'), ble = document.getElementById('signal-ble');
+  const addresses = document.getElementById('signal-addresses');
   const section = document.getElementById('network');
   const qualityNames = {good: 'Good', fair: 'Fair', weak: 'Weak', unavailable: 'Unavailable'};
   const level = (dbm, quality) => `${dbm} dBm · ${t(qualityNames[quality])}`;
@@ -34,6 +36,7 @@ inline constexpr char SignalScript[] = R"html(
       show(wifi, !signal.clients ? 'No clients connected' :
         signal.wifi === null ? clients : `${level(signal.wifi, signal.wifiQuality)} (${weakest})`, signal.wifiQuality);
     } else show(wifi, 'Off');
+    addresses.textContent = signal.addresses?.length ? signal.addresses.join('\n') : t('Unavailable');
     if (!signal.bluetooth) show(ble, 'Off');
     else show(ble, signal.ble === null ? 'No central connected' : level(signal.ble, signal.bleQuality), signal.bleQuality);
   }
@@ -52,6 +55,7 @@ inline constexpr char SignalScript[] = R"html(
     } catch {
       show(wifi, 'Unavailable');
       show(ble, 'Unavailable');
+      addresses.textContent = t('Unavailable');
     } finally {
       busy = false;
     }
@@ -76,21 +80,27 @@ inline const char *signalQualityName(int dbm) {
 }
 // {"mode":"station"|"ap"|"off","wifi":dBm|null,"wifiQuality":…,"clients":n,"bluetooth":bool,"ble":dBm|null,"bleQuality":…}
 // In AP mode "wifi" is the weakest client. Qualities are "good", "fair", "weak" or "unavailable".
-inline bool signalJson(char *text, size_t capacity, const SignalSnapshot::Reading &reading) {
+inline bool signalJson(char *text, size_t capacity, const SignalSnapshot::Reading &reading, const SignalAddresses &addresses) {
     const auto &levels = reading.levels;
     char wifi[8] = "null", ble[8] = "null";
     if (signalValid(levels.wifi)) std::snprintf(wifi, sizeof wifi, "%d", levels.wifi);
     if (signalValid(levels.ble)) std::snprintf(ble, sizeof ble, "%d", levels.ble);
     const char *mode = reading.mode == Mode::Station ? "station" : reading.mode == Mode::AccessPoint ? "ap" : "off";
-    const int size = std::snprintf(text, capacity,
-        "{\"mode\":\"%s\",\"wifi\":%s,\"wifiQuality\":\"%s\",\"clients\":%u,\"bluetooth\":%s,\"ble\":%s,\"bleQuality\":\"%s\"}",
+    int size = std::snprintf(text, capacity,
+        "{\"mode\":\"%s\",\"wifi\":%s,\"wifiQuality\":\"%s\",\"clients\":%u,\"bluetooth\":%s,\"ble\":%s,\"bleQuality\":\"%s\",\"addresses\":[",
         mode, wifi, signalQualityName(levels.wifi), unsigned(levels.apClients), reading.bluetooth ? "true" : "false",
         ble, signalQualityName(levels.ble));
-    return size > 0 && size < int(capacity);
+    if (size < 0 || size_t(size) >= capacity) return false;
+    for (size_t i = 0; i < addresses.count; ++i) {
+        const int count = std::snprintf(text + size, capacity - size, "%s\"%s\"", i ? "," : "", addresses.values[i].data());
+        if (count < 0 || size_t(count) >= capacity - size) return false;
+        size += count;
+    }
+    return std::snprintf(text + size, capacity - size, "]}") == 2 && capacity - size > 2;
 }
-inline esp_err_t signalLevels(httpd_req_t *req, const SignalSnapshot::Reading &reading) {
-    char text[160];
-    if (!signalJson(text, sizeof text, reading))
+inline esp_err_t signalLevels(httpd_req_t *req, const SignalSnapshot::Reading &reading, const SignalAddresses &addresses) {
+    char text[160 + SignalAddresses::Capacity * (INET6_ADDRSTRLEN + 2)];
+    if (!signalJson(text, sizeof text, reading, addresses))
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Signal levels unavailable");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -100,9 +110,9 @@ inline esp_err_t signalLevels(httpd_req_t *req, const SignalSnapshot::Reading &r
     return result;
 }
 // The reading the page starts from, then the script that keeps it current.
-inline esp_err_t signalScript(httpd_req_t *req, const SignalSnapshot::Reading &reading) {
-    char text[160];
-    if (!signalJson(text, sizeof text, reading) ||
+inline esp_err_t signalScript(httpd_req_t *req, const SignalSnapshot::Reading &reading, const SignalAddresses &addresses) {
+    char text[160 + SignalAddresses::Capacity * (INET6_ADDRSTRLEN + 2)];
+    if (!signalJson(text, sizeof text, reading, addresses) ||
         httpd_resp_sendstr_chunk(req, "<script type=\"application/json\" id=\"signal-data\">") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, text) != ESP_OK || httpd_resp_sendstr_chunk(req, "</script>") != ESP_OK)
         return ESP_FAIL;

@@ -120,7 +120,7 @@ Use **Save AP password** in the web admin to choose an 8–63 character WPA2 pas
 
 Under **Wi-Fi → Web UI password**, set a password to protect the admin page, files, firmware updates, and the built-in Panel in Station and Access Point modes. **Clear** disables the requirement. The access point password is a separate Wi-Fi setting.
 
-Under **Wi-Fi → IPv6 autoconfiguration**, select **Enable SLAAC** to let Station mode acquire IPv6 addresses from router advertisements. This setting is off by default and works independently of the web password. Turning it off removes the autoconfigured addresses and keeps link-local IPv6. Recovery uses link-local IPv6.
+Under **Wi-Fi → IPv6 autoconfiguration**, select **Enable SLAAC** to let Station mode acquire IPv6 addresses from router advertisements. This setting is off by default and works independently of the web password. Turning it off removes the autoconfigured addresses and keeps link-local IPv6. Recovery uses link-local IPv6. The Wi-Fi **Signal** section lists the addresses assigned to the module.
 
 **Stay logged in** is checked by default. The browser keeps the session for 30 days from its last authenticated HTTP request, and the session survives Wireless Module restarts and updates. A temporary session ends when the module restarts. **Sign out** clears the current browser's cookie. Changing or clearing the web password revokes previously issued cookies. If the built-in Panel cannot reconnect after a session ends, reload the page to sign in.
 

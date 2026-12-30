@@ -37,6 +37,7 @@ inline constexpr char DictionaryUk[] = R"json({
   "Sign out": "Вийти",
   "Stay logged in": "Залишатися в системі",
   "Wi-Fi SCPI and SWD client IPs": "IP-адреси клієнтів SCPI і SWD через Wi-Fi",
+  "IP addresses": "IP-адреси",
   "IP addresses and networks": "IP-адреси й мережі",
   "Password": "Пароль",
   "Set": "Установити",

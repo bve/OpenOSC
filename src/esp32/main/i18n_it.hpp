@@ -37,6 +37,7 @@ inline constexpr char DictionaryIt[] = R"json({
   "Sign out": "Esci",
   "Stay logged in": "Resta connesso",
   "Wi-Fi SCPI and SWD client IPs": "Indirizzi IP dei client SCPI e SWD via Wi-Fi",
+  "IP addresses": "Indirizzi IP",
   "IP addresses and networks": "Indirizzi IP e reti",
   "Password": "Password",
   "Set": "Imposta",
