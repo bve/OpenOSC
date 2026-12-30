@@ -163,6 +163,15 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     if (route == "/remote") return remoteSettings(req);
     if (route == "/scpi-hosts") return scpiHostSettings(req);
     if (route == "/hostname") return hostnameSettings(req);
+    if (route == "/ipv6-slaac") {
+        char form[32];
+        const bool enabled = req->content_len != 0;
+        if (enabled && (!readForm(req, form, sizeof form) || std::strcmp(form, "enabled=1")))
+            return web::fail(req, "400 Bad Request", "Invalid IPv6 settings.", "/#network");
+        if (!network_.saveStationSlaac(enabled))
+            return web::fail(req, "500 Internal Server Error", "Could not save IPv6 settings.", "/#network");
+        return web::redirectTo(req, "/#network");
+    }
     if (route == "/roaming") {
         if (!localAdmin(req)) return localAdminOnly(req, "configure Wi-Fi roaming");
         char form[128];
@@ -322,7 +331,7 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
     trustedScpiHosts_.text(hosts);
     Hostname::Text host;
     hostname_.text(host);
-    return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), signal_.load(),
+    return web::settings(req, host, network_.wifiPower(), network_.roamingSettings(), network_.stationSlaac(), signal_.load(),
                          network_.developmentAllowed(), network_.developmentEnabled(),
                          swdReady_.load(), swdCheck_.load(), remote_.enabled(), remote_.connected(), hosts, network_.webAccess());
 }
@@ -424,7 +433,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (server_) return;
     static constexpr const char *Paths[] = {
         "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/hostname", "/development", "/swd", "/time",
-        "/tx-power", "/roaming", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
+        "/tx-power", "/roaming", "/ipv6-slaac", "/ap-password", "/language", "/files", "/update", "/update/recovery", "/update/status", "/signal",
         "/login", "/web-password", "/web-password/clear", "/logout", "/scpi-prefixes",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download", "/language.json",

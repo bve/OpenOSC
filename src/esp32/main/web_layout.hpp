@@ -77,6 +77,8 @@ input[type=checkbox]{width:auto;min-height:auto;accent-color:var(--accent)}
 @container(min-width:39.5rem){
   .row{grid-template-columns:12rem minmax(0,1fr) 11rem;align-items:end}
   .row>:first-child{align-self:center}.row>button{grid-column:3}
+  .slaac-row>.fields{align-self:center}
+  .slaac-row>.hint{grid-column:span 2}
   .row>.fields:first-child{grid-column:1 / 3;align-self:end}
 }
 label{display:grid;align-content:end;gap:.25rem;color:var(--muted);font-size:.85rem;font-weight:550;min-width:0}

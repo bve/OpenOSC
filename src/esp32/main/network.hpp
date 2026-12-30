@@ -26,6 +26,8 @@ public:
         : bridge_(bridge), hostname_(hostname), webScpi_(bridge, trustedScpiHosts, hostname, webAccess_) {}
     bool initialize();
     WebAccess &webAccess() { return webAccess_; }
+    bool stationSlaac() const { return stationSlaac_.load(); }
+    bool saveStationSlaac(bool enabled);
     void shutdown();
     void poll(uint32_t now, int8_t stationRssi = SignalUnavailable);
     bool canSubmit() const { return uxQueueSpacesAvailable(commands_) != 0; }
@@ -87,6 +89,9 @@ private:
     WebAccess webAccess_;
     ScpiWebSocket webScpi_;
     LocalName localName_;
+    static void stationConnected(void *context, esp_event_base_t, int32_t, void *);
+    bool setStationSlaac(bool enabled);
+    std::atomic<bool> stationSlaac_{false};
     esp_netif_t *sta_ = nullptr, *ap_ = nullptr;
     nvs_handle_t nvs_ = 0;
     QueueHandle_t commands_ = nullptr;

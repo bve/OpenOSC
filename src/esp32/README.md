@@ -120,6 +120,8 @@ Use **Save AP password** in the web admin to choose an 8–63 character WPA2 pas
 
 Under **Wi-Fi → Web UI password**, set a password to protect the admin page, files, firmware updates, and the built-in Panel in Station and Access Point modes. **Clear** disables the requirement. The access point password is a separate Wi-Fi setting.
 
+Under **Wi-Fi → IPv6 autoconfiguration**, select **Enable SLAAC** to let Station mode acquire IPv6 addresses from router advertisements. This setting is off by default and works independently of the web password. Turning it off removes the autoconfigured addresses and keeps link-local IPv6. Recovery uses link-local IPv6.
+
 **Stay logged in** is checked by default. The browser keeps the session for 30 days from its last authenticated HTTP request, and the session survives Wireless Module restarts and updates. A temporary session ends when the module restarts. **Sign out** clears the current browser's cookie. Changing or clearing the web password revokes previously issued cookies. If the built-in Panel cannot reconnect after a session ends, reload the page to sign in.
 
 With a web password set, add the PCs that use raw TCP SCPI or Wireless SWD to **Services → Wi-Fi SCPI and SWD client IPs**. Use one IPv4 or IPv6 prefix per line. A bare IPv4 address means `/32`, and a bare IPv6 address means `/128`. For example, `192.168.1.42` and `fe80::1234` each allow one client, and `fd12:3456:789a::/64` allows a network. The module ignores interface suffixes on link-local IPv6 addresses. Each entry grants access to Wi-Fi SCPI and to debugging and flashing the instrument while Wireless SWD is active. Without a web password, the list has no effect. A signed-in browser can use the built-in Panel without an allowlist entry.

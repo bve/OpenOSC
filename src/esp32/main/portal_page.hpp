@@ -238,7 +238,20 @@ inline esp_err_t swdFailure(httpd_req_t *req, SwdCheck check) {
     return httpd_resp_sendstr_chunk(req, "</code></p>");
 }
 
-inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming,
+inline esp_err_t slaacRow(httpd_req_t *req, bool enabled) {
+    return httpd_resp_sendstr_chunk(req, R"html(
+<form class="row slaac-row" method="post" action="/ipv6-slaac">
+<h3>IPv6 autoconfiguration</h3>
+<div class="fields"><label class="check"><input type="checkbox" name="enabled" value="1")html") == ESP_OK &&
+        (!enabled || httpd_resp_sendstr_chunk(req, " checked") == ESP_OK) &&
+        httpd_resp_sendstr_chunk(req, R"html(> <span>Enable SLAAC</span></label></div>
+<button>Save IPv6 settings</button>
+<p class="hint">In Station mode, allows access from other networks if your router permits it. Set a web password to protect the admin page.</p>
+</form>
+)html") == ESP_OK ? ESP_OK : ESP_FAIL;
+}
+
+inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming, bool slaac,
                           const SignalSnapshot::Reading &signal, bool development,
                           bool developmentEnabled, bool swdReady, SwdCheck check, bool relayEnabled, bool relayConnected,
                           const char *scpiHosts, const WebAccess &access) {
@@ -255,7 +268,7 @@ inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, con
     for (const auto &level : WifiPowerLevels) {
         if (option(req, level.quarters, level.quarters == power, level.dbm, " dBm") != ESP_OK) return ESP_FAIL;
     }
-    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || roamingRow(req, roaming) != ESP_OK ||
+    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || roamingRow(req, roaming) != ESP_OK || slaacRow(req, slaac) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
         scpiAllowlistSettings(req, access) != ESP_OK || trustedScpiHosts(req, scpiHosts) != ESP_OK ||
