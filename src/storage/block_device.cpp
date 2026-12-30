@@ -18,7 +18,7 @@ uint32_t bootSectorSize(const uint8_t* p) {
 
 bool BlockDevice::initialize() {
     changed_ = true;
-    cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = false;
+    cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = privateStaging_ = false;
     visibleBytes_ = nor_.geometry().capacity;
     blocked_ = !journal_.open(scratch_);
     if (blocked_) return false;
@@ -63,7 +63,7 @@ bool BlockDevice::completeFormat() {
     return true;
 }
 bool BlockDevice::writeBlock(uint32_t physical) {
-    if (journal_.active()) {
+    if (journal_.active() && !privateStaging_) {
         for (unsigned attempt = 0; attempt < 3; ++attempt) {
             if (journal_.write(physical, scratch_)) return true;
             Watchdog::progress();
@@ -84,11 +84,12 @@ bool BlockDevice::writeBlock(uint32_t physical) {
 bool BlockDevice::flush() {
     if (!cacheValid_ || !dirty_) return true;
     if (readOnly(owner_)) return false;
-    if (!writeBlock(cached_)) {
+    const bool written = writeBlock(cached_);
+    if (!written) {
         failedFlush_ = journal_.active();
         return false;
     }
-    dirty_ = failedFlush_ = false;
+    dirty_ = failedFlush_ = privateStaging_ = false;
     return true;
 }
 bool BlockDevice::setOwner(MediaOwner owner) {
@@ -136,6 +137,16 @@ bool BlockDevice::readBytes(uint32_t address, uint32_t bytes, uint8_t* data, Med
     return true;
 }
 bool BlockDevice::write(uint32_t lba, uint32_t count, const uint8_t* data, MediaOwner requester) {
+    return writeSectors(lba, count, data, requester, false);
+}
+bool BlockDevice::writePrivateStagingBlock(uint32_t lba, const uint8_t* data) {
+    if (!journal_.active() || !lba || sectorSize_ != BlockJournal::BlockBytes ||
+        eraseBlockSize() != BlockJournal::BlockBytes)
+        return write(lba, 1, data, MediaOwner::Local);
+    return writeSectors(lba, 1, data, MediaOwner::Local, true);
+}
+bool BlockDevice::writeSectors(uint32_t lba, uint32_t count, const uint8_t* data,
+                               MediaOwner requester, bool privateStaging) {
     if (!valid(lba, count, requester) || (!data && count)) return false;
     if (readOnly(requester)) return false;
     if (count) changed_ = true;
@@ -154,13 +165,16 @@ bool BlockDevice::write(uint32_t lba, uint32_t count, const uint8_t* data, Media
         const uint32_t offset = address & 4095U;
         uint32_t chunk = 4096 - offset;
         if (chunk > remaining) chunk = remaining;
-        if (!cacheValid_ || cached_ != physical) { // Another block: the cached one goes first (writes stay in order).
+        // Flush before changing either the block or its protection. A normal write
+        // must never inherit the staging exception, even at the same address.
+        if (!cacheValid_ || cached_ != physical || (dirty_ && privateStaging_ != privateStaging)) {
             if (!flush()) return false;
             cacheValid_ = false;
             if (chunk < 4096 && !nor_.read(physical, scratch_, sizeof scratch_)) return false;
             cached_ = physical; cacheValid_ = true;
         }
         std::memcpy(scratch_ + offset, data, chunk);
+        privateStaging_ = privateStaging;
         const uint32_t now = Board::milliseconds();
         if (!dirty_) dirtyAt_ = now;
         dirty_ = true; writtenAt_ = now;

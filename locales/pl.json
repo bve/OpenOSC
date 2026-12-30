@@ -693,6 +693,7 @@
         "msg_companion_off": "Moduł wyłączony",
         "msg_companion_pins_or_clock_unavailable": "Piny lub zegar modułu niedostępne",
         "msg_waking_the_companion": "Wybudzanie modułu",
+        "msg_reconnecting_the_companion": "Ponowne łączenie z modułem bezprzewodowym…",
         "msg_utc_synchronized": "Zsynchronizowano czas UTC",
         "msg_waiting_for_network_or_browser_time": "Oczekiwanie na czas z sieci lub przeglądarki",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD aktywne na Wi-Fi / Bluetooth",

@@ -140,13 +140,32 @@ With Development Mode on, use **Services → Start Wireless SWD** in the web adm
 
 ## Browse instrument files
 
-Open **Files** in the web admin to browse the instrument's external SPI flash under `/openosc`.
+Open **Files** in the web admin to browse the instrument's external SPI flash.
+The browser starts in `/openosc` when it exists. Select `/` in the folder tree or path bar
+to browse the whole volume on an instrument application that supports it.
 Expand folders in the tree and select one to see its contents. Use the path above the list to move back up.
-The browser can download, upload, create, rename and delete files. It can also create, rename
-and delete empty folders. An upload uses a temporary file until it is complete. Uploading to a name
-that already exists is rejected. Press **HOLD** before large uploads or if **Files** stalls while
-the scope is rolling or waiting for a trigger. At high sample rates, file transfers run between
-acquisitions.
+Across the volume, the browser can download, upload, create, rename, and delete files. It can also
+create and rename folders, and delete empty folders. An upload uses a temporary file until it is
+complete. Uploading to a name that already exists is rejected. Press **HOLD** before large
+uploads or if **Files** stalls while the scope is rolling or waiting for a trigger. At high
+sample rates, file transfers run between acquisitions.
+
+To upload, select **Upload file** or drop files onto the file pane in the destination folder.
+On a 4 Mbaud instrument link, compatible firmware can forward up to 512 file bytes per
+exchange. The instrument grants smaller replies at lower speeds, and older firmware
+continues to use the standard 109-byte chunks. Downloads can read up to 512 file bytes per
+exchange at 4 Mbaud, with smaller replies at lower rates and 110-byte reads on older firmware.
+
+To install instrument application firmware, upload the model's `.OSC` file to `/openosc/UPDATE`,
+then select its filename and confirm **Install**. The instrument checks the image and restarts
+into OpenOSC Recovery to install it. This requires an instrument application with wireless
+installation support and an OpenOSC Recovery that supports installation on request.
+
+To stage a Recovery update, open `/firmware` and use **Upload file** to select the file for your
+instrument model. If the folder is missing, use **New folder** at the flash root to create
+`firmware`. The factory updater expects an uppercase `.ZTK` extension. Enter the
+[factory update mode](https://github.com/bve/OpenOSC/wiki/Installation#step-1-install-recovery)
+to install it.
 
 ## Built-in OpenOSC Panel
 

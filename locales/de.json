@@ -1224,6 +1224,7 @@
     "msg_companion_off": "Companion aus",
     "msg_companion_pins_or_clock_unavailable": "Companion-Pins oder Takt nicht verfügbar",
     "msg_waking_the_companion": "Companion wird aufgeweckt",
+    "msg_reconnecting_the_companion": "Verbindung zum Funkmodul wird wiederhergestellt…",
     "msg_utc_synchronized": "UTC synchronisiert",
     "msg_waiting_for_network_or_browser_time": "Warte auf Netzwerk- oder Browserzeit",
     "msg_swd_active_on_wi_fi_bluetooth": "SWD auf WLAN / Bluetooth aktiv",

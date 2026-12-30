@@ -3629,6 +3629,9 @@
         "msg_waking_the_companion": {
             "full": "بیدار کردن همراه"
         },
+        "msg_reconnecting_the_companion": {
+            "full": "در حال اتصال دوباره به ماژول بی‌سیم…"
+        },
         "msg_waveform": {
             "full": "شکل موج"
         },

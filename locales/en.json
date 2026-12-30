@@ -773,6 +773,7 @@
         "msg_companion_off": "Companion off",
         "msg_companion_pins_or_clock_unavailable": "Companion pins or clock unavailable",
         "msg_waking_the_companion": "Waking the companion",
+        "msg_reconnecting_the_companion": "Reconnecting the companion…",
         "msg_utc_synchronized": "UTC synchronized",
         "msg_waiting_for_network_or_browser_time": "Waiting for network or browser time",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD active on Wi-Fi / Bluetooth",

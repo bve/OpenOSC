@@ -309,14 +309,17 @@ bool InstrumentBackend::leaveForRecovery(const char *install) {
 }
 bool InstrumentBackend::recovery() { return leaveForRecovery(nullptr); }
 bool InstrumentBackend::recoveryInstalls() const { return RecoveryRequest::installSupported(); }
-int InstrumentBackend::recoveryInstall(const char *name) {
+int InstrumentBackend::checkRecoveryInstall(const char *name) {
     auto &a = application_;
     if (a.recoveryPending_ || a.shutdown_ != ShutdownAction::None || a.shutdownSequence_.active()) return -221;
     // An older Recovery would stop in its menu: refused here, where the host still gets the answer.
     if (!RecoveryRequest::installSupported()) return -221;
     if (!a.fs_.mounted()) return -200;
     // The file is checked as END? checked it (it may have come another way, or changed since).
-    if (const int code = a.upload_.staged(name)) return code;
+    return a.upload_.staged(name);
+}
+int InstrumentBackend::recoveryInstall(const char *name) {
+    if (const int code = checkRecoveryInstall(name)) return code;
     return leaveForRecovery(name) ? 0 : -221;
 }
 static_assert(FirmwareUpload::NameBytes == scpi::Backend::UploadNameBytes, "MMEM:UPL name buffer");

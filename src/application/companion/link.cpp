@@ -12,9 +12,18 @@
 
 namespace openosc::companion {
 namespace {
+unsigned fileReadCapacity(unsigned baud) {
+    const auto capacity = Uart::capacityAt(baud);
+    unsigned size = files::readChunk(baud);
+    while (size > files::ShortReadBytes &&
+           CobsWriter::bound(size + 2 + LongWire::Overhead) + Wire::Overhead > capacity) --size;
+    return size;
+}
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+LongFrame fileTransferReply;
+constexpr uint32_t ReplyNoticeMs = 500;
 constexpr uint32_t SpeedBackMs = 30000; // Without a missed reply this long, a fallback asks for the next speed again.
 constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
 // A power off's wait for the module: enough for one left at another speed to return to Baud and be asked there.
@@ -62,7 +71,8 @@ bool Link::autoClockDue(uint32_t now) const {
 }
 bool Link::workDue(uint32_t now) const {
     if (state_ == State::Off || state_ == State::Unavailable || state_ == State::Debug) return false;
-    if (wakePending_ || pulsing_) return true;
+    if (wakePending_) return state_ == State::Stopping || recovery_.wakeDue(now);
+    if (pulsing_) return true;
     if (pending_ != Command{}) return transferActive_ || retry_.due(now) || retry_.expired(now);
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
@@ -198,10 +208,22 @@ bool Link::testBeeper() {
 uint32_t Link::time(uint32_t now) const { return utc_ ? utc_ + uint32_t(now - utcAt_) / 1000 : 0; }
 
 void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock) {
-    Frame request{++sequence_, command, uint8_t(size)};
-    if (size) std::memcpy(request.data, data, size);
-    outputSize_ = Wire::encode(request, output_);
+    const bool longFileReply = command == Command::FileExchange && size > Payload;
+    Frame request{++sequence_, command, uint8_t(longFileReply ? 0 : size)};
+    if (request.size) std::memcpy(request.data, data, request.size);
+    fileGrant_ = 0;
+    if (command == Command::FileExchange && (size == 0 || size == 2)) {
+        const auto baud = uart_.baud();
+        fileGrant_ = baud >= 4000000 ? files::MaxWriteChunk : baud >= 2000000 ? 256 : baud >= 1000000 ? 128 : 0;
+        if (fileGrant_) {
+            request.data[2] = uint8_t(fileGrant_);
+            request.data[3] = uint8_t(fileGrant_ >> 8);
+            request.size = 4;
+        }
+    }
+    outputSize_ = longFileReply ? 0 : Wire::encode(request, output_);
     pending_ = command;
+    requestStartedAt_ = now;
     autoClockPending_ = autoClock;
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
                      : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
@@ -242,6 +264,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     state_ = next;
     if (next != State::Debug) status_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
+    waitingForReply_ = false;
     busBlocked_ = transferActive_ = powerOff_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
     reject_ = false;
@@ -269,7 +292,7 @@ void Link::exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb
         statistics_.inputBytes += inputSize_;
     }
 }
-void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
+void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb, const LongFrame *longReply) {
     const bool fileExchange = frame.command == Command::FileExchange;
     const bool fileRequest = fileExchange && frame.size >= 3 && frame.data[1] && frame.data[0] == uint8_t(Result::Ok);
     // Interleaved status and SCPI replies should not end a window while a file reply is queued.
@@ -278,6 +301,10 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     const bool autoClock = autoClockPending_;
     autoClockPending_ = false;
     ++statistics_.replies;
+    if (waitingForReply_) {
+        waitingForReply_ = false;
+        ++revision_;
+    }
     if (state_ == State::On) recovery_.replied(now);
     if (frame.command == Command::Sleep && frame.data[0] == uint8_t(Result::DevelopmentActive)) {
         state_ = State::On;
@@ -418,7 +445,9 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::FileExchange:
         if (!fileRequest) fileReply_.size = 0;
         else {
-            if (!fileReply_.size || fileReply_.data[0] != frame.data[1]) answerFileStorage(frame, fileReply_, now);
+            if (!fileReply_.size || fileReply_.data[0] != frame.data[1]) answerFileStorage(
+                longReply ? longReply->data : frame.data, longReply ? longReply->size : frame.size, fileReply_, now,
+                fileReadCapacity(uart_.baud()));
             fileAt_ = now; // Acknowledge within the same bounded capture window when time remains.
         }
         break;
@@ -454,7 +483,19 @@ bool Link::transmit(bool withRequest, uint32_t now) {
     uint8_t *area = uart_.area(Uart::capacity());
     unsigned bytes = 0;
     if (withRequest && pending_ == Command::Stream) bytes = unsigned(LongWire::encode(sequence_, Command::Stream, stream_, streamSize_, area));
-    else if (withRequest) { std::memcpy(area, output_, outputSize_); bytes = outputSize_; }
+    else if (withRequest && pending_ == Command::FileExchange && !outputSize_) {
+        // On a slower retry, send a prefix. The ESP asks for the next bytes by
+        // absolute offset, so trimming a cached reply cannot skip file data.
+        const auto size = std::min<unsigned>(fileReply_.size, fileReadCapacity(uart_.baud()) + 2);
+        if (size > Payload) bytes = unsigned(LongWire::encode(sequence_, pending_, fileReply_.data, size, area));
+        else {
+            Frame request{sequence_, pending_, uint8_t(size)};
+            std::memcpy(request.data, fileReply_.data, size);
+            uint8_t encoded[Wire::Bytes];
+            bytes = unsigned(Wire::encode(request, encoded));
+            std::memcpy(area, encoded, bytes);
+        }
+    } else if (withRequest) { std::memcpy(area, output_, outputSize_); bytes = outputSize_; }
     if (grant) {
         uint8_t fetch[Wire::Bytes];
         const auto size = Wire::encode({sequence_, Command::FetchReply}, fetch);
@@ -462,9 +503,15 @@ bool Link::transmit(bool withRequest, uint32_t now) {
         bytes += unsigned(size);
     }
     // The encoded bytes go to the end of the scratch, where send() expects them.
-    std::memmove(uart_.area(bytes), area, bytes);
+    auto *destination = uart_.area(bytes);
+    if (!destination) {
+        uart_.cancel();
+        return false;
+    }
+    std::memmove(destination, area, bytes);
     ++statistics_.transactions;
-    if (!uart_.send(bytes, grant)) return false;
+    if (!uart_.send(bytes, grant, fileGrant_ ? &fileTransferReply : nullptr,
+                    fileGrant_ ? fileGrant_ + 3 : 0)) return false;
     sentAt_ = now;
     peerMayBeFast_ |= uart_.baud() != Baud || (pending_ == Command::Link && ceiling_);
     return true;
@@ -489,6 +536,16 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
             if (pending_ == Command::EnterSwd) {
                 finish(usb, State::Debug, TextId::MsgHandingLinesOverToSwd);
                 deadline_ = now + 5000;
+                return;
+            }
+            if (fileGrant_ && fileTransferReply.sequence == sequence_ && fileTransferReply.command == pending_ &&
+                fileTransferReply.size > Payload && fileTransferReply.size <= fileGrant_ + 3u &&
+                fileTransferReply.data[0] == uint8_t(Result::Ok) && fileTransferReply.data[1] &&
+                fileTransferReply.data[2] == uint8_t(files::Operation::Write)) {
+                if (!revertAfterSilence(now) && retry_.alternate()) settleSpeed();
+                const Frame fileReply{sequence_, pending_, 3, {fileTransferReply.data[0], fileTransferReply.data[1],
+                                                               fileTransferReply.data[2]}};
+                accept(fileReply, now, usb, &fileTransferReply);
                 return;
             }
             if (reply.size && reply.sequence == sequence_ && reply.command == pending_) {
@@ -523,6 +580,12 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
         missed(now); // Keep the sequence and payload until the receiver acknowledges them.
     }
     if (retry_.expired(now)) { expire(now, usb); return; }
+    if (state_ == State::On && !waitingForReply_ &&
+        (pending_ == Command::Status || pending_ == Command::Exchange) &&
+        uint32_t(now - requestStartedAt_) >= ReplyNoticeMs) {
+        waitingForReply_ = true;
+        ++revision_;
+    }
     if (!retry_.due(now)) return;
     transferActive_ = transmit(retry_.full(), now);
 }
@@ -595,6 +658,7 @@ void Link::expire(uint32_t now, InstrumentUsb &usb) {
 void Link::restart(InstrumentUsb &usb) {
     finish(usb, State::Off);
     begin();
+    notice_ = TextId::MsgReconnectingTheCompanion;
 }
 // The next request carries the reject flag, which ends the module's session (its client sees the
 // connection close and can connect again); the engine drops what it had for that session.
@@ -648,7 +712,11 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     if (busBlocked_ == busWindow) {
         busBlocked_ = !busWindow;
         if (busBlocked_) blockedAt_ = now;
-        else if (pending_ != Command{}) retry_.pause(now - blockedAt_);
+        else if (pending_ != Command{}) {
+            const uint32_t paused = now - blockedAt_;
+            retry_.pause(paused);
+            requestStartedAt_ += paused;
+        }
     }
     const bool waiting = captureWaitStarved(now);
     if (waitingForCapture_ != waiting) {
@@ -673,8 +741,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         if (state_ == State::Stopping && !powerOff_) { finish(usb, State::Off, TextId::MsgCompanionOff); return; }
     }
     if (wakePending_) {
-        wakePending_ = false;
         if (state_ == State::Stopping && !powerOff_) { finish(usb, State::Off); return; }
+        if (state_ != State::Stopping && !recovery_.wakeDue(now)) return;
+        wakePending_ = false;
         if (!uart_.open()) { finish(usb, State::Unavailable, TextId::MsgCompanionPinsOrClockUnavailable); return; }
         uart_.wake(true);
         pulsing_ = true;

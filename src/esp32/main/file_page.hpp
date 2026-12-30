@@ -10,15 +10,18 @@ inline constexpr char FilesPage[] = R"html(
 .file-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
 .file-actions button{min-height:40px;padding:.3rem .6rem}
 .tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;padding:.6rem .9rem}
+#files .browser[data-file-drop]{outline:2px dashed var(--accent);outline-offset:-2px}
 .tools button{min-height:42px}
-@container(min-width:39.5rem){.tools{display:flex}.tools .quiet:last-of-type{margin-left:auto}}
+@container(min-width:39.5rem){.tools{display:flex}.tools [data-file-action="refresh"]{margin-left:auto}}
 #file-path{gap:0;padding:.55rem .9rem;border-bottom:1px solid var(--line);font-size:.9rem}
 #file-path button{min-height:36px;padding:.2rem .35rem;border:0;background:none;color:var(--muted);font-weight:550;
 text-align:left;overflow-wrap:anywhere;max-width:100%}
 #file-path button+button::before{content:"/";margin-right:.35rem;color:var(--edge)}
 #file-path button:hover{color:var(--ink)}
 #file-path button[aria-current]{color:var(--ink);font-weight:650}
-#file-status{padding:.5rem .9rem;border-top:1px solid var(--line)}
+.file-scope,#file-status{padding:.5rem .9rem;border-top:1px solid var(--line)}
+.file-scope{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.file-scope button{flex:none;min-height:36px;padding:.25rem .65rem}
 #file-status:empty{display:none}
 .explorer{display:grid;border-top:1px solid var(--line)}
 .folder-pane,.file-main{min-width:0}
@@ -68,7 +71,7 @@ text-align:left;overflow-wrap:anywhere;max-width:100%}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:0;width:min(25rem,calc(100% - 1.5rem))}
 dialog form{display:grid;gap:.7rem;padding:1rem}
 dialog::backdrop{background:#070b0fcc}
-#file-dialog-note{overflow-wrap:anywhere;color:var(--ink);font-weight:600}
+#file-dialog-note,#file-install-image{overflow-wrap:anywhere;color:var(--ink);font-weight:600}
 </style>
 <section id="files" aria-labelledby="files-heading">
 <h2 id="files-heading">Files · SPI flash</h2>
@@ -79,7 +82,7 @@ dialog::backdrop{background:#070b0fcc}
     <button type="button" data-file-action="folder" class="quiet">New folder</button>
     <button type="button" data-file-action="new" class="quiet">New file</button>
     <button type="button" data-file-action="refresh" class="quiet">Refresh</button>
-    <input id="file-upload" type="file" hidden>
+    <input id="file-upload" type="file" multiple hidden>
   </div>
   <div class="explorer">
     <aside class="folder-pane" aria-label="Folder navigation">
@@ -90,6 +93,10 @@ dialog::backdrop{background:#070b0fcc}
     </aside>
     <div class="file-main">
       <div class="file-columns" aria-hidden="true"><span>Name</span><span>Size</span><span>Actions</span></div>
+      <div class="file-scope" hidden>
+        <span class="hint" role="status">Warning: File transfers will be slow while the scope is running.</span>
+        <button type="button" data-file-action="stop" class="quiet">Stop Scope</button>
+      </div>
       <p id="file-status" class="hint" role="status" aria-live="polite"></p>
       <ul id="file-list" aria-label="Directory contents"></ul>
     </div>
@@ -107,30 +114,52 @@ dialog::backdrop{background:#070b0fcc}
     </div>
   </form>
 </dialog>
+<dialog id="file-install-dialog" aria-labelledby="file-install-title">
+  <form method="dialog">
+    <h3 id="file-install-title">Install instrument firmware</h3>
+    <p id="file-install-image" translate="no"></p>
+    <p class="hint" id="file-install-ready">The instrument will restart into Recovery to install the selected image. Keep it powered until installation finishes.</p>
+    <p class="hint" id="file-install-too-long" hidden></p>
+    <div class="file-actions">
+      <button value="install">Install</button>
+      <button value="cancel" class="quiet" formnovalidate autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
 </section>
 )html";
 inline constexpr char FilesScript[] = R"html(
 <script>
 (() => {
   const root = document.querySelector('#files');
+  const browser = root.querySelector('.browser');
   const list = root.querySelector('#file-list');
   const tree = root.querySelector('#file-tree');
   const pathBar = root.querySelector('#file-path');
   const status = root.querySelector('#file-status');
+  const scopeWarning = root.querySelector('.file-scope');
+  const stop = root.querySelector('[data-file-action="stop"]');
   const chooser = root.querySelector('#file-upload');
   const dialog = root.querySelector('#file-dialog');
+  const installDialog = root.querySelector('#file-install-dialog');
+  const installImage = root.querySelector('#file-install-image');
+  const installButton = installDialog.querySelector('button[value="install"]');
   const nameInput = root.querySelector('#file-name');
   const encoder = new TextEncoder();
-  const home = '/openosc';
+  const home = '/';
+  const legacyHome = '/openosc';
   const folders = new Map();
   const expanded = new Set([home]);
+  let treeRoot = home;
   let folder = home;
   let busy = false;
   let initialized = false;
   let dialogAction;
   let selection;
+  let installPath;
 
-  const child = name => folder + '/' + name;
+  const join = (parent, name) => parent === home ? home + name : parent + '/' + name;
+  const child = name => join(folder, name);
   function nameOk(name) {
     return name && name !== '.' && name !== '..' && !/^ |[ .]$/.test(name) &&
       !/[\x00-\x1f/\\:*?"<>|]/.test(name) && !/\.tmp$/i.test(name);
@@ -145,23 +174,70 @@ inline constexpr char FilesScript[] = R"html(
     const response = await fetch('/files', {
       method: 'POST',
       headers: {'X-OpenOSC-Operation': operation},
-      body: requestBody(path, extra),
-      cache: 'no-store'
+      body: path ? requestBody(path, extra) : undefined,
+      cache: 'no-store',
+      signal: operation === 'link' ? AbortSignal.timeout?.(4000)
+        : operation === 'scope-state' || operation === 'scope-stop' ? AbortSignal.timeout?.(5000) : undefined
     });
-    if (!response.ok) throw new Error(await response.text() || 'File operation failed.');
+    if (!response.ok) {
+      const error = new Error(await response.text() || 'File operation failed.');
+      error.status = response.status;
+      throw error;
+    }
     return response;
   }
+  async function refreshScope() {
+    try {
+      const state = await (await command('scope-state')).text();
+      scopeWarning.hidden = state !== 'running';
+    } catch {
+      scopeWarning.hidden = true;
+    }
+  }
+  stop.addEventListener('click', () => perform('Stopping acquisition…', async () => {
+    const state = await (await command('scope-stop')).text();
+    scopeWarning.hidden = state !== 'running';
+    status.textContent = '';
+  }, false));
   function writeFile(name, file) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/files');
       xhr.setRequestHeader('X-OpenOSC-Operation', 'upload');
-      xhr.upload.onprogress = event => {
-        if (event.lengthComputable) status.textContent = event.loaded === event.total
-          ? 'Saving to SPI flash…' : t('Uploading {percent}%…', {percent: Math.floor(event.loaded * 100 / event.total)});
+      const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+      xhr.setRequestHeader('X-Upload-ID', String(id));
+      let finished = false;
+      let loaded = false;
+      let timer;
+      async function poll() {
+        try {
+          const response = await fetch('/files', {
+            method: 'POST', headers: {'X-OpenOSC-Operation': 'progress'},
+            cache: 'no-store', signal: AbortSignal.timeout?.(4000)
+          });
+          const [current, count] = (await response.text()).split(':');
+          const bytes = Number(count);
+          if (!finished && response.ok && current === String(id) && Number.isInteger(bytes) &&
+              bytes >= 0 && bytes <= file.size) {
+            status.textContent = bytes === file.size ? 'Saving to SPI flash…'
+              : t('Uploading {percent}%…', {percent: Math.floor(bytes * 100 / file.size)});
+          }
+        } catch {
+          // A missed poll does not interrupt the upload.
+        }
+        if (!finished) timer = setTimeout(poll, 1000);
+      }
+      xhr.onload = () => {
+        loaded = true;
+        if (xhr.status === 200) resolve();
+        else reject(new Error(xhr.responseText || 'Could not save the file.'));
       };
-      xhr.onload = () => xhr.status === 200 ? resolve() : reject(new Error(xhr.responseText || 'Could not save the file.'));
-      xhr.onerror = () => reject(new Error('The connection was interrupted.'));
+      xhr.onloadend = () => {
+        finished = true;
+        clearTimeout(timer);
+        if (!loaded) reject(new Error('The connection was interrupted.'));
+      };
+      if (file) timer = setTimeout(poll, 1000);
       xhr.send(requestBody(child(name), file ? [file] : []));
     });
   }
@@ -182,9 +258,14 @@ inline constexpr char FilesScript[] = R"html(
   function openFolder(path) { perform('Loading…', () => browse(path)); }
   function showPath() {
     pathBar.replaceChildren();
-    let path = '';
-    for (const component of folder.slice(1).split('/')) {
-      path += '/' + component;
+    let path = treeRoot;
+    const components = folder === treeRoot ? [] : folder.slice(treeRoot.length).replace(/^\//, '').split('/');
+    const rootButton = button(treeRoot === home ? '/' : treeRoot.slice(1), () => openFolder(treeRoot));
+    rootButton.setAttribute('translate', 'no');
+    if (folder === treeRoot) rootButton.setAttribute('aria-current', 'location');
+    pathBar.append(rootButton);
+    for (const component of components) {
+      path = join(path, component);
       const directory = path;
       const item = button(component, () => openFolder(directory));
       item.setAttribute('translate', 'no');
@@ -197,7 +278,7 @@ inline constexpr char FilesScript[] = R"html(
       ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / (1024 * 1024)).toFixed(1) + ' MiB';
   }
   function forgetFolder(path) {
-    for (const name of folders.get(path) || []) forgetFolder(path + '/' + name);
+    for (const name of folders.get(path) || []) forgetFolder(join(path, name));
     folders.delete(path);
     expanded.delete(path);
   }
@@ -206,7 +287,7 @@ inline constexpr char FilesScript[] = R"html(
     entries.sort((a,b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]));
     const directories = new Set(entries.filter(entry => entry[1]).map(entry => entry[0]));
     for (const previous of folders.get(path) || []) {
-      if (!directories.has(previous)) forgetFolder(path + '/' + previous);
+      if (!directories.has(previous)) forgetFolder(join(path, previous));
     }
     folders.set(path, directories);
     return entries;
@@ -244,14 +325,14 @@ inline constexpr char FilesScript[] = R"html(
     branch.append(row);
     if (isOpen && directories?.size) {
       const group = document.createElement('ul');
-      for (const child of directories) group.append(treeBranch(path + '/' + child, child));
+      for (const child of directories) group.append(treeBranch(join(path, child), child));
       branch.append(group);
     }
     return branch;
   }
   function showTree() {
     const current = tree.contains(document.activeElement) ? document.activeElement : null;
-    tree.replaceChildren(treeBranch(home, home.slice(1)));
+    tree.replaceChildren(treeBranch(treeRoot, treeRoot === home ? '/' : treeRoot.slice(1)));
     if (current) {
       const path = current.dataset.path;
       const candidates = [...tree.querySelectorAll('button')].filter(item => item.dataset.path === path);
@@ -260,10 +341,26 @@ inline constexpr char FilesScript[] = R"html(
     }
   }
   async function browse(path) {
-    const entries = await readFolder(path);
+    let entries;
+    try {
+      entries = await readFolder(path);
+    } catch (error) {
+      if (initialized || path !== home || error.status !== 400) throw error;
+      path = legacyHome;
+      entries = await readFolder(path);
+      treeRoot = path;
+    }
+    if (!initialized && path === home) {
+      const entry = entries.find(([name, directory]) => directory && join(home, name).toLowerCase() === legacyHome);
+      if (entry) {
+        path = join(home, entry[0]);
+        entries = await readFolder(path);
+      }
+    }
     folder = path;
-    for (let visible = path; visible.length >= home.length; visible = visible.slice(0, visible.lastIndexOf('/')))
+    for (let visible = path; visible !== treeRoot; visible = visible.slice(0, visible.lastIndexOf('/')) || home)
       expanded.add(visible);
+    expanded.add(treeRoot);
     showPath();
     showTree();
     list.replaceChildren();
@@ -271,10 +368,18 @@ inline constexpr char FilesScript[] = R"html(
       const row = document.createElement('li');
       const identity = document.createElement('div');
       identity.className = 'entry-identity';
-      const label = directory
-        ? button(name, () => openFolder(child(name)), 'entry-name')
-        : document.createElement('span');
-      if (!directory) { label.textContent = name; label.className = 'entry-file'; }
+      const canInstall = !directory && path.toLowerCase() === '/openosc/update' &&
+        /\.osc$/i.test(name) && name.length > 4;
+      const label = document.createElement(directory || canInstall ? 'button' : 'span');
+      label.textContent = name;
+      label.className = directory || canInstall ? 'entry-name' : 'entry-file';
+      if (directory || canInstall) label.type = 'button';
+      if (directory) label.addEventListener('click', () => openFolder(child(name)));
+      if (canInstall) {
+        label.title = t('Install firmware');
+        label.setAttribute('aria-label', t('Install {name}', {name}));
+        label.addEventListener('click', () => askInstall(join(path, name), name));
+      }
       label.setAttribute('translate', 'no');
       const type = document.createElement('small');
       type.textContent = directory ? '—' : sizeLabel(size);
@@ -290,7 +395,30 @@ inline constexpr char FilesScript[] = R"html(
     initialized = true;
   }
   async function download(name) {
-    const blob = await (await command('download', child(name))).blob();
+    const response = await command('download', child(name));
+    const size = Number(response.headers.get('X-OpenOSC-File-Size'));
+    let blob;
+    if (Number.isSafeInteger(size) && size > 0 && response.body) {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      let shown = -1;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const percent = Math.min(100, Math.floor(received * 100 / size));
+        if (percent !== shown) {
+          status.textContent = t('Downloading {percent}%…', {percent});
+          shown = percent;
+        }
+      }
+      if (received !== size) throw new Error('The connection was interrupted.');
+      blob = new Blob(chunks, {type: 'application/octet-stream'});
+    } else {
+      blob = await response.blob();
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -301,16 +429,21 @@ inline constexpr char FilesScript[] = R"html(
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     status.textContent = '';
   }
-  async function perform(message, work) {
+  async function perform(message, work, checkScope = true) {
     if (busy) return;
     busy = true;
     root.setAttribute('aria-busy', 'true');
     status.textContent = message;
-    try { await work(); }
+    stop.disabled = true;
+    try {
+      if (checkScope) await refreshScope();
+      await work();
+    }
     catch (error) { status.textContent = error.message; }
     finally {
       root.removeAttribute('aria-busy');
       busy = false;
+      stop.disabled = false;
     }
   }
   function ask(action, name = '') {
@@ -360,21 +493,103 @@ inline constexpr char FilesScript[] = R"html(
   root.querySelector('[data-file-action="new"]').addEventListener('click', () => ask('new'));
   root.querySelector('[data-file-action="folder"]').addEventListener('click', () => ask('folder'));
   root.querySelector('[data-file-action="refresh"]').addEventListener('click', () => perform('Loading…', () => browse(folder)));
-  root.querySelector('[data-file-action="upload"]').addEventListener('click', () => { if (!busy) chooser.click(); });
-  chooser.addEventListener('change', () => {
-    const file = chooser.files[0];
-    chooser.value = '';
-    if (!file) return;
-    perform('Uploading…', async () => {
-      if (!nameOk(file.name)) throw new Error('This filename is not valid on the SPI flash.');
-      await writeFile(file.name, file);
+  function askInstall(path, name) {
+    if (busy) return;
+    const bytes = encoder.encode(name).length;
+    const tooLong = bytes > 47;
+    installPath = tooLong ? null : path;
+    installImage.textContent = name;
+    root.querySelector('#file-install-ready').hidden = tooLong;
+    const warning = root.querySelector('#file-install-too-long');
+    warning.hidden = !tooLong;
+    warning.textContent = tooLong
+      ? t('The firmware filename must be no longer than 47 bytes. This filename is {bytes} bytes long. Use "Rename" to shorten it first.', {bytes})
+      : '';
+    installButton.hidden = tooLong;
+    installButton.disabled = tooLong;
+    installDialog.returnValue = '';
+    installDialog.showModal();
+  }
+  installDialog.addEventListener('close', () => {
+    if (installDialog.returnValue !== 'install' || !installPath) return;
+    perform('Checking firmware…', async () => {
+      const {link: previousLink, ticket} = await (await command('check-install', installPath)).json();
+      if (!/^0x[0-9a-f]{8}$/.test(previousLink) || !Number.isInteger(ticket) || ticket < 1 || ticket > 0xffffffff)
+        throw new Error('The instrument did not return a valid install confirmation.');
+      const confirmation = new Uint8Array(4);
+      new DataView(confirmation.buffer).setUint32(0, ticket, true);
+      let accepted = false;
+      try {
+        accepted = (await command('install', installPath, [confirmation])).status === 200;
+      } catch (error) {
+        if (error.status) throw error;
+      }
+      status.textContent = accepted ? 'Firmware accepted. The instrument is restarting to install the update…'
+        : 'The install reply was interrupted. Waiting for the instrument to reconnect…';
+      const deadline = Date.now() + 120000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          const current = await (await command('link')).text();
+          if (/^0x[0-9a-f]{8}$/.test(current) && current !== '0x00000000' && current !== previousLink) {
+            status.textContent = 'The instrument is back online.';
+            return;
+          }
+        } catch {
+          // The module can briefly leave the network during the instrument restart.
+        }
+      }
+      status.textContent = 'The instrument has not reconnected yet. Check the instrument for the update status.';
+    });
+  });
+  function uploadFiles(files) {
+    if (!files.length || busy || !initialized) return;
+    return perform('Uploading…', async () => {
+      for (const file of files) {
+        if (!nameOk(file.name)) throw new Error('This filename is not valid on the SPI flash.');
+      }
+      let uploaded = 0;
+      try {
+        for (const file of files) {
+          try { await writeFile(file.name, file); }
+          catch (error) { throw new Error(file.name + ' — ' + error.message); }
+          ++uploaded;
+        }
+      } catch (error) {
+        if (uploaded) {
+          try { await browse(folder); }
+          catch { /* Preserve the upload error if the refresh is also interrupted. */ }
+        }
+        throw error;
+      }
       await browse(folder);
     });
+  }
+  root.querySelector('[data-file-action="upload"]').addEventListener('click', () => { if (!busy && initialized) chooser.click(); });
+  chooser.addEventListener('change', () => {
+    const files = [...chooser.files];
+    chooser.value = '';
+    uploadFiles(files);
+  });
+  browser.addEventListener('dragover', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    const allowed = !busy && initialized;
+    event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+    browser.toggleAttribute('data-file-drop', allowed);
+  });
+  browser.addEventListener('dragleave', event => {
+    if (!browser.contains(event.relatedTarget)) browser.removeAttribute('data-file-drop');
+  });
+  browser.addEventListener('drop', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    browser.removeAttribute('data-file-drop');
+    uploadFiles([...event.dataTransfer.files]);
   });
   showTree();
   window.addEventListener('openosc:section', event => {
-    if (event.detail !== 'files' || initialized) return;
-    openFolder(folder);
+    if (event.detail === 'files' && !initialized) openFolder(folder);
   });
 })();
 </script>

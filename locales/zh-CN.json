@@ -651,6 +651,7 @@
         "msg_companion_off": "模块已关闭",
         "msg_companion_pins_or_clock_unavailable": "模块引脚或时钟不可用",
         "msg_waking_the_companion": "正在唤醒模块",
+        "msg_reconnecting_the_companion": "正在重新连接无线模块…",
         "msg_utc_synchronized": "UTC 已同步",
         "msg_waiting_for_network_or_browser_time": "等待网络或浏览器时间",
         "msg_swd_active_on_wi_fi_bluetooth": "SWD 经 Wi-Fi / 蓝牙运行",

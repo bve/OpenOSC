@@ -14,7 +14,8 @@ public:
     void reset() { at_ = 1; wire_.reset(); }
     // The ring holds the last mask + 1 samples, a power of two. Counts are in samples.
     template<class Sample>
-    bool advance(const Sample *ring, uint32_t mask, uint32_t until, uint32_t pin, Frame &reply) {
+    bool advance(const Sample *ring, uint32_t mask, uint32_t until, uint32_t pin, Frame &reply,
+                 Receiver *receiver = nullptr, LongFrame *longReply = nullptr) {
         static_assert(sizeof(Sample) == 1 || sizeof(Sample) == 4);
         const auto high = [&](uint32_t i) { return (ring[i & mask] & pin) != 0; };
         while (at_ + LastStop < until) {
@@ -31,12 +32,19 @@ public:
                 }
             }
             if (!high(at_ - 1) || high(at_) || high(at_ + Center)) { ++at_; continue; }
-            if (!(high(at_ + FirstStop) && high(at_ + LastStop))) { wire_.reset(); ++at_; continue; }
+            if (!(high(at_ + FirstStop) && high(at_ + LastStop))) {
+                if (receiver) receiver->reset();
+                else wire_.reset();
+                ++at_;
+                continue;
+            }
             uint8_t byte = 0;
             for (unsigned bit = 0; bit < 8; ++bit)
                 if (high(at_ + (1 + bit) * PerBit + Center)) byte |= uint8_t(1u << bit);
             at_ += FirstStop + 1; // Look again before the next byte, even with clock skew.
-            if (wire_.feed(byte, reply)) return true;
+            if (receiver) {
+                if (receiver->feed(byte, reply, *longReply) != Receiver::Kind::None) return true;
+            } else if (wire_.feed(byte, reply)) return true;
         }
         return false;
     }

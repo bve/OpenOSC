@@ -76,8 +76,10 @@ public:
     // The notice in the language in force when it is read (a language change applies to it); null: none.
     const char *notice() const;
     bool waitingForCapture() const { return waitingForCapture_; }
+    bool waitingForReply() const { return state_ == State::On && waitingForReply_; }
     bool active() const { return state_ == State::On || state_ == State::Starting; }
     bool engaged() const { return state_ != State::Off && state_ != State::Unavailable; }
+    bool fileReplyPending() const { return fileReply_.size != 0; }
     bool needsService(uint32_t now) const { return engaged() || clockDue(now); }
     // Link counters since the instrument started.
     struct Statistics {
@@ -109,7 +111,7 @@ private:
     bool clockDue(uint32_t now) const { return utc_ && uint32_t(now - utcAt_) >= 3600000u; }
     void launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock = false);
     void finish(InstrumentUsb &usb, State next, i18n::TextId notice = i18n::TextId::Count);
-    void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb);
+    void accept(const Frame &frame, uint32_t now, InstrumentUsb &usb, const LongFrame *longReply = nullptr);
     void exchange(const Frame &frame, unsigned creditBytes, InstrumentUsb &usb);
     bool transmit(bool withRequest, uint32_t now);
     bool streaming() const;
@@ -131,8 +133,10 @@ private:
     LinkRecovery recovery_;
     Status status_;
     Network networks_[Networks]{};
-    Frame queued_{}, fileReply_{};
+    Frame queued_{};
+    LongFrame fileReply_{};
     uint32_t fileAt_ = 0;
+    uint16_t fileGrant_ = 0;
     bool preferFiles_ = true;
     uint8_t output_[Wire::Bytes]{}, input_[Stream]{};
     State state_ = State::Off;
@@ -146,7 +150,7 @@ private:
     int8_t zone_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.
     uint8_t best_ = 0;                 // The fastest the module agreed to since the start.
-    uint32_t speedStableSince_ = 0, sentAt_ = 0;
+    uint32_t speedStableSince_ = 0, sentAt_ = 0, requestStartedAt_ = 0;
     uint32_t powerOffBy_ = 0; // While powerOff_: the link ends then, answered or not.
     Retry retry_;
     uint16_t credit_ = 0;
@@ -160,6 +164,7 @@ private:
     Speed speed_ = Speed::Untried;
     Statistics statistics_;
     bool pulsing_ = false, wakePending_ = false, waitingForCapture_ = false;
+    bool waitingForReply_ = false;
     bool busBlocked_ = false, transferActive_ = false;
     bool peerMayBeFast_ = false;
     bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;

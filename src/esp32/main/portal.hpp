@@ -13,8 +13,9 @@ public:
            ScpiTrustedHosts &trustedScpiHosts, ModuleHostname &hostname)
         : network_(network), files_(files), remote_(remote), signal_(signal), trustedScpiHosts_(trustedScpiHosts),
           hostname_(hostname) {}
+    FileMailbox &files() { return files_; }
     void poll(bool up, bool swdReady);
-    void stop();
+    void stop(bool waitForUploads = true);
     bool updating() const { return updating_.load(); }
     bool hasClients() const { return clients_.load() != 0; }
     void swdResult(SwdCheck check) { swdCheck_.store(check); }

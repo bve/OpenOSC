@@ -1,6 +1,11 @@
 #include "openosc/companion/file_storage.hpp"
+#include "openosc/application/controller.hpp"
+#include "openosc/application/scpi_backend.hpp"
 #include "openosc/storage/open_readers.hpp"
+#include "openosc/platform/board.hpp"
 #include "openosc/storage/font_pack_file.hpp"
+#include "openosc/storage/layout.hpp"
+#include "openosc/update/image_file.hpp"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "lvgl.h"
 #include <algorithm>
@@ -12,7 +17,6 @@ namespace openosc::companion {
 namespace {
 using files::Operation;
 using files::Status;
-constexpr char Root[] = "/openosc";
 constexpr char Stage[] = "/openosc/.WEB-UPLOAD.TMP";
 
 Status status(FRESULT result) {
@@ -31,10 +35,9 @@ bool temporary(const char *name) {
     return length >= 4 && !strcasecmp(name + length - 4, ".TMP");
 }
 bool validPath(const char *path, bool rootAllowed) {
-    constexpr unsigned length = sizeof Root - 1;
-    if (std::strncmp(path, Root, length) || (path[length] != 0 && path[length] != '/')) return false;
-    if (!path[length]) return rootAllowed;
-    for (const char *p = path + length + 1; *p;) {
+    if (*path != '/') return false;
+    if (!path[1]) return rootAllowed;
+    for (const char *p = path + 1; *p;) {
         const auto *end = std::strchr(p, '/');
         if (!end) end = p + std::strlen(p);
         if (end == p || size_t(end - p) > FF_MAX_LFN || *p == ' ' ||
@@ -49,7 +52,19 @@ bool validPath(const char *path, bool rootAllowed) {
 }
 namespace {
 FileStorage *workspace = nullptr;
-bool ready = false, mayWrite = false;
+InstrumentBackend *installBackend = nullptr;
+ApplicationController *scopeController = nullptr;
+bool mayWrite = false;
+// FatFs passes the caller's buffer directly for a full-sector file write.
+// FAT and directory writes use FatFs's own buffers.
+const uint8_t *privateWriteBuffer = nullptr;
+uint32_t firstDataSector = 0;
+// The prepared request must survive the Close between the two HTTP requests.
+char preparedName[InstrumentBackend::UploadNameBytes]{};
+uint32_t preparedAt = 0, installTicket = 0;
+}
+bool isPrivateStagingWrite(const uint8_t *data, uint32_t lba, unsigned count) {
+    return privateWriteBuffer && data == privateWriteBuffer && count == 1 && lba >= firstDataSector;
 }
 bool releaseFileStorage() {
     if (!workspace) return true;
@@ -60,33 +75,52 @@ bool releaseFileStorage() {
     return closed;
 }
 bool suspendFileStorage() {
-    ready = mayWrite = false;
+    installBackend = nullptr;
+    scopeController = nullptr;
+    mayWrite = false;
+    preparedName[0] = 0;
     return releaseFileStorage();
 }
-void serviceFileStorage(uint32_t now, bool mounted, bool mayModify) {
+void serviceFileStorage(uint32_t now, bool mounted, bool mayModify, InstrumentBackend &backend, ApplicationController &controller) {
     if (!mounted) {
         suspendFileStorage();
         return;
     }
-    ready = true;
+    installBackend = &backend;
+    scopeController = &controller;
     mayWrite = mayModify;
     if (workspace && workspace->expired(now)) releaseFileStorage();
 }
-void answerFileStorage(const Frame &request, Frame &reply, uint32_t now) {
-    reply = {};
-    if (request.size < 3 || !request.data[1]) return;
+void answerFileStorage(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit) {
+    reply.size = 0;
+    if (size < 3 || !data[1]) return;
+    const auto operation = Operation(data[2]);
+    if (operation == Operation::ScopeState || operation == Operation::ScopeStop) {
+        reply.size = 2;
+        reply.data[0] = data[1];
+        reply.data[1] = uint8_t(Status::Invalid);
+        if (size != 3) return;
+        reply.data[1] = uint8_t(Status::Busy);
+        if (!scopeController || workspace) return;
+        if (operation == Operation::ScopeStop && !scopeController->stopWirelessScope(now)) return;
+        reply.data[1] = uint8_t(Status::Ok);
+        reply.data[2] = uint8_t(!scopeController->wirelessScopeActive() ? files::ScopeState::Inactive
+            : scopeController->wirelessScopeRunning() ? files::ScopeState::Running : files::ScopeState::Stopped);
+        reply.size = 3;
+        return;
+    }
     // Storage lives in the GUI heap only for an active request or transfer.
-    if (ready && !workspace && request.data[2] == uint8_t(Operation::Path)) {
+    if (installBackend && !workspace && data[2] == uint8_t(Operation::Path)) {
         if (void *memory = lv_malloc(sizeof(FileStorage))) workspace = new (memory) FileStorage;
     }
-    if (workspace && ready) {
+    if (workspace && installBackend) {
         workspace->admission(mayWrite);
-        workspace->answer(request, reply, now);
-        if (request.data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
+        workspace->answer(data, size, reply, now, readLimit, *installBackend);
+        if (data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
     } else {
         reply.size = 2;
-        reply.data[0] = request.data[1];
-        reply.data[1] = uint8_t(request.data[2] == uint8_t(Operation::Close) ? Status::Ok : Status::Busy);
+        reply.data[0] = data[1];
+        reply.data[1] = uint8_t(data[2] == uint8_t(Operation::Close) ? Status::Ok : Status::Busy);
     }
 }
 bool FileStorage::close() {
@@ -103,21 +137,22 @@ bool FileStorage::close() {
         closed = removed == FR_OK || removed == FR_NO_FILE;
     }
     download_ = upload_ = openDirectory_ = staged_ = false;
+    stagedBytes_ = 0;
     pathSize_[0] = pathSize_[1] = 0;
     entry_.fname[0] = 0;
     return closed;
 }
-void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now) {
+void FileStorage::answer(const uint8_t *data, unsigned size, LongFrame &reply, uint32_t now, unsigned readLimit, InstrumentBackend &backend) {
     // The first byte is the outer link result. The next byte identifies the one queued request.
-    reply = {};
-    if (request.size < 3 || !request.data[1]) return;
+    reply.size = 0;
+    if (size < 3 || !data[1]) return;
     reply.size = 2;
-    reply.data[0] = request.data[1];
+    reply.data[0] = data[1];
     activity_ = now;
-    const auto operation = Operation(request.data[2]);
-    reply.data[1] = uint8_t(perform(operation, request.data + 3, request.size - 3, reply));
+    const auto operation = Operation(data[2]);
+    reply.data[1] = uint8_t(perform(operation, data + 3, size - 3, reply, readLimit, backend));
 }
-FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
+FileStorage::Status FileStorage::readName(unsigned offset, LongFrame &reply) const {
     const size_t length = std::strlen(entry_.fname);
     if (offset >= length) return Status::Invalid;
     const unsigned take = std::min<unsigned>(Payload - reply.size, length - offset);
@@ -125,7 +160,7 @@ FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
     reply.size += take;
     return Status::Ok;
 }
-FileStorage::Status FileStorage::next(Frame &reply) {
+FileStorage::Status FileStorage::next(LongFrame &reply) {
     if (!openDirectory_) return Status::Invalid;
     unsigned skipped = 0;
     do {
@@ -155,10 +190,59 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (result != FR_OK) return status(result);
     staged_ = upload_ = true;
     left_ = bytes;
+    const auto &fs = *file_.obj.fs;
+#if FF_MIN_SS == FF_MAX_SS
+    bufferBlocks_ = FF_MAX_SS == sizeof stagingBlock_;
+#else
+    bufferBlocks_ = fs.ssize == sizeof stagingBlock_;
+#endif
+    firstDataSector = fs.database;
+    if (bytes) {
+        // Allocate the cluster chain up front, including on fragmented volumes.
+        auto allocated = f_lseek(&file_, bytes);
+        const bool full = allocated == FR_OK && f_tell(&file_) != bytes;
+        if (allocated == FR_OK && !full) allocated = f_lseek(&file_, 0);
+        // Make the allocation durable before any data write can bypass the journal.
+        if (allocated == FR_OK && !full && bufferBlocks_) allocated = f_sync(&file_);
+        activity_ = Board::milliseconds();
+        if (allocated != FR_OK || full) {
+            if (!close()) return Status::Io;
+            return full ? Status::Full : status(allocated);
+        }
+    }
+    return Status::Ok;
+}
+FileStorage::Status FileStorage::writeUploadData(const uint8_t *data, unsigned size) {
+    if (!bufferBlocks_) {
+        UINT done = 0;
+        const auto result = f_write(&file_, data, size, &done);
+        if (result != FR_OK) return status(result);
+        return done == size ? Status::Ok : Status::Full;
+    }
+
+    const unsigned remaining = left_ - size;
+    while (size) {
+        const auto take = std::min(size, unsigned(sizeof stagingBlock_) - stagedBytes_);
+        std::memcpy(stagingBlock_ + stagedBytes_, data, take);
+        stagedBytes_ += take;
+        data += take;
+        size -= take;
+        const bool wholeBlock = stagedBytes_ == sizeof stagingBlock_;
+        if (!wholeBlock && (size || remaining)) continue;
+
+        if (wholeBlock && f_tell(&file_) % sizeof stagingBlock_ == 0)
+            privateWriteBuffer = stagingBlock_;
+        UINT done = 0;
+        const auto result = f_write(&file_, stagingBlock_, stagedBytes_, &done);
+        privateWriteBuffer = nullptr;
+        if (result != FR_OK) return status(result);
+        if (done != stagedBytes_) return Status::Full;
+        stagedBytes_ = 0;
+    }
     return Status::Ok;
 }
 FileStorage::Status FileStorage::finishUpload() {
-    if (!upload_ || left_) return Status::Invalid;
+    if (!upload_ || left_ || stagedBytes_) return Status::Invalid;
     if (!mayModify_) return Status::Busy;
     const auto closed = f_close(&file_);
     if (closed != FR_OK) return status(closed);
@@ -167,7 +251,41 @@ FileStorage::Status FileStorage::finishUpload() {
     if (result == FR_OK) staged_ = false;
     return status(result);
 }
-FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, Frame &reply) {
+FileStorage::Status FileStorage::install(Operation operation, const uint8_t *data, unsigned size, LongFrame &reply,
+                                         InstrumentBackend &backend) {
+    const bool checking = operation == Operation::CheckInstall;
+    if (size != (checking ? 0u : 4u)) return Status::Invalid;
+    if (!mayModify_ || openDirectory_ || download_ || upload_ || storage::openReaders) return Status::Busy;
+    const auto length = std::strlen(storage::Layout::Update);
+    const char *path = path_[0];
+    if (strncasecmp(path, storage::Layout::Update, length) || path[length] != '/') return Status::Invalid;
+    const char *name = path + length + 1;
+    if (std::strchr(name, '/') || std::strlen(name) >= sizeof preparedName ||
+        ImageFile::kind(name) != ImageFile::Kind::Package) return Status::Invalid;
+    if (!backend.recoveryInstalls()) return Status::InstallUnsupported;
+    if (!checking && (!preparedName[0] || get32(data) != installTicket ||
+                      activity_ - preparedAt >= 15000 || std::strcmp(name, preparedName))) return Status::Invalid;
+    preparedName[0] = 0;
+    const int result = checking ? backend.checkRecoveryInstall(name) : backend.recoveryInstall(name);
+    switch (result) {
+    case 0:
+        if (checking) {
+            std::strcpy(preparedName, name);
+            preparedAt = activity_;
+            if (!++installTicket) ++installTicket;
+            put32(reply.data + 2, installTicket);
+            reply.size = 6;
+        }
+        return Status::Ok;
+    case -221: return Status::Busy;
+    case -230: return Status::InvalidImage;
+    case -256: return Status::Missing;
+    case -257: return Status::Invalid;
+    default: return Status::Io;
+    }
+}
+FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsigned size, LongFrame &reply,
+                                         unsigned readLimit, InstrumentBackend &backend) {
     if (op == Operation::Close) return Status::Ok;
     if (op == Operation::Path) {
         if (size < 2 || (data[0] & 0x7e) || upload_ || download_ || openDirectory_) return Status::Invalid;
@@ -180,8 +298,8 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         path_[slot][offset] = 0;
         return Status::Ok;
     }
-    if (!pathSize_[0] || !validPath(path_[0], op == Operation::List || op == Operation::Next || op == Operation::Name))
-        return Status::Invalid;
+    const bool listing = op == Operation::List || op == Operation::Next || op == Operation::Name;
+    if (!pathSize_[0] || !validPath(path_[0], listing)) return Status::Invalid;
     switch (op) {
     case Operation::List:
         if (size || openDirectory_ || upload_ || download_) return Status::Invalid;
@@ -201,23 +319,33 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         reply.size = 6;
         return Status::Ok;
     case Operation::Read: {
-        if (size || !download_) return Status::Invalid;
+        if (!download_ || (size && size != files::ReadRequestBytes)) return Status::Invalid;
+        unsigned limit = files::ShortReadBytes;
+        if (size) {
+            const auto offset = get32(data);
+            const unsigned grant = unsigned(data[4]) | unsigned(data[5]) << 8;
+            if (!grant || offset > f_size(&file_)) return Status::Invalid;
+            if (offset != f_tell(&file_)) {
+                const auto seek = f_lseek(&file_, offset);
+                if (seek != FR_OK) return status(seek);
+            }
+            limit = std::min(grant, readLimit);
+        }
         UINT got;
-        const auto result = f_read(&file_, reply.data + 2, Payload - 2, &got);
+        const auto result = f_read(&file_, reply.data + 2, limit, &got);
         if (result == FR_OK) reply.size += got;
         return status(result);
     }
     case Operation::Upload: return size == 4 ? beginUpload(get32(data)) : Status::Invalid;
     case Operation::Write: {
         if (!upload_ || !size || size > left_) return Status::Invalid;
-        UINT done;
-        const auto result = f_write(&file_, data, size, &done);
-        if (result != FR_OK) return status(result);
-        if (done != size) return Status::Full;
-        left_ -= done;
+        const auto result = writeUploadData(data, size);
+        if (result != Status::Ok) return close() ? result : Status::Io;
+        left_ -= size;
         return Status::Ok;
     }
     case Operation::Commit: return size ? Status::Invalid : finishUpload();
+    case Operation::CheckInstall: case Operation::Install: return install(op, data, size, reply, backend);
     case Operation::MakeDirectory: case Operation::Remove: case Operation::Rename:
         if (size || openDirectory_ || download_ || upload_) return Status::Invalid;
         if (!mayModify_ || storage::openReaders) return Status::Busy;
