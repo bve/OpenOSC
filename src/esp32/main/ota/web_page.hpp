@@ -33,6 +33,7 @@ async function request(path, options, timeout) {
 async function updateStage() {
   try {
     const response = await request('/update/status', {cache:'no-store'}, 2500);
+    if (response.status === 401) return response.headers.get('X-OpenOSC-Stage') || '';
     return response.ok ? await response.text() : '';
   } catch (_) { return ''; } // The wireless interface may be restarting.
 }
@@ -50,7 +51,11 @@ function upload(path, file) {
     request.timeout = 180000;
     request.setRequestHeader('Content-Type','application/octet-stream');
     request.upload.onprogress = e => { if (e.lengthComputable) progress.value = 100 * e.loaded / e.total; };
-    request.onload = () => request.status === 200 ? resolve(request.responseText) : reject(new Error(request.responseText || 'Upload refused.'));
+    request.onload = () => {
+      if (window.openoscSessionRequired?.(request.status)) return reject(new Error('Sign in required.'));
+      if (request.status === 200) resolve(request.responseText);
+      else reject(new Error(request.responseText || 'Upload refused.'));
+    };
     request.onerror = request.ontimeout = () => reject(new DOMException(
       "Connection interrupted. Reconnect to the module's Wi-Fi network and reopen the update page to retry.", 'NetworkError'));
     request.send(file);
@@ -69,6 +74,7 @@ async function install(event, recoveryImage) {
       statusLine.textContent = 'Starting update mode…';
       // The network can go away before the browser receives the reply to the reboot request.
       const response = await request('/update', {method:'POST', body:file.slice(0, 288)}, 8000).catch(() => null);
+      if (window.openoscSessionRequired?.(response?.status)) return;
       if (response && !response.ok) throw new Error(await response.text());
       if (!await waitFor('recovery')) {
         if (await updateStage() === 'application') throw new Error('The application is still responding. Start the update again.');

@@ -166,6 +166,7 @@ inline constexpr char Runtime[] = R"html(
     try {
       const response = await fetch('/language', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
                                                  body: 'lang=' + encodeURIComponent(tag)});
+      if (window.openoscSessionRequired?.(response.status)) return;
       saved = response.ok;
     } catch (error) {}
     if (!saved) {

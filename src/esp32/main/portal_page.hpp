@@ -5,6 +5,7 @@
 #include "hostname.hpp"
 #include "ota/web_page.hpp"
 #include "scpi_trusted_hosts.hpp"
+#include "web_login.hpp"
 #include "roaming_settings.hpp"
 #include "signal_page.hpp"
 #include "swd/swd_check.hpp"
@@ -47,9 +48,10 @@ inline constexpr char PowerStart[] = R"html(
 <button>Connect</button>
 </form>
 <form class="row" method="post" action="/ap-password">
-<div><h3>Access point</h3><p class="hint">Reconnect with the new password after saving.</p></div>
-<div class="fields"><label>Access point password <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required></label></div>
-<button>Save password</button>
+<div><h3>Access point</h3><p class="hint">Reconnect with the new password after saving.</p><p class="hint">Default: 12345678</p></div>
+<div class="fields"><label>Access point password <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required></label>
+</div>
+<button>Save AP password</button>
 </form>
 )html";
 // What Hostname::normalize takes, as the form's hint for a refused pattern and as the refusal's text.
@@ -236,26 +238,40 @@ inline esp_err_t swdFailure(httpd_req_t *req, SwdCheck check) {
     return httpd_resp_sendstr_chunk(req, "</code></p>");
 }
 
-inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming,
-                          const SignalSnapshot::Reading &signal, bool development,
+inline esp_err_t slaacRow(httpd_req_t *req, bool enabled) {
+    return httpd_resp_sendstr_chunk(req, R"html(
+<form class="row slaac-row" method="post" action="/ipv6-slaac">
+<h3>IPv6 autoconfiguration</h3>
+<div class="fields"><label class="check"><input type="checkbox" name="enabled" value="1")html") == ESP_OK &&
+        (!enabled || httpd_resp_sendstr_chunk(req, " checked") == ESP_OK) &&
+        httpd_resp_sendstr_chunk(req, R"html(> <span>Enable SLAAC</span></label></div>
+<button>Save IPv6 settings</button>
+<p class="hint">In Station mode, allows access from other networks if your router permits it. Set a web password to protect the admin page.</p>
+</form>
+)html") == ESP_OK ? ESP_OK : ESP_FAIL;
+}
+
+inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, const RoamingSettings &roaming, bool slaac,
+                          const SignalSnapshot::Reading &signal, const SignalAddresses &addresses, bool development,
                           bool developmentEnabled, bool swdReady, SwdCheck check, bool relayEnabled, bool relayConnected,
-                          const char *scpiHosts) {
+                          const char *scpiHosts, const WebAccess &access) {
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_wifi_get_mode(&mode);
-    if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
+    if (begin(req, access.enabled()) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
         option(req, 2, mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA, "Access point") != ESP_OK ||
         option(req, 1, mode == WIFI_MODE_STA, "Station") != ESP_OK ||
         option(req, 0, mode == WIFI_MODE_NULL, "Off") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, PowerStart) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, SessionScript) != ESP_OK || passwordSettings(req, access) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, HostnameStart) != ESP_OK || hostnameField(req, host) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, PowerRow) != ESP_OK) return ESP_FAIL;
     for (const auto &level : WifiPowerLevels) {
         if (option(req, level.quarters, level.quarters == power, level.dbm, " dBm") != ESP_OK) return ESP_FAIL;
     }
-    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || roamingRow(req, roaming) != ESP_OK ||
+    if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || roamingRow(req, roaming) != ESP_OK || slaacRow(req, slaac) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
-        trustedScpiHosts(req, scpiHosts) != ESP_OK ||
+        scpiAllowlistSettings(req, access) != ESP_OK || trustedScpiHosts(req, scpiHosts) != ESP_OK ||
         relayAccess(req, relayEnabled, relayConnected) != ESP_OK ||
         (development && developmentMode(req, developmentEnabled) != ESP_OK)) return ESP_FAIL;
     if (developmentEnabled &&
@@ -267,7 +283,7 @@ inline esp_err_t settings(httpd_req_t *req, const char *host, uint8_t power, con
         httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, FilesPage) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, "</main></div>") != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK || signalScript(req, signal) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, FilesScript) != ESP_OK || signalScript(req, signal, addresses) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, NavigationScript) != ESP_OK) return ESP_FAIL;
     return end(req);
 }

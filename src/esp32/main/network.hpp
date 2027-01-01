@@ -1,7 +1,7 @@
 #pragma once
 #include "bridge.hpp"
 #include "scpi_websocket.hpp"
-#include "openosc/companion/signal_levels.hpp"
+#include "signal_snapshot.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -23,8 +23,11 @@ struct PortalRequest {
 class Network {
 public:
     Network(Bridge &bridge, const ScpiTrustedHosts &trustedScpiHosts, const ModuleHostname &hostname)
-        : bridge_(bridge), hostname_(hostname), webScpi_(bridge, trustedScpiHosts, hostname) {}
+        : bridge_(bridge), hostname_(hostname), webScpi_(bridge, trustedScpiHosts, hostname, webAccess_) {}
     bool initialize();
+    WebAccess &webAccess() { return webAccess_; }
+    bool stationSlaac() const { return stationSlaac_.load(); }
+    bool saveStationSlaac(bool enabled);
     void shutdown();
     void poll(uint32_t now, int8_t stationRssi = SignalUnavailable);
     bool canSubmit() const { return uxQueueSpacesAvailable(commands_) != 0; }
@@ -56,6 +59,7 @@ public:
     bool apHasClients() const { return mode_ == Mode::AccessPoint && apClients_.load(); }
     // Station: the joined access point. Access point: the weakest client and the client count.
     SignalLevels signalLevels() const;
+    SignalAddresses signalAddresses(Mode mode) const;
     void useDebugPort(bool enabled);
     bool setTcp(bool value);
     bool setIdle(uint8_t value);
@@ -83,8 +87,12 @@ private:
     void announceHostname(); // The station's DHCP client name (for its next lease) and the .local address.
     Bridge &bridge_;
     const ModuleHostname &hostname_;
+    WebAccess webAccess_;
     ScpiWebSocket webScpi_;
     LocalName localName_;
+    static void stationConnected(void *context, esp_event_base_t, int32_t, void *);
+    bool setStationSlaac(bool enabled);
+    std::atomic<bool> stationSlaac_{false};
     esp_netif_t *sta_ = nullptr, *ap_ = nullptr;
     nvs_handle_t nvs_ = 0;
     QueueHandle_t commands_ = nullptr;
@@ -105,6 +113,7 @@ private:
     char name_[ApNameBytes + 1]{}, ssid_[SsidBytes + 1]{}, password_[PasswordBytes + 1]{};
     char apPassword_[PasswordBytes + 1]{};
     wifi_ap_record_t networks_[Networks]{};
+    uint32_t tcpPolicy_ = 0;
     int listener_ = -1, client_ = -1, dns_ = -1;
 };
 }

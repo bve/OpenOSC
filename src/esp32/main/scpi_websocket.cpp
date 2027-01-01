@@ -17,8 +17,21 @@ bool allowedOrigin(httpd_req_t *req, uint32_t ipv4, const ScpiTrustedHosts &trus
     if (!httpd_req_get_hdr_value_len(req, "Origin")) return true;
     char origin[sizeof "http://" + 253];
     if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin) != ESP_OK) return false;
-    return !std::strcmp(origin, "https://fyfar.github.io") || hostname.matchesHttpOrigin(origin, ipv4) ||
-           trustedHosts.allows(origin);
+    if (!std::strcmp(origin, "https://fyfar.github.io") || hostname.matchesHttpOrigin(origin, ipv4) ||
+        trustedHosts.allows(origin)) return true;
+#if CONFIG_LWIP_IPV6
+    const size_t length = std::strlen(origin);
+    if (length < 10 || std::strncmp(origin, "http://[", 8) || origin[length - 1] != ']') return false;
+    origin[length - 1] = 0;
+    in6_addr address{};
+    sockaddr_in6 local{};
+    socklen_t size = sizeof local;
+    return inet_pton(AF_INET6, origin + 8, &address) == 1 &&
+           getsockname(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr *>(&local), &size) == 0 &&
+           local.sin6_family == AF_INET6 && std::memcmp(&address, &local.sin6_addr, sizeof address) == 0;
+#else
+    return false;
+#endif
 }
 
 esp_err_t reject(httpd_req_t *req, const char *status, const char *reason) {
@@ -95,7 +108,8 @@ void ScpiWebSocket::poll(uint32_t now, uint32_t ipv4) {
         }
     }
     if (client_.load() < 0 || workQueued_.load()) return;
-    if (bridge_.active(ScpiOwner) && !bridge_.hasOutput(ScpiOwner)) return;
+    if (policy_ == access_.revision() && signOut_ == access_.signOutSequence() &&
+        bridge_.active(ScpiOwner) && !bridge_.hasOutput(ScpiOwner)) return;
     workQueued_ = true;
     if (httpd_queue_work(server_, drain, this) != ESP_OK) workQueued_ = false;
 }
@@ -104,15 +118,32 @@ esp_err_t ScpiWebSocket::handshake(httpd_req_t *req) {
     auto &service = *static_cast<ScpiWebSocket *>(req->user_ctx);
     if (!allowedOrigin(req, service.ipv4_, service.trustedHosts_, service.hostname_))
         return reject(req, "403 Forbidden", "SCPI WebSocket origin is not allowed.");
+    const int fd = httpd_req_to_sockfd(req);
+    const auto policy = service.access_.revision();
+    auto token = service.access_.token(req);
+    if (!service.access_.session(token)) token = {};
+    if (service.access_.enabled() && !token[0] && !service.access_.allowsPeer(fd))
+        return reject(req, "401 Unauthorized", "Sign in or allow this client's IP for Wi-Fi SCPI.");
     if (service.client_.load() >= 0 || !service.bridge_.open(ScpiOwner, milliseconds()))
         return reject(req, "409 Conflict", "Another wireless SCPI client is connected.");
-    const int fd = httpd_req_to_sockfd(req);
+    service.token_ = token;
+    service.policy_ = policy;
+    service.signOut_ = service.access_.trackPanel(token);
     httpd_sess_set_send_override(req->handle, fd, sendComplete);
     int yes = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
     service.fragmented_ = false;
     service.client_ = fd;
     return ESP_OK;
+}
+
+bool ScpiWebSocket::authorized(int fd) {
+    if (signOut_ != access_.signOutSequence()) return false;
+    const auto policy = access_.revision();
+    if (policy == policy_) return true;
+    const bool allowed = token_[0] ? access_.session(token_) : access_.allowsRaw(fd);
+    if (allowed) policy_ = policy;
+    return allowed;
 }
 
 esp_err_t ScpiWebSocket::receive(httpd_req_t *req) {
@@ -123,6 +154,7 @@ esp_err_t ScpiWebSocket::receive(httpd_req_t *req) {
         return reject(req, "426 Upgrade Required", "Connect with a WebSocket client.");
     }
     auto &service = *static_cast<ScpiWebSocket *>(req->user_ctx);
+    if (!service.authorized(fd)) return ESP_FAIL;
     httpd_ws_frame_t frame{};
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) return ESP_FAIL;
     const auto closeWith = [&](uint16_t code) {
@@ -167,6 +199,7 @@ void ScpiWebSocket::disconnect(httpd_handle_t server, int fd) {
     auto &service = *static_cast<ScpiWebSocket *>(httpd_get_global_user_ctx(server));
     if (service.client_.load() == fd) {
         service.bridge_.close(ScpiOwner);
+        service.access_.trackPanel({});
         service.client_ = -1;
     }
     close(fd);
@@ -176,7 +209,7 @@ void ScpiWebSocket::drain(void *context) {
     auto &service = *static_cast<ScpiWebSocket *>(context);
     const int fd = service.client_.load();
     if (fd >= 0 && httpd_ws_get_fd_info(service.server_, fd) == HTTPD_WS_CLIENT_WEBSOCKET) {
-        if (service.bridge_.active(ScpiOwner)) {
+        if (service.authorized(fd) && service.bridge_.active(ScpiOwner)) {
             uint8_t bytes[512];
             httpd_ws_frame_t frame{};
             frame.type = HTTPD_WS_TYPE_BINARY;

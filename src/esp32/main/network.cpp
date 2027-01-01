@@ -11,8 +11,11 @@
 #include "wifi_settings.hpp"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "esp_netif_net_stack.h"
+#include "esp_wifi_default.h"
 #include "esp_random.h"
 #include "sdkconfig.h"
+#include "lwip/nd6.h"
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "dhcpserver/dhcpserver.h"
@@ -23,6 +26,7 @@ constexpr uint32_t ValidEpoch = 1704067200; // 2024-01-01 UTC.
 constexpr uint16_t ScpiPort = 5025, SwdPort = 4441;
 constexpr uint32_t StationRetryMs = 2000, StationRetryMaxMs = 16000;
 constexpr char RoamingKey[] = "roaming";
+constexpr char SlaacKey[] = "ipv6_slaac";
 void release(int &fd) { if (fd >= 0) { close(fd); fd = -1; } }
 int bound(int type, uint16_t port) {
     int fd = socket(AF_INET, type, 0);
@@ -37,6 +41,24 @@ int bound(int type, uint16_t port) {
         release(fd);
     return fd;
 }
+int scpiListener() {
+#if CONFIG_LWIP_IPV6
+    int fd = socket(AF_INET6, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    sockaddr_in6 address{};
+    address.sin6_family = AF_INET6;
+    address.sin6_port = htons(ScpiPort);
+    const int yes = 1, no = 0;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+    if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof no) != 0 ||
+        fcntl(fd, F_SETFL, O_NONBLOCK) != 0 ||
+        bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0) release(fd);
+    return fd;
+#else
+    return bound(SOCK_STREAM, ScpiPort);
+#endif
+}
+
 bool retry() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 
 void configureClientSocket(int fd) {
@@ -49,30 +71,75 @@ void configureClientSocket(int fd) {
     setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &enabled, sizeof enabled);
 }
 constexpr char Tag[] = "network";
-#if CONFIG_LWIP_IPV6
-// A disconnect clears the address. Recreate it on each association so mDNS gets IP_EVENT_GOT_IP6.
-void createStationLinkLocal(void *station, esp_event_base_t, int32_t, void *) {
-    const esp_err_t result = esp_netif_tcpip_exec([](void *context) -> esp_err_t {
-        const int index = esp_netif_get_netif_impl_index(static_cast<esp_netif_t *>(context));
-        if (index < 1) return ESP_ERR_INVALID_STATE;
-        auto *interface = netif_get_by_index(uint8_t(index));
-        if (!interface || !netif_is_up(interface)) return ESP_ERR_INVALID_STATE;
 #if LWIP_IPV6_AUTOCONFIG
-        // Keep local services on-link even when the router advertises an IPv6 prefix.
-        netif_set_ip6_autoconfig_enabled(interface, 0);
-#endif
-        netif_create_ip6_linklocal_address(interface, 1);
-        return ESP_OK;
-    }, station);
-    if (result != ESP_OK) ESP_LOGW(Tag, "IPv6 link-local setup failed: %s", esp_err_to_name(result));
+void configureSlaac(netif *interface, bool enabled) {
+    const bool wasEnabled = interface->ip6_autoconfig_enabled;
+    netif_set_ip6_autoconfig_enabled(interface, enabled);
+    if (enabled) {
+        if (!wasEnabled && netif_is_up(interface)) nd6_restart_netif(interface);
+    } else {
+        // Slot zero holds the link-local address. Invalidating the other slots
+        // also tells lwIP to close connections bound to those addresses.
+        for (int i = 1; i < LWIP_IPV6_NUM_ADDRESSES; ++i)
+            netif_ip6_addr_set_state(interface, i, IP6_ADDR_INVALID);
+    }
 }
 #endif
+}
+
+void Network::stationConnected(void *context, esp_event_base_t, int32_t, void *) {
+#if CONFIG_LWIP_IPV6
+    const auto result = esp_netif_tcpip_exec([](void *context) -> esp_err_t {
+        auto &network = *static_cast<Network *>(context);
+        auto *interface = static_cast<netif *>(esp_netif_get_netif_impl(network.sta_));
+        if (!interface || !netif_is_up(interface)) return ESP_ERR_INVALID_STATE;
+#if LWIP_IPV6_AUTOCONFIG
+        configureSlaac(interface, network.stationSlaac());
+#endif
+        // Disconnecting clears the link-local address, including for mDNS.
+        netif_create_ip6_linklocal_address(interface, 1);
+        return ESP_OK;
+    }, context);
+    if (result != ESP_OK) ESP_LOGW(Tag, "Station IPv6 setup failed: %s", esp_err_to_name(result));
+#endif
+}
+
+bool Network::setStationSlaac(bool enabled) {
+#if LWIP_IPV6_AUTOCONFIG
+    struct Policy {
+        Network &network;
+        bool enabled;
+    } policy{*this, enabled};
+    const auto result = esp_netif_tcpip_exec([](void *context) -> esp_err_t {
+        const auto &policy = *static_cast<const Policy *>(context);
+        auto *interface = static_cast<netif *>(esp_netif_get_netif_impl(policy.network.sta_));
+        if (!interface) return ESP_ERR_INVALID_STATE;
+        configureSlaac(interface, policy.enabled);
+        policy.network.stationSlaac_ = policy.enabled;
+        return ESP_OK;
+    }, &policy);
+    if (result != ESP_OK) ESP_LOGW(Tag, "IPv6 autoconfiguration setup failed: %s", esp_err_to_name(result));
+    return result == ESP_OK;
+#else
+    (void)enabled;
+    return true;
+#endif
+}
+
+bool Network::saveStationSlaac(bool enabled) {
+    const bool previous = stationSlaac();
+    if (enabled == previous) return true;
+    if (!setStationSlaac(enabled)) return false;
+    if (nvs_set_u8(nvs_, SlaacKey, enabled) == ESP_OK && nvs_commit(nvs_) == ESP_OK) return true;
+    setStationSlaac(previous);
+    return false;
 }
 
 bool Network::initialize() {
     commands_ = xQueueCreateStatic(2, sizeof(PortalRequest), commandsStorage_, &commandsControl_);
     if (!commands_ || nvs_open(SettingsNamespace, NVS_READWRITE, &nvs_) != ESP_OK ||
         !networkName(name_)) return false;
+    webAccess_.load(nvs_);
     bootloader_random_enable();
     passkey_ = esp_random() % 1000000;
     bootloader_random_disable();
@@ -87,13 +154,23 @@ bool Network::initialize() {
     if (nvs_get_u8(nvs_, "tcp", &user) == ESP_OK) tcp_ = user == 1;
     if (nvs_get_u8(nvs_, "ble", &user) == ESP_OK) bluetooth_ = user == 1;
     if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK) return false;
+#if LWIP_IPV6_AUTOCONFIG
+    // Start every association with SLAAC disabled until our handler applies the policy.
+    esp_netif_inherent_config_t station = ESP_NETIF_INHERENT_DEFAULT_WIFI_STA();
+    station.flags = esp_netif_flags_t(station.flags & ~ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED);
+    sta_ = esp_netif_create_wifi(WIFI_IF_STA, &station);
+    if (!sta_ || esp_wifi_set_default_wifi_sta_handlers() != ESP_OK) return false;
+    uint8_t slaac = 0;
+    stationSlaac_ = nvs_get_u8(nvs_, SlaacKey, &slaac) == ESP_OK && slaac == 1;
+#else
     sta_ = esp_netif_create_default_wifi_sta();
+#endif
     ap_ = esp_netif_create_default_wifi_ap();
     if (!sta_ || !ap_) return false;
 #if CONFIG_LWIP_IPV6
     // The default STA_CONNECTED handler brings the netif up. Register after it for the same event.
     const esp_err_t ipv6Handler =
-        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, createStationLinkLocal, sta_);
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, stationConnected, this);
     if (ipv6Handler != ESP_OK) ESP_LOGW(Tag, "IPv6 link-local handler unavailable: %s", esp_err_to_name(ipv6Handler));
 #endif
     wifi_init_config_t defaults = WIFI_INIT_CONFIG_DEFAULT();
@@ -217,6 +294,35 @@ uint32_t Network::ipv4() const {
     auto *iface = mode_ == Mode::Station ? sta_ : mode_ == Mode::AccessPoint ? ap_ : nullptr;
     esp_netif_ip_info_t ip{};
     return iface && esp_netif_is_netif_up(iface) && esp_netif_get_ip_info(iface, &ip) == ESP_OK ? ntohl(ip.ip.addr) : 0;
+}
+SignalAddresses Network::signalAddresses(Mode mode) const {
+    SignalAddresses addresses;
+    auto *iface = mode == Mode::Station ? sta_ : mode == Mode::AccessPoint ? ap_ : nullptr;
+    if (!iface) return addresses;
+    struct Query {
+        esp_netif_t *iface;
+        SignalAddresses &addresses;
+    } query{iface, addresses};
+    esp_netif_tcpip_exec([](void *context) -> esp_err_t {
+        const auto &[iface, addresses] = *static_cast<Query *>(context);
+        if (!esp_netif_is_netif_up(iface)) return ESP_OK;
+        esp_netif_ip_info_t ip{};
+        auto append = [&](int family, const void *address) {
+            auto &text = addresses.values[addresses.count];
+            if (!inet_ntop(family, address, text.data(), text.size())) return;
+            for (auto &letter : text)
+                if (letter >= 'A' && letter <= 'F') letter += 'a' - 'A';
+            ++addresses.count;
+        };
+        if (esp_netif_get_ip_info(iface, &ip) == ESP_OK && ip.ip.addr) append(AF_INET, &ip.ip.addr);
+#if CONFIG_LWIP_IPV6
+        esp_ip6_addr_t ipv6[CONFIG_LWIP_IPV6_NUM_ADDRESSES];
+        const int count = esp_netif_get_all_ip6(iface, ipv6);
+        for (int i = 0; i < count; ++i) append(AF_INET6, ipv6[i].addr);
+#endif
+        return ESP_OK;
+    }, &query);
+    return addresses;
 }
 SignalLevels Network::signalLevels() const {
     SignalLevels levels;
@@ -401,17 +507,24 @@ void Network::offerDns(uint32_t ip) {
 void Network::serveTcp(uint32_t now) {
     using Owner = Bridge::Owner;
     if (listener_ < 0) {
-        listener_ = bound(SOCK_STREAM, debug_ ? SwdPort : ScpiPort);
+        listener_ = debug_ ? bound(SOCK_STREAM, SwdPort) : scpiListener();
         if (listener_ >= 0 && listen(listener_, 1) != 0) release(listener_);
     }
     if (client_ < 0 && listener_ >= 0) {
+        tcpPolicy_ = webAccess_.revision();
         client_ = accept(listener_, nullptr, nullptr);
-        if (client_ >= 0 && (fcntl(client_, F_SETFL, O_NONBLOCK) != 0 || !bridge_.open(Owner::Tcp, now))) release(client_);
+        if (client_ >= 0 && (!webAccess_.allowsRaw(client_) ||
+            fcntl(client_, F_SETFL, O_NONBLOCK) != 0 || !bridge_.open(Owner::Tcp, now))) release(client_);
         if (client_ >= 0) configureClientSocket(client_);
     }
     if (client_ < 0) return;
     if (!bridge_.active(Owner::Tcp)) { release(client_); return; }
     const auto drop = [&] { bridge_.close(Owner::Tcp); release(client_); };
+    const auto policy = webAccess_.revision();
+    if (policy != tcpPolicy_) {
+        if (!webAccess_.allowsRaw(client_)) { drop(); return; }
+        tcpPolicy_ = policy;
+    }
     // Everything that has arrived and everything that waits: a piece per pass would cost a tick each.
     uint8_t bytes[512];
     while (const auto capacity = std::min(sizeof bytes, bridge_.space(Owner::Tcp))) {

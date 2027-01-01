@@ -8,6 +8,7 @@
 #include "web_network.hpp"
 #include "web_page.hpp"
 #include "web_layout.hpp"
+#include "web_access_storage.hpp"
 #include "wifi_settings.hpp"
 #include "target.hpp"
 #include "driver/gpio.h"
@@ -17,6 +18,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace openosc::companion {
 namespace {
@@ -30,12 +32,19 @@ constexpr char Page[] = R"html(
 <h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Update</h2>
 <p class="hint">After an interrupted update, reconnect to the same Wi-Fi network and upload the module application again from this page.</p>
 )html";
-esp_err_t recoveryPage(httpd_req_t *req, bool unsafeTable) {
+esp_err_t recoveryPage(httpd_req_t *req, bool unsafeTable, bool forced) {
     if (unsafeTable)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Partition table verification failed. Follow the Wireless Module USB installation instructions.");
     if (web::begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, Page) != ESP_OK ||
-        ota::updateControls(req, false) != ESP_OK || httpd_resp_sendstr_chunk(req, "</section></main>") != ESP_OK)
+        ota::updateControls(req, false) != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, "</section>") != ESP_OK ||
+        (forced && httpd_resp_sendstr_chunk(req, R"html(
+<form class="panel row" method="post" action="/reset-web-password">
+<div><h3>Web UI password</h3><p class="hint">Clear the application password and sign out all browsers.</p></div>
+<button>Clear web password</button>
+</form>
+)html") != ESP_OK) || httpd_resp_sendstr_chunk(req, "</main>") != ESP_OK)
         return ESP_FAIL;
     return web::end(req);
 }
@@ -53,10 +62,13 @@ public:
     bool start(bool settingsReady) {
         if (!ota::recoveryAvailable()) return false;
         handoff_ = settingsReady ? ota::loadWebNetwork() : ota::WebNetwork{};
-        const bool forced = forcedRecovery();
-        if (forced) {
+        forcedRecovery_ = forcedRecovery();
+        if (forcedRecovery_) {
             ota::clearWebNetwork();
             handoff_ = {};
+            // The GPIO7 bootloader path clears the OTA selection. Restore a valid
+            // application for the next reset, while continuing to run Recovery now.
+            ota::selectApplication();
         }
         if (handoff_.mode != Mode::Off) {
             const auto layout = ota::expandLegacyPartition();
@@ -67,11 +79,11 @@ public:
         if (settingsReady) nvs_open(SettingsNamespace, NVS_READWRITE, &nvs);
         char ssid[SsidBytes + 1]{}, password[PasswordBytes + 1]{};
         const bool station = handoff_.mode == Mode::Station && nvs && savedStation(nvs, ssid, password);
-        loadApPassword(nvs, apPassword_);
-        if (!forced) wifiPower_ = savedWifiPower(nvs);
+        loadApPassword(forcedRecovery_ ? 0 : nvs, apPassword_);
+        if (!forcedRecovery_) wifiPower_ = savedWifiPower(nvs);
         // The page a browser left for the update is found again under the saved name. A forced
         // Recovery answers at the default one, as the installation guide says.
-        loadHostname(forced ? 0 : nvs, host_);
+        loadHostname(forcedRecovery_ ? 0 : nvs, host_);
         if (nvs) nvs_close(nvs);
         if (!networkName(name_) || esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK) return false;
         if (!station && handoff_.mode == Mode::Station) handoff_ = {};
@@ -83,7 +95,8 @@ public:
         config.stack_size = 6144;
         if (httpd_start(&server_, &config) != ESP_OK) return false;
         return route("/", HTTP_GET) && route("/update/status", HTTP_GET) &&
-               route("/firmware", HTTP_POST) && route("/boot", HTTP_POST);
+               route("/firmware", HTTP_POST) && route("/boot", HTTP_POST) &&
+               (!forcedRecovery_ || route("/reset-web-password", HTTP_POST));
     }
     void recoverFromStartupFailure() {
         if (unsafeTable_) return;
@@ -107,10 +120,16 @@ public:
     }
 private:
     static void stationDisconnected(void *, esp_event_base_t, int32_t, void *) { esp_wifi_connect(); }
+    static void createLinkLocal(void *iface, esp_event_base_t, int32_t, void *) {
+        esp_netif_create_ip6_linklocal(static_cast<esp_netif_t *>(iface));
+    }
     bool startWifi(const char *ssid, const char *password) {
         const bool sta = mode_ == Mode::Station;
         auto *iface = sta ? esp_netif_create_default_wifi_sta() : esp_netif_create_default_wifi_ap();
         if (!iface) return false;
+        // The default handler brings the interface up before we give it a link-local address.
+        const auto linkUp = sta ? WIFI_EVENT_STA_CONNECTED : WIFI_EVENT_AP_START;
+        if (esp_event_handler_register(WIFI_EVENT, linkUp, createLinkLocal, iface) != ESP_OK) return false;
         wifi_init_config_t defaults = WIFI_INIT_CONFIG_DEFAULT();
         wifi_config_t wifi{};
         if (sta) {
@@ -157,12 +176,34 @@ private:
         ota::restartOnNetwork();
     }
     esp_err_t handle(httpd_req_t *req) {
+        const std::string_view uri(req->uri);
+        const auto path = uri.substr(0, uri.find('?'));
         if (req->method == HTTP_GET)
-            return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_);
-        if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin.");
-        if (unsafeTable_) return recoveryPage(req, true);
+            return path != "/" ? ota::updateStatus(req, "recovery") : recoveryPage(req, unsafeTable_, forcedRecovery_);
+        if (!httpSameOrigin(req)) {
+            httpd_resp_set_status(req, "403 Forbidden");
+            httpd_resp_sendstr(req, "A matching Origin header is required.");
+            return ESP_FAIL; // Close the connection without consuming the POST body.
+        }
+        if (unsafeTable_) return recoveryPage(req, true, forcedRecovery_);
+        if (path == "/reset-web-password" && forcedRecovery_) {
+            if (req->content_len) {
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unexpected request body.");
+                return ESP_FAIL;
+            }
+            nvs_handle_t nvs;
+            if (nvs_open(SettingsNamespace, NVS_READWRITE, &nvs) != ESP_OK)
+                return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not open settings.");
+            const bool cleared = clearWebCredentials(nvs);
+            nvs_close(nvs);
+            if (!cleared)
+                return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not clear the web password.");
+            httpd_resp_set_status(req, "303 See Other");
+            httpd_resp_set_hdr(req, "Location", "/");
+            return httpd_resp_send(req, nullptr, 0);
+        }
         if (busy_.exchange(true)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Update already in progress.");
-        const bool upload = !std::strcmp(req->uri, "/firmware");
+        const bool upload = path == "/firmware";
         const auto result = upload && ota::uploadApplication(req) != ESP_OK ? ESP_FAIL :
             finish(req, upload ? "Firmware verified and installed. Restarting the companion." : "Starting the installed companion firmware.");
         busy_.store(false);
@@ -178,6 +219,7 @@ private:
     LocalName localName_;
     std::atomic<bool> busy_{false};
     bool unsafeTable_ = false;
+    bool forcedRecovery_ = false;
 };
 }
 }
