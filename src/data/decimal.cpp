@@ -6,10 +6,16 @@ namespace openosc {
 size_t Decimal::integer(uint64_t value, char *output, size_t capacity) {
     char reverse[20];
     size_t count = 0;
-    do {
+    // Only the digits above a word need software 64-bit division on Cortex-M7.
+    while (value > UINT32_MAX) {
         reverse[count++] = char('0' + value % 10);
         value /= 10;
-    } while (value);
+    }
+    uint32_t rest = uint32_t(value);
+    do {
+        reverse[count++] = char('0' + rest % 10);
+        rest /= 10;
+    } while (rest);
     if (!output || capacity <= count)
         return 0;
     for (size_t i = 0; i < count; ++i)
